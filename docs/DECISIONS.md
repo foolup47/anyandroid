@@ -38548,3 +38548,49 @@ Executable tree: `93cac1c0f4de74c9` over 1170 files, by `python3 scripts/entry-t
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
 
 **What this entry does not establish.** That the fidelity check has three live checks on this log: it has two, because the size claims are printed by a row that now runs in the record gate. That an overlapping driver was observed: the append removes the loss rather than being shown to have prevented one, and the `last complete row` failure not firing is the evidence that no replacement happened on this pass, not that none ever happened before. That a hand edit was not made to this log: the entry records the file as the driver wrote it, and the earlier pass's two hand edits are recorded in entry 807. And that CI judges the record's fences: the `gate-linux` step reads the code log and skips record-kind fences by name, so until a job runs `scripts/record-gate.sh` the record-kind fences are checked only on the host that cuts the bundle. And that `gate-windows` is green: it has been red on the commit this cut started from with five rows that were already red at 1970fd7 - `row-shim-path-conversion`, `arm64-translate-bench`, `p0-ceiling`, `luanti-value-host` and `p0-control-stops` - so the "gate green" in this record has been a Linux-local claim on a Windows-gated project for longer than this cut, and none of those five is this cut's. The failures this cut did own are two fixes and two admissions: the fixture job no longer runs a row the split moved, and the log-order row has a branch for an unchunked log; the split row now names why `record-gate.sh --list` failed instead of printing nothing after a colon, and the failure itself is not fixed, so `gate-windows` will red on it again until `--list` works under Git Bash; and the evidence list is fixed by naming the ten files the job writes. That makes six reds on `gate-windows` after this cut rather than five - the five that predate it and the split row - until that row's cause is found.
+
+## 809. Two of 808's fixes did not survive their first CI run, and the three that replace them
+
+Entry 808 shipped five changes; the CI runs on `2fc222a` were green on `gate-linux` and `windows`, red on `gate-windows`, and two of the five had done nothing they claimed. This entry is the ledger and the repair.
+
+**1. The launcher ran a bash its own comment said would not start.** `scripts/row-shim-path-conversion.sh` defines `convert()` at line 130 and called it with a PATH holding only the scratch directory, which starts `bash` looked up in that PATH. Line 85 of the same row states what that does: "a bash started with a PATH that holds only the scratch directory does not resolve itself and exits 127 with nothing on stderr". The 801 Windows log is that sentence in practice - `the launcher could not run shim_win_path for '/c/Users/me/a.obj': status 127`, `bash it resolved: /usr/bin/bash`, `that file exists: yes`, `what it said: <empty>`. The row had already resolved the working interpreter by path at line 27 and used it in the preflight at line 93; the launcher simply never used it. Lines 136, 195 and 198 now run `"$interp"` instead of bare `bash`. The row passes here with its full verdict, and the Windows half is the next run's to report.
+
+**2. The log-order row required a completion line from a run that was still growing.** 808's branch for an unchunked log required the gate's completion line, and the row runs at ordinal 110 of 218, inside the run it measures - so the line it demanded is written 108 rows later. On Linux the branch is never reached because the log is chunked; on Windows the gate runs in one invocation, so the branch is always reached and always fails. The condition is now one the row can evaluate: the highest ordinal in the log is compared with the gate's own total from `bash scripts/gate.sh --count`. When the highest ordinal reaches the total the run is over and the completion line must be there; while it is short the run is still growing and what must hold is contiguity - ordinals 1 to N, none missing, none repeated. Both are properties a run can satisfy at any point, and both fail for the reasons the row exists for: a gap mid-log reds, a repeated ordinal reds, a finished run with no completion line reds.
+
+**3. A Python row that shelled out to `bash` got the WSL launcher.** `scripts/row-record-gate-split.py` ran `subprocess.run(["bash", "scripts/record-gate.sh", "--list"])`. On the Windows runner a bare `bash` resolves through PATH to `C:\Windows\System32\bash.exe`, which has no distribution and runs nothing, and its stdout arrives as UTF-16LE reading `Windows Subsystem for Linux ...` - which is why the row printed a failure with nothing after the colon before 808 made it print both streams. The row now resolves its interpreter the way the job that runs it was started: `BASH` first, then `EXEPATH`'s `bin` and `usr/bin`, then the two standard Git install paths, then PATH - and it refuses by name when what it finds is the WSL launcher rather than running it. Any other row that shells out to a bare `bash` from Python in that job has the same latent failure.
+
+**4. The ledger, stated rather than tidied.** Of 808's five changes, three did what they said - the fixture job stopped running a record-gate row, the evidence list stopped naming three `bands-*.png` files nothing writes, and the entry-blocks step stopped judging a fence it could not see. Two did not: the log-order branch could not pass on any host, and the split row's failure was never a Windows path problem at all. A fix that a CI run disproved is worth more in the record than one that was never tested, and this is where that is written down.
+
+**5. The pass.** Run through `scripts/gate-run.sh` on this commit: seven chunks, tiling 1 to 218, `gate: all rows passed (218 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names)`, the merged log faithful to the verifier's check, and `grep -c 'last complete row'` zero.
+
+**6. The diff, as files and line counts.** The diff is taken against 2fc222a: `docs/DECISIONS.md` 46 added, 0 deleted; `scripts/row-gate-log-order.py` 20 added, 3 deleted; `scripts/row-record-gate-split.py` 31 added, 1 deleted; `scripts/row-shim-path-conversion.sh` 3 added, 3 deleted. That is 4 file(s), and every one of them is named here because a diff section that summarises is a section a reader cannot check.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `5bf735c1c44d7fe7` over 1170 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+**What this entry does not establish.** That the shim-path fix works on Windows: the row passes here and the evidence that the 127 came from the inner bash is strong, but only the next Windows run can say the launcher now starts. That the Git Bash resolution is right on the runner: `BASH` and `EXEPATH` are what Git Bash exports and what the row prefers, and the refusal names the WSL launcher when it finds it, but which of the two the runner actually sets is unread here. And that the four Windows reds this cut does not touch are diagnosable from this host: `arm64-translate-bench`, `p0-ceiling`, `luanti-value-host` and `p0-control-stops` need a Windows host and are older than 808.
