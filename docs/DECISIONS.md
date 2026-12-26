@@ -38115,6 +38115,8 @@ Executable tree: `3ea6959d5c9833fb` over 1165 files, by `python3 scripts/entry-t
 
 **5. The diff, as files and line counts.** The diff is taken against 6e76dc053b0119c84883c2bebd29c5f48b3f1303: `docs/DECISIONS.md` 112 added, 80 deleted.
 
+Cold gate: not applicable - this entry changes no executable file, so it has no pass of its own; the pass in entry 798 covers it, and `entry-cold-gate.py` checks that claim against the commits whose message begins with 797 rather than taking it on trust.
+
 ## 798. The fault record appends, the row listing stops quoting, and five Windows rows are named
 
 **1. The record was written and then emptied.** Two Windows gate runs read a fault record of 405 bytes at 03:35:12, again at 03:38:50, and 478 bytes at 03:38:58, and both uploaded an artefact holding a `fault.log` of 0 bytes. The cause is in `crates/native/src/fault.rs`: `open_file` opened with `.truncate(true)`, and every process that loads the shim opens that path at install, so the next row's load wiped the record the previous death left. It now opens with `.append(true)`, and the unit test writes a line, drops the handle, opens the path a second time as a later process would, writes again, and asserts both lines are still there. Reverted to `.truncate(true)` the test fails at the second read, so it is a check that can fail for the reason it names.

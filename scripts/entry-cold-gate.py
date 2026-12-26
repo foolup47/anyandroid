@@ -19,6 +19,7 @@ that introduced it, and that boundary is a constant here rather than a memory.
 """
 import os
 import re
+import subprocess
 import sys
 
 FIRST_CHECKED = 397
@@ -40,6 +41,9 @@ NAMED = re.compile(r"^\s*(?:\*\*)?Cold gate(?::|\*\*)?[^\n]*?/tmp/cold[\w.-]*\.l
 QUOTED_GATE = re.compile(r"gate: all rows passed \(\d+ rows, \d+ skipped[^`\n]*\)")
 OWED = re.compile(r"^\s*" + re.escape("Cold gate: owed -"), re.M)
 OWED_PREFIX = "Cold gate: owed -"
+# An entry that changes no executable file declares that instead, and names the entry whose pass covers it.
+NOT_APPLICABLE = "Cold gate: not applicable -"
+COVERED_BY = re.compile(r"entry (\d+)")
 # The declaration is one line, and only what that line says counts. The first version of the quoting rule searched the
 # whole entry body, so entry 423's own prose - which quotes a wrong gate line while describing the mutation - satisfied
 # the check for a declaration that quoted nothing, and with the log absent a stub declaration passed
@@ -58,6 +62,27 @@ def check_strict(number, body):
             break
     if line is None:
         return ("declares nothing", "entry %d has no line beginning 'Cold gate:', so it declares nothing" % number)
+    # An entry that changes no executable file has no pass of its own to declare: it is covered by the pass of the entry that
+    # does. It says so on its own line, naming that entry, and this checks the claim rather than believing it - the commits
+    # whose message begins with this entry's number must touch nothing outside the record (docs/DECISIONS.md entry 798).
+    if line.strip().startswith(NOT_APPLICABLE):
+        reason = line.strip()[len(NOT_APPLICABLE):].strip()
+        covering = COVERED_BY.search(line)
+        if not reason:
+            return ("declares nothing", "entry %d says the cold gate does not apply and gives no reason after '%s'" % (number, NOT_APPLICABLE))
+        if not covering:
+            return ("declares nothing", "entry %d says the cold gate does not apply and does not name the entry whose pass covers it" % number)
+        touched = subprocess.run(
+            ["git", "log", "--format=%H", "--grep", "^%d:" % number, "HEAD"], capture_output=True, text=True, encoding="utf-8"
+        ).stdout.split()
+        if not touched:
+            return ("declares nothing", "entry %d says it changes no executable file and no commit here begins with its number" % number)
+        for sha in touched:
+            files = subprocess.run(["git", "show", "--name-only", "--format=", sha], capture_output=True, text=True, encoding="utf-8").stdout.split()
+            outside = [f for f in files if f and f != DOC]
+            if outside:
+                return ("declares nothing", "entry %d says it changes no executable file and its commit %s changes %s" % (number, sha[:12], ", ".join(outside)))
+        return ("not applicable", "entry %d changes no executable file and names entry %s as the pass that covers it" % (number, covering.group(1)))
     stripped = line.strip()
     if stripped.startswith(OWED_PREFIX):
         if stripped[len(OWED_PREFIX) :].strip():
@@ -128,6 +153,17 @@ def main():
             continue
         if OWED.search(body):
             print("entry cold gate: entry %d declares its cold pass owed" % number)
+            continue
+        # The docs-only case, in the loop the row actually runs: the strict reader above is the older path, and this is where
+        # an entry with no pass of its own has to be accepted by the claim it makes (docs/DECISIONS.md entry 798).
+        not_applicable = [l for l in body.splitlines() if l.strip().startswith(NOT_APPLICABLE)]
+        if not_applicable:
+            reason, covered = check_strict(number, body)
+            if reason == "not applicable":
+                print("entry cold gate: entry %d changes no executable file and is covered by %s" % (number, covered))
+                continue
+            print("entry cold gate: entry %d says the cold gate does not apply and %s" % (number, covered))
+            problems.append((number, "declares nothing"))
             continue
         print(
             "entry cold gate: entry %d has no line beginning 'Cold gate:' naming a cold log and a line number, and no"
