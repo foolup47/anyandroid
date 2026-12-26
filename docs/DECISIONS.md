@@ -38551,7 +38551,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 ## 809. Two of 808's fixes did not survive their first CI run, and the three that replace them
 
-Entry 808 shipped five changes; the CI runs on `2fc222a` were green on `gate-linux` and `windows`, red on `gate-windows`, and two of the five had done nothing they claimed. This entry is the ledger and the repair.
+Entry 808 shipped five changes; the CI runs on `2fc222aebc01f4ccc4985932b2530ab8c2dbeef3` were green on `gate-linux` and `windows`, red on `gate-windows`, and two of the five had done nothing they claimed. This entry is the ledger and the repair.
 
 **1. The launcher ran a bash its own comment said would not start.** `scripts/row-shim-path-conversion.sh` defines `convert()` at line 130 and called it with a PATH holding only the scratch directory, which starts `bash` looked up in that PATH. Line 85 of the same row states what that does: "a bash started with a PATH that holds only the scratch directory does not resolve itself and exits 127 with nothing on stderr". The 801 Windows log is that sentence in practice - `the launcher could not run shim_win_path for '/c/Users/me/a.obj': status 127`, `bash it resolved: /usr/bin/bash`, `that file exists: yes`, `what it said: <empty>`. The row had already resolved the working interpreter by path at line 27 and used it in the preflight at line 93; the launcher simply never used it. Lines 136, 195 and 198 now run `"$interp"` instead of bare `bash`. The row passes here with its full verdict, and the Windows half is the next run's to report.
 
