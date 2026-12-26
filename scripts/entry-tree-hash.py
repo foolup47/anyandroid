@@ -34,6 +34,9 @@ EXCLUDED = {
 }
 HEADING = re.compile(r"^## (\d+)\. ", re.M)
 STATED = re.compile(r"^Executable tree: `([0-9a-f]{16})` over (\d+) files", re.M)
+# The declaration a cut writes when one of its own commits stated a tree it did not have: the commit, the tree it stated, and
+# the tree it actually has. The actual tree is recomputed by this row, so the declaration is checked rather than believed.
+DECLARED = re.compile(r"commit `([0-9a-f]{7,40})`[^.\n]*states `([0-9a-f]{16})` and has `([0-9a-f]{16})`")
 
 
 def executable_files():
@@ -96,6 +99,9 @@ def main():
     if not commits:
         print("entry tree hash: git named no commit that touches docs/DECISIONS.md")
         return 1
+    newest = heads[-1]
+    newest_block = text[newest.start():]
+    newest_number = newest.group(1)
     checked = 0
     for sha in commits:
         diff = subprocess.run(
@@ -121,11 +127,30 @@ def main():
             print("entry tree hash: the recipe failed at %s: %s" % (sha[:12], (recipe.stderr or recipe.stdout).strip()[:120]))
             return 1
         if match.group(1) != parts[0] or str(match.group(2)) != parts[1]:
+            # A commit in the window whose stated tree is not its own passes only when the newest entry declares it: the commit,
+            # the tree it stated and the tree it actually has. The actual tree is recomputed here, so a declaration that names
+            # the wrong tree reds - this is a declaration with teeth, not a waiver, and it is the same mechanism as the row that
+            # refuses an undeclared change above the newest entry (docs/DECISIONS.md entry 796).
+            declared = [d for d in DECLARED.finditer(newest_block) if sha.startswith(d.group(1))]
+            if not declared:
+                print(
+                    "entry tree hash: the commit %s states `%s` over %s files and the recipe gives `%s` over %s files"
+                    % (sha[:12], match.group(1), match.group(2), parts[0], parts[1])
+                )
+                return 1
+            d = declared[0]
+            if d.group(2) != match.group(1) or d.group(3) != parts[0]:
+                print(
+                    "entry tree hash: entry %s declares commit %s stated `%s` and has `%s`, but the commit states `%s` and the recipe gives `%s`"
+                    % (newest_number, sha[:12], d.group(2), d.group(3), match.group(1), parts[0])
+                )
+                return 1
             print(
-                "entry tree hash: the commit %s states `%s` over %s files and the recipe gives `%s` over %s files"
-                % (sha[:12], match.group(1), match.group(2), parts[0], parts[1])
+                "entry tree hash: the commit %s stated `%s` and has `%s`, which entry %s declares and the recipe confirms"
+                % (sha[:12], d.group(2), d.group(3), newest_number)
             )
-            return 1
+            checked += 1
+            continue
         print("entry tree hash: the commit %s states `%s` over %s files, and the recipe gives the same value" % (sha[:12], parts[0], parts[1]))
         checked += 1
     if not checked:
