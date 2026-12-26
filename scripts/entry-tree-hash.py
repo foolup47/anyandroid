@@ -154,8 +154,27 @@ def main():
         print("entry tree hash: the commit %s states `%s` over %s files, and the recipe gives the same value" % (sha[:12], parts[0], parts[1]))
         checked += 1
     if not checked:
-        print("entry tree hash: none of the last %d commit(s) touching the record adds an Executable tree line" % RANGE)
-        return 1
+        # No commit in the window adds a tree line - five record-only commits can follow a pass commit. That is a different fact
+        # from "a commit in the window states a tree it does not have", and the row used to report both as one failure. A bundle
+        # is judged on its newest entry, so that is the fallback: the newest entry's own tree line, against the recipe at HEAD,
+        # said out loud rather than done quietly (docs/DECISIONS.md entry 796).
+        newest_stated = STATED.search(newest_block)
+        if not newest_stated:
+            print("entry tree hash: neither the last %d commit(s) touching the record nor entry %s states a tree, so this row has nothing to check and will not pass on a silence"
+                  % (RANGE, newest_number))
+            return 1
+        head = subprocess.run(["python3", "scripts/entry-tree-recipe.py", "HEAD"], capture_output=True, text=True, encoding="utf-8")
+        parts = head.stdout.split()
+        if head.returncode != 0 or len(parts) != 2:
+            print("entry tree hash: the recipe failed at HEAD: %s" % (head.stderr or head.stdout).strip()[:120])
+            return 1
+        if newest_stated.group(1) != parts[0] or str(newest_stated.group(2)) != parts[1]:
+            print("entry tree hash: no commit in the last %d states a tree, so this row fell back to entry %s, which states `%s` over %s files, and the recipe at HEAD gives `%s` over %s files"
+                  % (RANGE, newest_number, newest_stated.group(1), newest_stated.group(2), parts[0], parts[1]))
+            return 1
+        print("entry tree hash: no commit in the last %d states a tree, so this row checked entry %s's line instead, and it matches the recipe at HEAD: `%s` over %s files"
+              % (RANGE, newest_number, parts[0], parts[1]))
+        return 0
     print("entry tree hash: %d commit(s) checked of the last %d that touch docs/DECISIONS.md; entries older than that are outside this row" % (checked, RANGE))
     return 0
 
