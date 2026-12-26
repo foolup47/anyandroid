@@ -350,9 +350,9 @@ jobs:
       # No script pipes into grep -q, the shape that dies of SIGPIPE (entry 345).
       - name: No pipeline can die of a closed pipe
         run: bash scripts/ci-log.sh bash scripts/row-pipe-closure.sh
-      # No entry quotes a string that no run produced (entry 347).
-      - name: No invented quote in the record
-        run: bash scripts/ci-log.sh bash scripts/row-record-honesty.sh
+      # No entry quotes a string that no run produced (entry 347). It is a record row, so it lives in
+      # `scripts/record-gate.sh` rather than in the code gate, and this job stopped running it when the gates split
+      # (docs/DECISIONS.md entry 807); the record gate runs it where the entry is final.
       # The AAsset surface end to end on a real asset, and the two census classifications in one log (entries 349, 350).
       - name: The AAsset surface reads a real asset byte for byte
         run: bash scripts/ci-log.sh bash scripts/row-shim-assets.sh
