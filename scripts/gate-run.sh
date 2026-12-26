@@ -139,12 +139,19 @@ run_chunk() {
   # The attempt starts as a copy of the log, because the rows that read the gate's log by GATE_LOG must see everything that
   # ran before this chunk and not only this chunk: an empty file made the figures row report that it had measured nothing.
   # The copy is the child's log; the real log is replaced by it only when the chunk exits normally.
+  # The copy is for reading; the log itself is only ever appended to. Replacing it with the copy is what lost lines: two
+  # drivers, or one driver and a stray, each copy the log at a different moment and each replace it, and the last `mv` wins
+  # with everything appended between the copy and the replacement gone - which is how a pass printed `reading the gate's log
+  # (19854 lines)` and shipped 14260 (docs/DECISIONS.md entry 807).
   attempt=$(mktemp)
-  if [ -f "$log" ]; then cp "$log" "$attempt"; fi
+  prior=0
+  if [ -f "$log" ]; then cp "$log" "$attempt"; prior=$(wc -l < "$log"); fi
   GATE_LOG="$attempt" timeout "$limit" bash scripts/gate.sh --rows "$a:$b" >/dev/null 2>&1 || rc=$?
   elapsed=$(( $(date +%s) - start ))
   if [ "$rc" -eq 0 ]; then
-    mv "$attempt" "$log"
+    # One append of the lines this chunk added, and the log keeps every line it had.
+    tail -n +$((prior + 1)) "$attempt" >> "$log"
+    rm -f "$attempt"
     python3 scripts/gate-schedule.py --record "$a" "$elapsed" >/dev/null 2>&1 || true
     # A chunk's time is shared across its rows: an approximation that converges as the chunks shrink.
     python3 - "$a" "$b" "$elapsed" "$store" <<'PY' || true
