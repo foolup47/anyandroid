@@ -296,11 +296,20 @@ pub mod load {
     /// words that are none of them code (docs/DECISIONS.md entry 781).
     pub fn load_stack_line(
         out: &mut impl std::fmt::Write,
+        rsp: usize,
+        rbp: usize,
         words: &[(usize, Option<(&str, usize)>)],
         line: usize,
         cap: usize,
     ) {
-        let _ = write!(out, "loader fault: the stack holds");
+        // Rsp and Rbp as values, not as an interpretation: a release build frequently keeps no frame pointer, so a line that
+        // said "the caller is at [Rbp + 8]" would be a plausible sentence about a register that may hold anything. The two
+        // values and the words beside them let a reader reconstruct the chain, and the words are enough that the return
+        // address is in them whether or not Rbp is a frame pointer (docs/DECISIONS.md entry 801).
+        let _ = write!(
+            out,
+            "loader fault: the stack holds, with Rsp 0x{rsp:x} and Rbp 0x{rbp:x},"
+        );
         for (index, (word, owner)) in words.iter().enumerate() {
             let _ = write!(out, "{} 0x{word:x}", if index == 0 { "" } else { "," });
             match owner {
@@ -710,6 +719,8 @@ pub mod load {
             let mut out = Buffer::new();
             load_stack_line(
                 &mut out,
+                0x1de7545bea0,
+                0x1de7545bf20,
                 &[
                     (0x1004, Some(("anyandroid_shim.dll", 0x4))),
                     (0x56_0000_0004, None),
@@ -719,7 +730,7 @@ pub mod load {
             );
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: the stack holds 0x1004 [in anyandroid_shim.dll + 0x4], 0x5600000004 [in no module]; line 2 of at most 8, continued to the next handler\n"
+                "loader fault: the stack holds, with Rsp 0x1de7545bea0 and Rbp 0x1de7545bf20, 0x1004 [in anyandroid_shim.dll + 0x4], 0x5600000004 [in no module]; line 2 of at most 8, continued to the next handler\n"
             );
         }
 
@@ -1014,7 +1025,7 @@ pub mod win {
     /// rather than dereferenced.
     /// How many words off the stack are reported. Four is enough to see a return address and its neighbours, and few enough
     /// that the line stays one line.
-    const STACK_WORDS: usize = 4;
+    const STACK_WORDS: usize = 8;
 
     /// The four argument registers the faulting call was handed, as the x64 CONTEXT holds them at the fault.
     ///
@@ -1046,16 +1057,21 @@ pub mod win {
     ///
     /// The caller is the operating system's exception dispatch: `info` is the pointer it passed, `context` is the CONTEXT it
     /// filled, and the words read are this thread's own stack. A stack pointer of zero is refused rather than dereferenced.
-    unsafe fn stack_words(info: *mut ExceptionPointers) -> [Option<usize>; STACK_WORDS] {
+    unsafe fn stack_words(
+        info: *mut ExceptionPointers,
+    ) -> ([usize; 2], [Option<usize>; STACK_WORDS]) {
         let mut words = [None; STACK_WORDS];
+        let mut registers = [0usize; 2];
         let context = unsafe { (*info).context } as *const u8;
         if context.is_null() {
-            return words;
+            return (registers, words);
         }
-        // x64 CONTEXT: Rsp at 0x98.
+        // x64 CONTEXT: Rsp at 0x98, Rbp at 0xa0. Both are recorded as values rather than interpreted.
         let rsp = unsafe { *(context.add(0x98) as *const usize) };
+        let rbp = unsafe { *(context.add(0xa0) as *const usize) };
+        registers = [rsp, rbp];
         if rsp == 0 {
-            return words;
+            return (registers, words);
         }
         for (index, slot) in words.iter_mut().enumerate() {
             let word = unsafe { *((rsp + index * core::mem::size_of::<usize>()) as *const usize) };
@@ -1063,7 +1079,7 @@ pub mod win {
                 *slot = Some(word);
             }
         }
-        words
+        (registers, words)
     }
 
     extern "system" {
@@ -1127,15 +1143,11 @@ pub mod win {
         write_line_to_log(&out);
         // The stack, resolved word by word, when there is a line left in the cap: a single word is not a caller, and the
         // one-word form produced a value in no module at all (docs/DECISIONS.md entry 781).
-        let words = unsafe { stack_words(info) };
+        let (registers, words) = unsafe { stack_words(info) };
         if words.iter().any(|word| word.is_some()) {
             if let Some(next) = claim_line() {
-                let mut resolved: [(usize, Option<(String, usize)>); STACK_WORDS] = [
-                    (0usize, None),
-                    (0usize, None),
-                    (0usize, None),
-                    (0usize, None),
-                ];
+                let mut resolved: [(usize, Option<(String, usize)>); STACK_WORDS] =
+                    std::array::from_fn(|_| (0usize, None));
                 for (index, word) in words.iter().enumerate() {
                     if let Some(word) = word {
                         resolved[index] =
@@ -1157,7 +1169,14 @@ pub mod win {
                     }
                 }
                 let mut out = Buffer::new();
-                super::load::load_stack_line(&mut out, &kept[..count], next, MAX_LINES);
+                super::load::load_stack_line(
+                    &mut out,
+                    registers[0],
+                    registers[1],
+                    &kept[..count],
+                    next,
+                    MAX_LINES,
+                );
                 write_line_to_log(&out);
             }
         }
