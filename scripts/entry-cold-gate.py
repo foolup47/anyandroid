@@ -170,6 +170,11 @@ def main():
             " line beginning '%s' with a reason" % (number, OWED_PREFIX)
         )
         problems.append((number, "declares nothing"))
+    # An entry that changes no executable file is a pass, not a problem: it is covered by the entry whose pass it names.
+    covered = [n for n, kind in problems if kind == "not applicable"]
+    problems = [(n, kind) for n, kind in problems if kind != "not applicable"]
+    for n in covered:
+        print("entry cold gate: entry %d changes no executable file and names the entry whose pass covers it" % n)
     if problems:
         by_kind = {}
         for number, kind in problems:
