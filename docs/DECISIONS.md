@@ -38125,7 +38125,7 @@ Cold gate: not applicable - this entry changes no executable file, so it has no 
 
 **3. Five Windows rows are named, not fixed.** `row-shim-path-conversion.sh`, `row-arm64-translate-bench.sh`, `row-p0-ceiling.sh`, `row-luanti-value-host.sh` and `row-p0-control-stops.sh` are red at `ba9ea89`, at 794, at 795 and now, so they predate this cut and are not its business. They are recorded here so the next reader knows a red Windows gate is these five and not a regression from this cut.
 
-**4. The diff, as files and line counts.** The diff is taken against 6e76dc053b0119c84883c2bebd29c5f48b3f1303, the sha `refs/heads/main` pointed at when this cut started: `crates/native/src/fault.rs` 15 added, 2 deleted; `scripts/row-tracked-writes.sh` 11 added, 1 deleted; `scripts/entry-cold-gate.py` 41 added, 0 deleted; `docs/DECISIONS.md` 114 added, 80 deleted.
+**4. The diff, as files and line counts.** The diff is taken against 6e76dc053b0119c84883c2bebd29c5f48b3f1303, the sha `refs/heads/main` pointed at when this cut started: `crates/native/src/fault.rs` 15 added, 2 deleted; `scripts/row-tracked-writes.sh` 11 added, 1 deleted; `scripts/entry-cold-gate.py` 41 added, 0 deleted; `docs/DECISIONS.md` 116 added, 80 deleted.
 
 
 This entry amends entry 797: the survey was inserted above it after this cut had been written, which moved every line of it, and nothing in it changed in meaning. Two commits were relabelled from 797 to 798 before anything was pushed - `the fault log appends` and `rustfmt` - because a wrong label made 797's claim that it changes no executable file false; messages only, no tree, and nothing public moved.
