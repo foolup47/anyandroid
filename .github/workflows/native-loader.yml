@@ -978,14 +978,21 @@ jobs:
       # runs on ubuntu-latest and never produces that file, so the step uploaded nothing and reported success, and the
       # artifact this was written for never existed (docs/DECISIONS.md entry 803). Absence here is a defect, so this upload
       # fails rather than ignoring it.
-      - name: The shim and its map, for the fault offsets this job prints
+      # Two steps, not one with two paths: `if-no-files-found` is a property of the step, and the step is satisfied by any
+      # one of its paths matching, so a missing map next to a present DLL was a success (docs/DECISIONS.md entry 808).
+      - name: The shim, for the fault offsets this job prints
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shim-dll-and-map
-          path: |
-            target/shim/anyandroid_shim.dll
-            target/shim/anyandroid_shim.map
+          name: shim-dll
+          path: target/shim/anyandroid_shim.dll
+          if-no-files-found: error
+      - name: The shim's map, for the same offsets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shim-map
+          path: target/shim/anyandroid_shim.map
           if-no-files-found: error
   cold-windows:
     # Nightly, or asked for by hand. A push runs it as skipped, which costs nothing and keeps the push path fast.

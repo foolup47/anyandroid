@@ -12,7 +12,10 @@ What this checks, over every workflow in `.github/workflows`:
      value it declares is the right one for that artifact: a file the job always writes is `error`, and the fault logs and the
      failure-only rebuild are `ignore` because their absence is the finding;
   2. every upload whose paths name `anyandroid_shim.dll` sits in a job whose `runs-on` is a Windows runner, because that
-     is the only place the file is built.
+     is the only place the file is built;
+  3. a step that must fail when a file is absent uploads one file. `if-no-files-found` is a property of the step, and the
+     step is satisfied by any one of its paths matching, so `error` over two paths is a claim about the pair: the shim's
+     map went missing for a night beside a DLL that was there, and the step reported success (docs/DECISIONS.md entry 808).
 
 Proved able to fail: the fixture copies below are mutated in memory - a flag removed, a DLL upload moved to an ubuntu job -
 and each mutation must produce exactly one failure naming the artifact.
@@ -120,6 +123,15 @@ def check(path):
                         "written by every run of this job" if expected_flag(name) == "error" else "absent when nothing died",
                     )
                 )
+            if flag and flag.group(1) == "error":
+                block_paths = re.search(r"^[ \t]+path:[ \t]*\|[ \t]*\n((?:[ \t]+[^\n]*\n)+)", block, re.M)
+                if block_paths:
+                    named = [line for line in block_paths.group(1).splitlines() if line.strip()]
+                    if len(named) > 1:
+                        failures.append(
+                            "%s: %s in job %s must fail when a file is absent and uploads %d paths, so one of them matching "
+                            "satisfies the step and the rest can be missing" % (path.name, name, job, len(named))
+                        )
             if "anyandroid_shim.dll" in block and not any(w in runs_on for w in WINDOWS):
                 failures.append(
                     "%s: %s in job %s uploads anyandroid_shim.dll, and that job runs on %s, which does not build it"
@@ -141,8 +153,21 @@ def mutated(text, kind):
     if kind == "flag":
         # The flag removed from the first upload that declares one.
         return re.sub(r"^[ \t]+if-no-files-found:.*\n", "", text, count=1, flags=re.M)
+    if kind == "pair":
+        # The map folded back into the DLL's step: one step, two paths, `error` satisfied by whichever matched.
+        return text.replace(
+            """          name: shim-dll
+          path: target/shim/anyandroid_shim.dll
+          if-no-files-found: error""",
+            """          name: shim-dll
+          path: |
+            target/shim/anyandroid_shim.dll
+            target/shim/anyandroid_shim.map
+          if-no-files-found: error""",
+            1,
+        )
     # The shim upload moved into the first job that is not a Windows job: the flag stays, the job is wrong.
-    shim = re.search(r"^(?P<indent>[ \t]*)- name: The shim and its map[\s\S]*?if-no-files-found: error\n", text, re.M)
+    shim = re.search(r"^(?P<indent>[ \t]*)- name: The shim, for the fault offsets[\s\S]*?if-no-files-found: error\n", text, re.M)
     if not shim:
         return text
     block = shim.group(0)
@@ -174,6 +199,7 @@ def main():
         ("flag", "declares no if-no-files-found"),
         ("job", "which does not build it"),
         ("classified", "by the rule it is error"),
+        ("pair", "satisfies the step and the rest can be missing"),
     ):
         source = WORKFLOWS / "native-loader.yml"
         probe = mutated(source.read_text(encoding="utf-8"), kind)
@@ -188,7 +214,7 @@ def main():
             print("workflow uploads: FAILED: a workflow with the %s defect was accepted: %s" % (kind, produced or "no failure at all"))
             return 1
     print(
-        "workflow uploads: a removed flag, a shim upload in a job that does not build it, and an always-written log set to ignore are all refused by name"
+        "workflow uploads: a removed flag, a shim upload in a job that does not build it, an always-written log set to ignore, and a must-fail step with two paths are all refused by name"
     )
     if failures:
         for line in failures:
