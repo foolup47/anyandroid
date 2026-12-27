@@ -12,6 +12,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bash_interp import bash_interpreter  # noqa: E402
+
 
 def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
@@ -26,7 +29,7 @@ def merged_line(log_path):
     rows = len(re.findall(r"(?m)^==== \[", open(log_path, encoding="utf-8", errors="replace").read()))
     if not rows:
         return None
-    out = run(["bash", "scripts/gate-merge.sh", "--expect", str(rows), log_path]).stdout.strip().splitlines()
+    out = run([bash_interpreter("entry claims"), "scripts/gate-merge.sh", "--expect", str(rows), log_path]).stdout.strip().splitlines()
     return out[0] if out else None
 
 

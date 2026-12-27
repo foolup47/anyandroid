@@ -24,6 +24,9 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bash_interp import bash_interpreter  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "crates/native/src/shim/hostforwards_gen.rs")
 
@@ -33,7 +36,7 @@ def build_report() -> str:
     env = dict(os.environ, SHIM_GUEST="luanti", PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ.get("PATH", ""))
     # The build's output is captured and printed when it fails: build-shim.sh reports its failures on stdout, and a helper
     # that sent it to DEVNULL reported a CalledProcessError with the reason gone (docs/DECISIONS.md entry 745).
-    built = subprocess.run(["bash", os.path.join(ROOT, "scripts/build-shim.sh"), "/tmp/shim-forwards.so"],
+    built = subprocess.run([bash_interpreter("shim forwards"), os.path.join(ROOT, "scripts/build-shim.sh"), "/tmp/shim-forwards.so"],
                            cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if built.returncode != 0:
         sys.exit("shim-forwards: the shim did not build (exit %d), and its own words are:\n%s" % (built.returncode, built.stdout))

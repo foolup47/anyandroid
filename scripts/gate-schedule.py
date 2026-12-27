@@ -18,6 +18,9 @@ usage:
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bash_interp import bash_interpreter  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STORE = os.path.join(ROOT, 'target/gate-row-times.txt')
 GATE = os.path.join(ROOT, 'scripts/gate.sh')
@@ -28,7 +31,7 @@ def row_count():
     schedule that hard-codes the chunks (docs/DECISIONS.md entry 775)."""
     import re
     import subprocess
-    out = subprocess.run(['bash', GATE, '--count'], capture_output=True, text=True, cwd=ROOT).stdout
+    out = subprocess.run([bash_interpreter('gate schedule'), GATE, '--count'], capture_output=True, text=True, cwd=ROOT).stdout
     found = re.search(r'gate: (\d+) rows', out)
     return int(found.group(1)) if found else 0
 

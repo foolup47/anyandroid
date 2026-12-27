@@ -44,6 +44,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import workflow_load  # noqa: E402 - the path has to be set before the import
+from bash_interp import bash_interpreter  # noqa: E402 - the same resolution every row that shells out uses
 
 CI_LOG = "bash scripts/ci-log.sh "
 JOB = "fixture"
@@ -344,7 +345,7 @@ def main() -> int:
     # the code gate. Order is not compared for those rows, because CI interleaves them with code rows by subject.
     record = set()
     try:
-        listed = subprocess.run(["bash", "scripts/record-gate.sh", "--list"], capture_output=True, text=True)
+        listed = subprocess.run([bash_interpreter("row parity"), "scripts/record-gate.sh", "--list"], capture_output=True, text=True)
         record = set(line.strip() for line in listed.stdout.splitlines() if line.strip())
     except OSError:
         record = set()

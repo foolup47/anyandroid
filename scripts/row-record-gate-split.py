@@ -77,7 +77,7 @@ def main():
             problems.append("scripts/%s is a record row and the record gate does not run it" % path)
     # The marker has to name the record the tip holds, not a working file: three cuts certified a record with more headings
     # than their commit carried, so the digest they quoted named a file no commit holds (docs/DECISIONS.md entry 807).
-    marker = subprocess.run(["bash", "scripts/record-gate.sh", "--marker"], capture_output=True, text=True)
+    marker = subprocess.run([bash_interpreter("record gate split"), "scripts/record-gate.sh", "--marker"], capture_output=True, text=True)
     if marker.returncode != 0:
         problems.append("scripts/record-gate.sh --marker failed: %s" % (marker.stderr.strip()[:160] or marker.stdout.strip()[:160]))
     else:

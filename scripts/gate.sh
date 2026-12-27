@@ -519,6 +519,9 @@ step python3 scripts/row-gate-log-order.py
 # The record rows live in scripts/record-gate.sh and nowhere else, and every record row in this tree is run there: a split
 # that is not checked drifts back the moment a row is added to the wrong file (docs/DECISIONS.md entry 806).
 step python3 scripts/row-record-gate-split.py
+# A Python row that shells out to a bare `bash` gets the WSL launcher on the Windows runner, so the interpreter is
+# resolved in one place and this row reads the tree for the shape (docs/DECISIONS.md entry 812).
+step python3 scripts/row-bare-bash.py
 # B3 groundwork (docs/DECISIONS.md entry 190): unwinding a frame with no frame pointer out of the assembler's own
 # .eh_frame, with the recovered addresses checked against the fixture's symbols.
 step bash scripts/row-arm64-b3cfi.sh
