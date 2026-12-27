@@ -24,6 +24,19 @@ fetch_cache_dir() {
   echo "${ANYANDROID_FETCH_CACHE:-${TMPDIR:-/tmp}/anyandroid-fetch-cache}"
 }
 
+# The budget a fetch of this many bytes needs, from the bytes and a stated floor rate rather than a round figure
+# (docs/DECISIONS.md entry 814). A round 120 seconds cut the a5 row's 39,458,110-byte fetch at 35,077,789 bytes on a host
+# moving at 292,315 B/s, which needed 135.0 seconds: the artifact could not fit the budget, so that row failed on every host
+# slower than 329 KB/s by arithmetic and not by anything about the tree. The floor is the slowest rate the caller is willing
+# to wait for; below it the fetch is a host problem the caller should name rather than sit through.
+fetch_budget_for() { # size_bytes floor_bytes_per_second -> seconds, never below 120
+  local size=${1:-0} floor=${2:-1} need
+  [ "$floor" -gt 0 ] || floor=1
+  need=$(( (size + floor - 1) / floor ))
+  [ "$need" -lt 120 ] && need=120
+  printf '%s' "$need"
+}
+
 # One attempt's byte count, or 0 when the file does not exist yet.
 fetch_bytes() {
   if [ -f "$1" ]; then wc -c <"$1" | tr -d ' '; else echo 0; fi

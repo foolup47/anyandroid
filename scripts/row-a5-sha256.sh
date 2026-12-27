@@ -3,9 +3,12 @@
 # against the shim built for its own census, call its own SHA256 over two vectors, and compare against a SHA-256 that
 # lives in this repository.
 #
-# Two contracts this row keeps. It never fails the gate because the artifact is unavailable - no network, no cache,
-# a fetch that times out - and it says which it did in its own output, so a green gate never implies the row ran.
-# A digest that does not match the pin is not unavailability: the artifact changed, and that fails.
+# One contract, and this row used to state the opposite of it (docs/DECISIONS.md entry 814). `scripts/fetch.sh` says, in its
+# own words, "A caller that cannot fetch must fail rather than skip: a timeout is not a statement that the row does not
+# apply." This row's header said the opposite - that it never fails the gate for an unavailable artifact - so a skipped row
+# and a row that never ran looked the same, and a green gate could not tell them apart. The fetch contract wins: no arrival at
+# all and a transfer that stopped part-way both fail this row, each in its own sentence, and a digest that does not match the
+# pin fails in a third. This reverses entries 688, 690 and 691, which is argued in entry 814 rather than here.
 set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
@@ -18,6 +21,15 @@ cd "$(dirname "$0")/.."
 url=${A5_URL:-https://f-droid.org/repo/de.blinkt.openvpn_225.apk}
 apk_sha=6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698
 apk_size=39458110
+# The rate this row is willing to wait for, and why it is this number: the slowest host that has run it fetched at
+# 292,315 B/s (a7da09e, AMD EPYC 7763, curl exit 28 with 35,077,789 of 39,458,110 bytes in the round 120 s budget).
+# 200,000 B/s leaves that host about a third of its time again, and the budget below is derived from it rather than chosen
+# (docs/DECISIONS.md entry 814).
+a5_floor_rate=${A5_FLOOR_RATE:-200000}
+# A caller may raise the budget and may not lower it below what the artifact needs: the case below reads this value, and a
+# round 120 handed in from outside is exactly the defect this entry is about (docs/DECISIONS.md entry 814).
+ANYANDROID_FETCH_TOTAL=${ANYANDROID_FETCH_TOTAL:-$(fetch_budget_for "$apk_size" "$a5_floor_rate")}
+export ANYANDROID_FETCH_TOTAL
 obj_sha=06a8b171fae6662e86d771f4963cb1ab681b7a26eaf88f7cc3c9858c8e3d8bd2
 obj_size=5685872
 
@@ -25,7 +37,99 @@ cache=${A5_CACHE:-${TMPDIR:-/tmp}/anyandroid-a5}
 mkdir -p "$cache"
 apk=$cache/de.blinkt.openvpn_225.apk
 
-skip() { echo "a5 sha256: skipped, $1 - the object's own digest is not reproduced in this run"; exit 0; }
+# The `skip()` helper is gone rather than kept: with the fetch outcomes failing, it had no caller left, and a skip path
+# kept without a caller reads as though one still exists (docs/DECISIONS.md entry 814). `require_linux` still skips on a host
+# that cannot run this row at all, which is the one skip that remains.
+# The budget case, and it is arithmetic rather than a reading: for the pinned size and this row's floor rate, the budget the
+# row hands the fetch must be at least the time that size needs at that rate. A round figure fails this on a host that moves
+# at 292 KB/s, which is how a7da09e failed - the row was cut at 120 s with 89% of the artifact on disk (docs/DECISIONS.md
+# entry 814).
+a5_need=$(( (apk_size + a5_floor_rate - 1) / a5_floor_rate ))
+if [ "$ANYANDROID_FETCH_TOTAL" -lt "$a5_need" ]; then
+  echo "a5 sha256: FAILED: the budget is ${ANYANDROID_FETCH_TOTAL}s and $apk_size byte(s) at $a5_floor_rate B/s need ${a5_need}s, so a host at the floor rate could not finish the transfer"
+  exit 1
+fi
+if [ $(( ANYANDROID_FETCH_TOTAL * a5_floor_rate )) -lt "$apk_size" ]; then
+  echo "a5 sha256: FAILED: ${ANYANDROID_FETCH_TOTAL}s at $a5_floor_rate B/s carries $(( ANYANDROID_FETCH_TOTAL * a5_floor_rate )) byte(s) and the artifact is $apk_size, so the budget does not fit it"
+  exit 1
+fi
+if [ $(( ANYANDROID_FETCH_TOTAL - a5_need )) -gt 0 ]; then
+  echo "a5 sha256: the budget is ${ANYANDROID_FETCH_TOTAL}s, which carries $apk_size byte(s) at $a5_floor_rate B/s (${a5_need}s) with $(( ANYANDROID_FETCH_TOTAL - a5_need ))s to spare"
+else
+  echo "a5 sha256: the budget is ${ANYANDROID_FETCH_TOTAL}s, which is exactly what $apk_size byte(s) need at $a5_floor_rate B/s"
+fi
+
+# The case for no arrival at all: a stub curl that writes nothing and exits 28 takes the fetch to code 3, and the row must fail
+# naming that no byte arrived rather than skipping, which is what it used to do (docs/DECISIONS.md entry 814).
+if [ -z "${A5_SELFTEST:-}" ]; then
+  empty_dir=$(mktemp -d)
+  mkdir -p "$empty_dir/bin" "$empty_dir/cache"
+  cat > "$empty_dir/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+echo "curl: (28) Operation timed out after 120000 milliseconds" >&2
+exit 28
+STUB
+  chmod +x "$empty_dir/bin/curl"
+  # The inner run is expected to fail, so errexit and the ERR trap are switched off around it and its status is read directly.
+  set +e
+  trap - ERR
+  PATH="$empty_dir/bin:$PATH" A5_SELFTEST=1 A5_CACHE="$empty_dir/cache" \
+    ANYANDROID_FETCH_CACHE="$empty_dir/cache" ANYANDROID_FETCH_ATTEMPTS=1 ANYANDROID_FETCH_TOTAL="$ANYANDROID_FETCH_TOTAL" \
+    A5_URL="http://127.0.0.1:9/pinned.apk" bash "$0" > "$empty_dir/out" 2>&1
+  empty_rc=$?
+  set -e
+  trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+  empty_out=$(cat "$empty_dir/out"; echo "exit=$empty_rc")
+  case "$empty_out" in
+    *"skipped"*)
+      echo "a5 sha256: FAILED: a fetch that arrived with no bytes was skipped: $(printf '%s' "$empty_out" | tail -2 | tr '\n' ' ')"
+      exit 1
+      ;;
+    *"no byte of the pinned APK arrived"*)
+      echo "a5 sha256: a fetch that arrived with no bytes fails, naming that no byte arrived, and does not skip"
+      ;;
+    *)
+      echo "a5 sha256: FAILED: a fetch that arrived with no bytes printed neither the skip line nor the no-arrival one: $(printf '%s' "$empty_out" | tail -2 | tr '\n' ' ')"
+      exit 1
+      ;;
+  esac
+  rm -rf "$empty_dir"
+fi
+
+# The case for the sentence, and it can fail for the reason it names. A stub `curl` earlier on PATH writes a partial file and
+# exits 28 - the runner's own failure - and the row must say the transfer did not complete rather than that the pinned input
+# changed. A stub on PATH rather than a changed URL, because the point is the row's classification and not the network: on this
+# host the real curl would have worked, so only a stub makes the branch reachable (docs/DECISIONS.md entry 814).
+if [ -z "${A5_SELFTEST:-}" ]; then
+  selftest_dir=$(mktemp -d)
+  mkdir -p "$selftest_dir/bin" "$selftest_dir/cache"
+  cat > "$selftest_dir/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+out="" prev=""
+for a in "$@"; do [ "$prev" = "-o" ] && out=$a; prev=$a; done
+[ -n "$out" ] && printf 'partial bytes' > "$out"
+echo "curl: (28) Operation timed out after 120000 milliseconds" >&2
+exit 28
+STUB
+  chmod +x "$selftest_dir/bin/curl"
+  selftest_out=$(PATH="$selftest_dir/bin:$PATH" A5_SELFTEST=1 A5_CACHE="$selftest_dir/cache" \
+    ANYANDROID_FETCH_CACHE="$selftest_dir/cache" ANYANDROID_FETCH_ATTEMPTS=1 ANYANDROID_FETCH_TOTAL="$ANYANDROID_FETCH_TOTAL" \
+    A5_URL="http://127.0.0.1:9/pinned.apk" bash "$0" 2>&1 || true)
+  case "$selftest_out" in
+    *"changed under us"*)
+      echo "a5 sha256: FAILED: a stub curl that wrote a partial and exited 28 was reported as a changed pinned input: $(printf '%s' "$selftest_out" | tail -2 | tr '\n' ' ')"
+      exit 1
+      ;;
+    *"the transfer did not complete"*)
+      echo "a5 sha256: a partial transfer is reported as a transfer that did not complete, and not as a changed pinned input"
+      ;;
+    *)
+      echo "a5 sha256: FAILED: the stub curl's run printed neither the transfer sentence nor the changed-pin one: $(printf '%s' "$selftest_out" | tail -2 | tr '\n' ' ')"
+      exit 1
+      ;;
+  esac
+  rm -rf "$selftest_dir"
+fi
 
 if [ ! -f "$apk" ]; then
   # Three outcomes, not two: 3 is "the bytes never came", an environment, and skips; anything else is "the bytes came and
@@ -34,10 +138,22 @@ if [ ! -f "$apk" ]; then
   fetch_rc=0
   fetch_pinned "a5 sha256 apk" "$url" "$apk" "$apk_sha" || fetch_rc=$?
   if [ "$fetch_rc" -eq 3 ]; then
-    echo "a5 sha256 apk: skipped unexpectedly: the pinned APK could not be fetched, which is an environment; the fetch's own reason is above"
-    exit 0
+    # 3 is the fetch saying no byte arrived at all. It used to skip here, which is what entries 688, 690 and 691 chose; entry 814
+    # reverses them, because a skip and a row that never ran are the same line in a green gate (docs/DECISIONS.md entry 814).
+    echo "a5 sha256 apk: FAILED: no byte of the pinned APK arrived - the fetch could not reach the artifact at all, so this row has not run and nothing here says the pinned input changed; the fetch's own reason is above"
+    exit 1
+  elif [ "$fetch_rc" -eq 4 ]; then
+    # 4 is the fetch saying the bytes are still arriving: a partial on disk and the transfer stopped on curl's own exit. That is
+    # not a changed pin, which is what this row used to call it - `came back as other bytes (exit 4), so the pinned input
+    # changed under us` would send a reader hunting a supply-chain change that never happened. It fails, because a row that
+    # could not fetch has not run, and it names the transfer rather than the pin (docs/DECISIONS.md entry 814).
+    part_file=$(fetch_cache_dir)/$apk_sha.part
+    part_bytes=0
+    [ -f "$part_file" ] && part_bytes=$(stat -c%s "$part_file")
+    echo "a5 sha256 apk: FAILED: the transfer did not complete - $part_bytes of $apk_size byte(s) arrived in the ${ANYANDROID_FETCH_TOTAL}s budget this row sized for ${a5_floor_rate} B/s, so the artifact is incomplete and nothing here says the pinned input changed; the partial stays at $part_file, keyed by the pin, so the next run resumes it rather than starting the 39 MB over"
+    exit 1
   elif [ "$fetch_rc" -ne 0 ]; then
-    echo "a5 sha256 apk: FAILED: the pinned APK came back as other bytes (exit $fetch_rc), so the pinned input changed under us; the fetch's own reason is above"
+    echo "a5 sha256 apk: FAILED: the fetch completed and the bytes are not the pinned APK (exit $fetch_rc), so the pinned input changed under us; the fetch's own reason is above"
     exit 1
   fi
 fi
