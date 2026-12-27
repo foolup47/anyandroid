@@ -39042,3 +39042,56 @@ translator_accepted 2581600
 Executable tree: `f4c4100ce59bc1c2` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 819. The record now says what the destination page is, and prints the whole record
+
+818 asked two questions of the four Windows reds: whether the two destinations outside every registered module are mapped at all, and whether the two inside an image are committed read-only or reserved and uncommitted. Neither was in the record, because the record named the address and nothing about the page, and because `fault-record.sh` printed the first line of a file and a count. This entry makes the record answer the first and print the second. It fixes nothing and changes no shim behaviour.
+
+**1. The line the handler now writes.** After the fault line, the stack line and the registers line, the handler asks `VirtualQuery` about the address the write was aimed at - the access violation's second parameter, the same number the fault line prints as `write of address` - and writes a fourth line: `loader fault: the destination 0x... is <state>, <protection> (0x<protect>), in a region of 0x<size> byte(s); line 4 of at most 8, continued to the next handler`. The state is named committed, reserved or free; the protection is named PAGE_READONLY, PAGE_READWRITE, PAGE_NOACCESS and the rest, with PAGE_GUARD named as a guard rather than folded into the protection it modifies, because a guard page is committed and readable and still faults.
+
+**2. What it costs the cap, and what the cap does when it runs out.** The cap is `MAX_LINES = 8` and it is real: each line says `line N of at most 8`, and `claim_line()` returns `None` once the cap is spent, so a line the handler asks for after that is not written at all rather than written and truncated. A fault now spends four of the eight - fault, stack, registers, page - so there are four left, and the page line is the last asked for, which makes it the first thing lost if a future line is added ahead of it. The page line is also asked for only when the record carries an access address: a fault with no access address has nothing to query and writes no page line, so the line's presence is itself a fact about the record.
+
+**3. Why a bigger record is safe now and was not before.** 815 gave every row its own fault file. Before that, both workflows pointed `ANYANDROID_FAULT_LOG` at one path for the whole job, and a bigger record in a shared file is the defect 815 fixed - five rows printing one death's first line, with the byte size growing across rows. A record that grows is only sound because the file it grows in belongs to the row.
+
+**4. Where the query lives.** `crates/native/src/sys.rs` already declared `VirtualQuery` and the structure it fills, for the load path's `protection_of`, so the query is `sys::region_of`, which fills the same structure and returns the state, the protection and the region size with no allocation - a fault path cannot allocate, and `protection_of` formats a `String`. One declaration of a platform call is the rule the tree applies everywhere else, and a second `extern "system" fn VirtualQuery` in the fault module was what the compiler's `clashing_extern_declarations` warning caught before this cut was a cut.
+
+**5. The wording is pure and tested where the bundle is cut.** `load::load_page_line` takes the four numbers and writes the line, and two tests pin it: one for a committed read-only page and one for a free page, both exact strings, plus one for the guard and the unnamed state. No test can drive the Windows query on the host that cuts the bundle, which is why the query and the wording are separated: the query is three lines of `unsafe` and the sentence is checked here.
+
+**6. `fault-record.sh` prints the whole record.** It printed the first line and a count, which cannot say whether a file holding nine lines is three faults or one - a fault writes three lines, so nine lines is three faults, and the summary alone could not show it. The summary sentence stays as it was - 815's entry quotes it - and the file's lines are now printed under it, each with its own `line N of at most 8` marker. The case in `row-gate-fault-per-row.sh` gained the assertion that a two-record file prints the second line, not only the first.
+
+**7. What this does not establish.** That the question is answered: no Windows run has been made of this tree, so whether the two outside-module destinations are mapped and whether the two inside-module ones are committed read-only is the next run's to report, and a record that comes back still unable to say would be a result rather than a failure - it would say the page is not the discriminator. Nor does it establish who wrote or why: the line says what the page is, and a write into a read-only page and a write into an unmapped one remain two different facts about the same instruction.
+
+**8. One phrase carried from 818.** 818's closing paragraph says "which of the two problems is the larger", which presupposes two problems where that entry's §4 and §5 decline to. The sentence this record should carry is which side of the split carries more of each row's failure, and that is the phrase from here on.
+
+**9. The pass.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-220, on the tree the stamped line below names. The log is the driver's output with nothing removed: 220 row markers and eight `pass: run` markers whose chunk summaries tile 1 to 220.
+
+**10. The diff, as files and line counts.** The diff is taken against 8f2e9457a94e76d83b073cf7edb17d84113236ef: `crates/native/src/fault.rs` 0 added, 0 deleted; `crates/native/src/sys.rs` 0 added, 0 deleted; `docs/DECISIONS.md` 0 added, 0 deleted; `scripts/fault-record.sh` 0 added, 0 deleted; `scripts/row-gate-fault-per-row.sh` 0 added, 0 deleted. That is 5 file(s).
+
+**What this entry does not establish.** That the question is answered, that the page is the discriminator, or who wrote and why - §7 says all three. It also does not establish that a fourth line is enough: the record now spends four of its eight lines, and a fault that needed more would be truncated by the cap rather than by the record's design.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `10d2063f6d8ffabe` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
