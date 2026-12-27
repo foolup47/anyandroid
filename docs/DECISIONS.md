@@ -38991,3 +38991,54 @@ translator_accepted 2581600
 Executable tree: `f4c4100ce59bc1c2` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 818. Two of the four writes land inside an image the row registers, and two land outside every module it registers
+
+817 put the four reds on one instruction and left the destinations as four addresses. The Windows log that entry quotes also carries, in each row's block, the fault table's module extent - and comparing the two splits the four into two problems rather than one. This entry does that comparison from the logs already in hand. It fixes nothing and proposes nothing.
+
+**1. Each row's extent, quoted, and its destination.** `arm64-translate-bench`: `1 module(s) in the fault table, the last being target/arm64-translate\libc++_shared.so at 0x1e305f50000..0x1e3060b4000`, and the destination `0x7ff6dc187800` is outside it. `p0-ceiling`: `1 module(s) in the fault table, the last being target/p0-ceiling\libc++_shared.so at 0x201b0290000..0x201b03f4000`, destination `0x7ff691cb5800`, outside it. `luanti-value-host`: `1 module(s) in the fault table, the last being C:/Users/RUNNER~1/AppData/Local/Temp/tmp.Qm3bm1lqZp/obj/lib/x86_64\libc++_shared.so at 0x15151c50000..0x15151db4000`, destination `0x15151d4be00`, inside it. `p0-control-stops`: `1 module(s) in the fault table, the last being C:/Users/RUNNER~1/AppData/Local/Temp/tmp.6Cs9WkSvzX\libc++_shared.so at 0x2855ac40000..0x2855ada4000`, destination `0x2855ad3be00`, inside it - and the same row's own printed record group carries `0x14922bfbe00`, which is inside the `0x14922b00000..0x14922c64000` reservation that row prints.
+
+**2. What follows for the two inside.** A write inside a committed image extent that faults `0xc0000005` is a protection fault: the page is mapped, and the write was refused because the image maps it read-only. That is the reading for `luanti-value-host` and for `p0-control-stops`, and it holds for both of the addresses `p0-control-stops` produced.
+
+**3. What does not follow for the two outside.** `arm64-translate-bench` and `p0-ceiling` write to addresses outside the one module their fault table registers. Whether those addresses are mapped at all is not established by anything in the log: the snapshot the handler takes is counted and not printed - `18 module(s) in the process snapshot, and 0 not recorded because the snapshot was full` - so an address outside the registered module may be inside another module, inside an anonymous mapping, or unmapped, and the log cannot tell those apart. The accurate phrase is "outside every module the row registers", not "outside every reservation the log prints": among the four rows' blocks there is exactly one reservation line, `p0-control-stops`' own, and the other three rows print no reservation range at all.
+
+**4. What that does to the count of problems.** The four reds are at least two problems. They share one instruction, one module offset and one exception code, and they differ in the thing that decides what the fault means - whether the page was there and protected or not there at all - and they differ in that respect by row. Sharing an instruction is not sharing a cause, which 817 §8 says; this entry says the split is visible in the log rather than only possible.
+
+**5. What it does for the estimate.** Any price for the four reds that treats them as one problem is wrong. Two protection faults and two writes to addresses outside the registered module are two investigations, and the second is the one that is not yet even characterised.
+
+**6. The measurement 817 named is now more clearly worth making.** Printing the whole record instead of its first line and a count would show whether the destination moves between faults inside one process; a `VirtualQuery` of the destination at the fault would say, for the two outside-module writes, whether the page is committed and with what protection - which is exactly the fact §3 says the log lacks. Neither is a fix, and neither is in this cut.
+
+**7. What this entry does not do.** It does not fix anything, change the handler, or change any row. It also does not establish that the two inside-module writes have one cause: they are in different rows, on different images, with different faults per process, and a shared reading of what the fault means is not a shared cause.
+
+**8. The pass.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-220, on the tree the stamped line below names. The log is the driver's output with nothing removed: 220 row markers and eight `pass: run` markers whose chunk summaries tile 1 to 220.
+
+**9. The diff, as files and line counts.** The diff is taken against 1b9790881d83238ade06a1a6044ebbb7b92e2e7e: `docs/DECISIONS.md` 0 added, 0 deleted. That is 1 file(s).
+
+**What this entry does not establish.** That the two inside-module writes have one cause, that the two outside-module destinations are unmapped, or that the four reds are two problems and no more - §3, §4 and §7 say each in as many words. It also does not establish which of the two problems is the larger: nothing here measures how much of each row's failure is the write and how much is what the row was doing when it happened.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `f4c4100ce59bc1c2` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
