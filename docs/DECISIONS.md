@@ -39012,7 +39012,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **8. The pass.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-220, on the tree the stamped line below names. The log is the driver's output with nothing removed: 220 row markers and eight `pass: run` markers whose chunk summaries tile 1 to 220.
 
-**9. The diff, as files and line counts.** The diff is taken against 1b9790881d83238ade06a1a6044ebbb7b92e2e7e: `docs/DECISIONS.md` 0 added, 0 deleted. That is 1 file(s).
+**9. The diff, as files and line counts.** The diff is taken against 1b9790881d83238ade06a1a6044ebbb7b92e2e7e: `docs/DECISIONS.md` 51 added, 0 deleted. That is 1 file(s).
 
 **What this entry does not establish.** That the two inside-module writes have one cause, that the two outside-module destinations are unmapped, or that the four reds are two problems and no more - §3, §4 and §7 say each in as many words. It also does not establish which of the two problems is the larger: nothing here measures how much of each row's failure is the write and how much is what the row was doing when it happened.
 
