@@ -39398,7 +39398,7 @@ So the limit is not the one the record expected. Rust on stable *can* define a v
 
 **9. The pass this entry stands on.** This cut touches the record and nothing else, so the executable tree is unchanged at `54bb95b7c877972f` and 824's seven-chunk pass on that tree is this entry's pass: 220 rows, four skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row`. No fresh run was made, because a record-only cut changes nothing the rows read.
 
-**10. The diff, as files and line counts.** The diff is taken against 4ec9985bbe4678c119fea8d44a7adbbcdeef2655: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+**10. The diff, as files and line counts.** The diff is taken against 4ec9985bbe4678c119fea8d44a7adbbcdeef2655: `docs/DECISIONS.md` 63 added, 0 deleted. That is 1 file(s).
 
 **What this entry does not establish.** That a Windows variadic callee has run: §4 establishes that a Rust one compiles and cannot read its arguments, which is a limit and not a measurement of the thunk. It also does not establish that the five carries are the whole remainder - 417's list is what it is today - and it does not re-measure items 1, 3, 8 or 9, which it cites rather than repeats.
 
