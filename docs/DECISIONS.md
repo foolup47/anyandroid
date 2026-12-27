@@ -39063,7 +39063,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **8. One phrase carried from 818.** 818's closing paragraph says "which of the two problems is the larger", which presupposes two problems where that entry's §4 and §5 decline to. The sentence this record should carry is which side of the split carries more of each row's failure, and that is the phrase from here on.
 
-**9. The pass.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-220, on the tree the stamped line below names. The log is the driver's output with nothing removed: 220 row markers and eight `pass: run` markers whose chunk summaries tile 1 to 220.
+**9. The pass.** The tree the stamped line below names was run in eight chunks - 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198 and 199-220 - and the log carries 220 row markers with eight `pass: run` markers, one per chunk, whose ranges join without a gap and end at the gate's own count. Nothing was removed from the log and no chunk was re-run.
 
 **10. The diff, as files and line counts.** The diff is taken against 8f2e9457a94e76d83b073cf7edb17d84113236ef: `crates/native/src/fault.rs` 138 added, 1 deleted; `crates/native/src/sys.rs` 25 added, 0 deleted; `docs/DECISIONS.md` 53 added, 0 deleted; `scripts/fault-record.sh` 5 added, 0 deleted; `scripts/row-gate-fault-per-row.sh` 6 added, 0 deleted. That is 5 file(s).
 
