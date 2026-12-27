@@ -39065,7 +39065,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **9. The pass.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-220, on the tree the stamped line below names. The log is the driver's output with nothing removed: 220 row markers and eight `pass: run` markers whose chunk summaries tile 1 to 220.
 
-**10. The diff, as files and line counts.** The diff is taken against 8f2e9457a94e76d83b073cf7edb17d84113236ef: `crates/native/src/fault.rs` 0 added, 0 deleted; `crates/native/src/sys.rs` 0 added, 0 deleted; `docs/DECISIONS.md` 0 added, 0 deleted; `scripts/fault-record.sh` 0 added, 0 deleted; `scripts/row-gate-fault-per-row.sh` 0 added, 0 deleted. That is 5 file(s).
+**10. The diff, as files and line counts.** The diff is taken against 8f2e9457a94e76d83b073cf7edb17d84113236ef: `crates/native/src/fault.rs` 138 added, 1 deleted; `crates/native/src/sys.rs` 25 added, 0 deleted; `docs/DECISIONS.md` 53 added, 0 deleted; `scripts/fault-record.sh` 5 added, 0 deleted; `scripts/row-gate-fault-per-row.sh` 6 added, 0 deleted. That is 5 file(s).
 
 **What this entry does not establish.** That the question is answered, that the page is the discriminator, or who wrote and why - §7 says all three. It also does not establish that a fourth line is enough: the record now spends four of its eight lines, and a fault that needed more would be truncated by the cap rather than by the record's design.
 
