@@ -48,6 +48,10 @@ skipped_names=""
 # the gate never reached row parity or the tree-hash row (docs/DECISIONS.md entry 429).
 failed=0
 failed_names=""
+# Where a row's fault record goes: one directory for the job, one file per row inside it (docs/DECISIONS.md entry 815).
+fault_root() {
+  printf '%s' "${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+}
 
 # A setup command that fails must not end the run: the gate runs under `set -euo pipefail`, so a bare mkdir or rm that
 # failed stopped the script before gate_summary printed anything, which is the same single-exit defect as a failing row
@@ -135,10 +139,19 @@ step() {
   # otherwise leaves its own children running, and a child that outlives its budget can hold a file, a port or a DLL open
   # for whatever row comes next. `setsid` is not on every host the gate runs on, so where it is missing the row runs as
   # before and the watchdog's kill reaches only the row - stated rather than assumed (docs/DECISIONS.md entry 752).
+  # The fault record belongs to the row that wrote it. The workflows set one path for the whole job, and a shared file is a
+  # file the next row appends to: on the 801 Windows run five dying rows printed the same `first line`, with the byte size
+  # growing 325551, 325551, 326250, 327826, 330216 - one death's first line, reported five times, beside four other deaths
+  # (docs/DECISIONS.md entry 815). So every row the gate runs gets its own file, named after the row, and it is removed
+  # before the row starts: a record left by an earlier run of the same row on the same host would be the same defect one
+  # level down. The workflow's single path stays as the fallback for a row run outside the gate.
+  local fault_log
+  fault_log="$(fault_root)/fault-$(printf '%s' "$*" | tr -c 'a-zA-Z0-9._-' '-' | sed 's/-\+$//').log"
+  rm -f "$fault_log"
   if command -v setsid >/dev/null 2>&1; then
-    setsid "$@" > "$out" 2>&1 &
+    ANYANDROID_FAULT_LOG="$fault_log" setsid "$@" > "$out" 2>&1 &
   else
-    "$@" > "$out" 2>&1 &
+    ANYANDROID_FAULT_LOG="$fault_log" "$@" > "$out" 2>&1 &
   fi
   row_pid=$!
   # The watchdog's own fds go to /dev/null. A watchdog that inherits the gate's stdout keeps that pipe open for the whole
@@ -161,7 +174,7 @@ step() {
   # ANYANDROID_FAULT_LOG is set, and six dying rows on Windows produced no record of the access or the offset because nothing
   # said so (docs/DECISIONS.md entry 793). One line here covers every row that dies, including ones that do not exist yet.
   if [ "$rc" != 0 ]; then
-    bash scripts/fault-record.sh 2>&1 | tee -a "$GATE_LOG"
+    ANYANDROID_FAULT_LOG="$fault_log" bash scripts/fault-record.sh 2>&1 | tee -a "$GATE_LOG"
   fi
   set -e
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then

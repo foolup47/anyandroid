@@ -634,6 +634,7 @@ step bash scripts/row-gate-row-budget.sh
 step bash scripts/row-gate-schedule.sh
 step bash scripts/row-unsafe-safety-docs.sh
 step bash scripts/row-gate-skip-count.sh
+step bash scripts/row-gate-fault-per-row.sh
 # The chunked instrument itself (docs/DECISIONS.md entry 466): the row-range selector runs its rows and only its rows, the
 # chunk summary names the range, and the merge adds chunks up and refuses a gap, a failure or a log it cannot read - each
 # check proved able to fail by a mutation of the thing it checks.

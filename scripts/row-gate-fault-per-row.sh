@@ -1,0 +1,78 @@
+#!/bin/bash
+# Does every row the gate runs get its own fault record?
+#
+# The defect: both workflows set one ANYANDROID_FAULT_LOG for the whole job, and the gate's record line reads the first line of
+# that file. On the 801 Windows run five dying rows printed the same `first line`, with the byte size growing 325551, 325551,
+# 326250, 327826, 330216 - one death's first line reported five times, beside four deaths that were never shown
+# (docs/DECISIONS.md entry 815). This row runs two steps that each write a record and die, and requires two files, each holding
+# only its own record, with the gate's line naming the file it read.
+set -Eeuo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+log=$work/gate.log
+failures=0
+fail() { echo "gate fault per row: FAILED: $1"; failures=$((failures + 1)); }
+(
+  GATE_LOG=$log
+  RUNNER_TEMP=$work
+  # This is a nested run, not one of the gate's rows: it prints no ordinal, so a shipment check that reads the log's ordinals
+  # sees only the gate's own rows (docs/DECISIONS.md entry 745).
+  unset GATE_ORDINALS
+  . scripts/gate-step.sh
+  step bash -c 'printf "%s\n" "death one: read of address 0x28" > "$ANYANDROID_FAULT_LOG"; exit 1'
+  step bash -c 'printf "%s\n" "death two: write of address 0x280" > "$ANYANDROID_FAULT_LOG"; exit 1'
+)
+files=$(find "$work" -maxdepth 1 -name 'fault-*.log' | sort)
+count=$(printf '%s\n' "$files" | grep -c . || true)
+if [ "$count" != 2 ]; then
+  fail "two dying steps left $count fault file(s) under the job's directory, not 2: $(printf '%s ' $files)"
+fi
+one=$(grep -l 'death one' $files 2>/dev/null || true)
+two=$(grep -l 'death two' $files 2>/dev/null || true)
+if [ -z "$one" ] || [ -z "$two" ]; then
+  fail "the two records are not in two files: 'death one' is in '${one:-nowhere}' and 'death two' in '${two:-nowhere}'"
+elif [ "$one" = "$two" ]; then
+  fail "both deaths wrote one file, $one - which is the defect this row exists for"
+fi
+if [ -n "$one" ] && grep -q 'death two' "$one"; then
+  fail "the file that holds 'death one' also holds 'death two', so the records are shared"
+fi
+# The gate's own line has to name the file it read, and the first line it prints has to be that row's record rather than
+# whichever death came first in the job.
+records=$(grep -c '^fault record: ' "$log" || true)
+if [ "$records" != 2 ]; then
+  fail "the gate printed $records fault-record line(s) for two dying rows, not 2"
+fi
+for path in "$one" "$two"; do
+  [ -n "$path" ] || continue
+  if ! grep -q "^fault record: $path (from " "$log"; then
+    fail "the gate's record line does not name $path, so a reader cannot tell which row's record it read"
+  fi
+done
+# A record left by an earlier run of the same row on the same host is not this run's record: the gate removes the file before
+# the row starts, and this proves it by writing one there and running the same step again.
+if [ -n "$one" ]; then
+  printf '%s\n' 'stale record from an earlier run of this row' > "$one"
+  (
+    GATE_LOG=$log
+    RUNNER_TEMP=$work
+    unset GATE_ORDINALS
+    . scripts/gate-step.sh
+    step bash -c 'printf "%s\n" "death one: read of address 0x28" > "$ANYANDROID_FAULT_LOG"; exit 1'
+  )
+  if grep -q 'stale record from an earlier run' "$one"; then
+    fail "the gate reported a record left by an earlier run of the same row: $one still holds it"
+  fi
+  if ! grep -q 'death one' "$one"; then
+    fail "the gate removed the row's own record along with the stale one: $one holds no 'death one'"
+  fi
+fi
+if [ "$failures" != 0 ]; then
+  echo "gate fault per row: $failures assertion(s) failed"
+  exit 1
+fi
+echo "gate fault per row: two dying rows left two records, each in its own file, and a stale one was removed before the row ran"
