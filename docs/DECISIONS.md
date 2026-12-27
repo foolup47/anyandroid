@@ -39335,7 +39335,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **7. The pass.** The tree the stamped line below names was run in seven chunks - 1-33, 34-45, 46-58, 59-99, 100-150, 151-198 and 199-220 - and the log carries 220 row markers with seven `pass: run` blocks whose ranges join, four rows skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line at the end naming all seven ranges it accepted, and no `last complete row`. One row reddened on the first attempt at this tree and it was this cut's own: `cargo clippy --all-targets -- -D warnings` refused `load_page_line` for taking eight arguments where seven are allowed, so the query's answer and the module became one `Page` value and the pass was re-run from row 1. The log this cut ships is the re-run, not the red.
 
-**8. The diff, as files and line counts.** The diff is taken against b126413bb34df0346cf14e282cfcfa3bf3732279: `crates/native/src/fault.rs` 75 added, 16 deleted; `docs/DECISIONS.md` 24 added, 0 deleted. That is 2 file(s).
+**8. The diff, as files and line counts.** The diff is taken against b126413bb34df0346cf14e282cfcfa3bf3732279: `crates/native/src/fault.rs` 75 added, 16 deleted; `docs/DECISIONS.md` 47 added, 0 deleted. That is 2 file(s).
 
 **What this entry does not establish.** That a destination is in a named module - §6 says the index is not a name and the snapshot is not printed with its indices - and that any Windows host has printed the new clause: this entry ships the instrument and the strings it writes, and the run that reads them is the next one.
 
