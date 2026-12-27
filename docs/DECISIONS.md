@@ -38907,7 +38907,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **5. The pass.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-220, on the tree the stamped line below names. The log is the driver's output with nothing removed: 220 row markers, one per row, and eight `pass: run` markers whose chunk summaries tile 1 to 220.
 
-**6. The diff, as files and line counts.** The diff is taken against 5730553cccd22399b83f416bb746035803ff1c64: `docs/DECISIONS.md` 0 added, 0 deleted; `scripts/row-gate-fault-per-row.sh` 0 added, 0 deleted. That is 2 file(s).
+**6. The diff, as files and line counts.** The diff is taken against 5730553cccd22399b83f416bb746035803ff1c64: `docs/DECISIONS.md` 46 added, 0 deleted; `scripts/row-gate-fault-per-row.sh` 39 added, 13 deleted. That is 2 file(s).
 
 **What this entry does not establish.** That the nested gate is free, that it cannot recurse, or that the gate's own handling of `GATE_ROWS` should change - §4 says all three, and the third is the reason the fix is in the nested run rather than in the gate. It also does not establish that a range in the environment is the only thing a nested run can inherit: `GATE_LOG`, `RUNNER_TEMP` and `ANYANDROID_FAULT_LOG` are the three this row now sets for itself, and another variable a later row reads could be a fourth.
 
