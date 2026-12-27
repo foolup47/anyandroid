@@ -1321,7 +1321,7 @@ pub mod win {
         }
         // The record is checked before the line is claimed: a claim is spent for the life of the process, so a null record
         // that claimed one would take a line from a later fault and write nothing for it, which is the one thing a line
-        // number is not allowed to do (docs/DECISIONS.md entry 821). This order is what makes the maxim in 772's §2 true of
+        // number is not allowed to do (docs/DECISIONS.md entry 821). This order is what makes the maxim in 819's §2 true of
         // every path, not only of the paths that have something to print.
         let record = unsafe { (*info).record };
         if record.is_null() {
