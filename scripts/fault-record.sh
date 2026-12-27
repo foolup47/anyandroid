@@ -15,7 +15,18 @@ if [ -z "$path" ]; then
   exit 0
 fi
 if [ -f "$path" ]; then
-  echo "fault record: $path (from $where), $(wc -c <"$path" | tr -d ' ') byte(s), first line: $(head -1 "$path")"
+  # What the file holds, and how much of it this line is showing. The line used to print `first line` and nothing else, so a file
+  # carrying several deaths read as one, and before 815 a file shared by the whole job read as this row's. Both are the same
+  # defect: a line that says more than the file it read (docs/DECISIONS.md entry 815).
+  bytes=$(wc -c <"$path" | tr -d ' ')
+  records=$(grep -c . "$path" || true)
+  if [ "$bytes" = 0 ]; then
+    echo "fault record: $path (from $where) is empty, so the handler wrote no record for this row"
+  elif [ "$records" = 1 ]; then
+    echo "fault record: $path (from $where), $bytes byte(s), one line: $(head -1 "$path")"
+  else
+    echo "fault record: $path (from $where), $bytes byte(s), $records line(s), and this is the first of them: $(head -1 "$path")"
+  fi
 else
   echo "fault record: expected at $path (from $where) and there is no file, so the run that died left no record"
 fi

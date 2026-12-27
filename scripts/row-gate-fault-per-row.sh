@@ -41,6 +41,9 @@ fi
 if [ -n "$one" ] && grep -q 'death two' "$one"; then
   fail "the file that holds 'death one' also holds 'death two', so the records are shared"
 fi
+if [ -n "$two" ] && grep -q 'death one' "$two"; then
+  fail "the file that holds 'death two' also holds 'death one', so the records are shared"
+fi
 # The gate's own line has to name the file it read, and the first line it prints has to be that row's record rather than
 # whichever death came first in the job.
 records=$(grep -c '^fault record: ' "$log" || true)
@@ -53,6 +56,11 @@ for path in "$one" "$two"; do
     fail "the gate's record line does not name $path, so a reader cannot tell which row's record it read"
   fi
 done
+# The line says how much of the file it is showing: one death is `one line`, and a file carrying more is counted rather than
+# reported as though its first line were the whole record (docs/DECISIONS.md entry 815).
+if ! grep -q '^fault record: .*one line: death one: read of address 0x28$' "$log"; then
+  fail "the gate's record line does not say the file holds one line and print it: $(grep '^fault record: ' "$log" | head -2 | paste -sd' | ' -)"
+fi
 # A record left by an earlier run of the same row on the same host is not this run's record: the gate removes the file before
 # the row starts, and this proves it by writing one there and running the same step again.
 if [ -n "$one" ]; then
