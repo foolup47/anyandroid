@@ -22,9 +22,12 @@ trap 'rm -rf "$work"' EXIT
 # cleared, its two steps were deferred by the inherited range and four assertions here went red. Setting it here makes that
 # the case's own subject rather than something a reader has to imagine (docs/DECISIONS.md entry 816).
 export GATE_ROWS=166:198
-log=$work/gate.log
 nested=$work/nested-gate.log
 nested_out=$work/nested.out
+# How long the gate's own log was when this row started: the leak assertion at the end compares against this rather than
+# against a path of the row's own invention (docs/DECISIONS.md entry 816).
+outer_lines=0
+[ -n "${GATE_LOG:-}" ] && [ -f "$GATE_LOG" ] && outer_lines=$(wc -l < "$GATE_LOG" | tr -d ' ')
 failures=0
 fail() { echo "gate fault per row: FAILED: $1"; failures=$((failures + 1)); }
 (
@@ -38,6 +41,22 @@ fail() { echo "gate fault per row: FAILED: $1"; failures=$((failures + 1)); }
   step bash -c 'printf "%s\n" "death one: read of address 0x28" > "$ANYANDROID_FAULT_LOG"; exit 1'
   step bash -c 'printf "%s\n" "death two: write of address 0x280" > "$ANYANDROID_FAULT_LOG"; exit 1'
 ) > "$nested_out" 2>&1
+
+# The log the gate gave this row must be untouched by the nested run, and this is checked before anything else so that the
+# regression it names is the one it reports. `$GATE_LOG` is exported by `scripts/gate.sh`; the assertion this replaces read a
+# path the row invented, so it could not fire because of the gate's log at all (docs/DECISIONS.md entry 816). The count is
+# taken at the top of the row: the gate appends to that log after a row returns, not while it runs, so a row that finds the
+# count changed is a row something wrote under.
+if [ -n "${GATE_LOG:-}" ]; then
+  if [ "$nested" = "$GATE_LOG" ]; then
+    fail "the nested run's log is the gate's own log, $GATE_LOG, so its three deliberate failures were written into it"
+  fi
+  after=0
+  [ -f "$GATE_LOG" ] && after=$(wc -l < "$GATE_LOG" | tr -d ' ')
+  if [ "$after" != "$outer_lines" ]; then
+    fail "something wrote into the gate's own log, $GATE_LOG: $outer_lines line(s) before this row ran, $after after"
+  fi
+fi
 files=$(find "$work" -maxdepth 1 -name 'fault-*.log' | sort)
 count=$(printf '%s\n' "$files" | grep -c . || true)
 if [ "$count" != 2 ]; then
@@ -117,8 +136,19 @@ captured=$(grep -c '^==== FAILED' "$nested_out" || true)
 if [ "$captured" != 3 ]; then
   fail "the nested run's three deliberate failures are not in the file this row captured: $captured line(s) of '==== FAILED'"
 fi
-if [ -e "$log" ]; then
-  fail "something wrote to the gate log this row was given: $(grep -c . "$log" || true) line(s) at $log"
+# And the log the gate actually gave this row must be untouched. It is `$GATE_LOG`, exported by `scripts/gate.sh`, and the
+# assertion this replaces read a path the row invented - so it could not fire because of the gate's log, only because of its
+# own (docs/DECISIONS.md entry 816). The count is taken at the top of the row, before anything runs: the gate appends to that
+# log after a row returns, not during it, so a row that finds the count changed is a row something wrote under.
+if [ -n "${GATE_LOG:-}" ]; then
+  if [ "$nested" = "$GATE_LOG" ]; then
+    fail "the nested run's log is the gate's own log, $GATE_LOG, so its three deliberate failures were written into it"
+  fi
+  after=0
+  [ -f "$GATE_LOG" ] && after=$(wc -l < "$GATE_LOG" | tr -d ' ')
+  if [ "$after" != "$outer_lines" ]; then
+    fail "something wrote into the gate's own log, $GATE_LOG: $outer_lines line(s) before this row ran, $after after"
+  fi
 fi
 if [ "$failures" != 0 ]; then
   # The nested run's output is printed only here: on success it is a case's own noise, and the gate's log is what a reader
@@ -127,4 +157,4 @@ if [ "$failures" != 0 ]; then
   echo "gate fault per row: $failures assertion(s) failed"
   exit 1
 fi
-echo "gate fault per row: two dying rows left two records, each in its own file, a stale one was removed before the row ran, and the nested run left nothing in this row's log"
+echo "gate fault per row: two dying rows left two records, each in its own file, a stale one was removed before the row ran, and the nested run left nothing in the gate's log"
