@@ -12,8 +12,11 @@ spawn that begins with `bash `. Both are the same defect - the interpreter is PA
 legitimately carry the word are named below: this row, whose own pattern is the string it searches for, and
 `scripts/bash_interp.py`, which is where the resolution lives.
 
-The detector is checked before the tree is: three sample lines it must call correctly, one bare, one through the helper, one a
-shell string, so a pattern that has stopped matching is a red here rather than a green pass with no subject.
+The detector is checked before the tree is: four sample lines it must call correctly - a bare `bash` as the first element of a
+spawn's list, a spawn through the shared helper, a shell string that starts with `bash`, and a shell string that starts with
+`python3` - so a pattern that has stopped matching, or one that has grown broad enough to catch the helper, is a red here
+rather than a green pass with no subject. And a run that read no files is a red for the same reason: the row's subject is the
+tree, so a tree it could not read has not been checked.
 """
 import glob
 import os
@@ -51,6 +54,10 @@ def main():
         for number, line in enumerate(open(path, encoding="utf-8", errors="replace"), 1):
             if detected(line):
                 found.append("%s:%d: %s" % (os.path.basename(path), number, line.strip()[:120]))
+    read = [path for path in files if os.path.basename(path) not in SKIP]
+    if not read:
+        print("bare bash: FAILED: no Python script was read from %s, so this row checked nothing" % here)
+        return 1
     if found:
         print("bare bash: FAILED: %d spawn(s) start a bash this job did not choose, so on the Windows runner they start the "
               "WSL launcher instead of Git Bash:" % len(found))
@@ -58,7 +65,7 @@ def main():
             print("  " + line)
         return 1
     print("bare bash: %d python script(s) read, and every spawn in them starts the bash the job was started with, through "
-          "scripts/bash_interp.py" % (len(files) - len(SKIP)))
+          "scripts/bash_interp.py" % len(read))
     return 0
 
 
