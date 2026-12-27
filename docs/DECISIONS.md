@@ -39428,3 +39428,65 @@ translator_accepted 2581600
 Executable tree: `54bb95b7c877972f` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 826. The clause inverts the split: two destinations in snapshot module 0, six in no module at all
+
+**1. The run, and where these numbers come from.** `gate-windows` on `4ec9985bbe4678c119fea8d44a7adbbcdeef2655` - 824's head, the first cut carrying the snapshot clause - as native-loader run 52108025426, job 161126940023. The run is red in the same four rows as every run before it and no others, and the eight page lines below are the verifier's extraction of that artifact as reported to the main agent; this builder did not read the artifact itself, the same provenance limit 822 §1 states. What the clause does is what this entry measures; the run's other content is not re-read here.
+
+**2. The eight lines, with the clause.** Two tails, and every line still says the destination is `committed, PAGE_EXECUTE_READ (0x20)`:
+
+- `arm64-translate-bench`: `the destination 0x7ff6ebfa7800 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x7a000 byte(s), in snapshot module 0 at offset 0x7800`
+- `p0-ceiling`: `the destination 0x7ff7f2cd5800 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x63000 byte(s), in snapshot module 0 at offset 0x5800`
+- `luanti-value-host`, first fault: `0x1efdc13be00 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x4e000 byte(s), in no module of the process snapshot`
+- `luanti-value-host`, second fault: `0x2613bedbe00 ... in a region of 0x4e000 byte(s), in no module of the process snapshot`
+- `p0-control-stops`, first fault: `0x1727b0bbe00 ... in a region of 0x4e000 byte(s), in no module of the process snapshot`
+- `p0-control-stops`, second fault: `0x1b98b1cbe00 ... in a region of 0x4e000 byte(s), in no module of the process snapshot`
+- `p0-control-stops`, third fault: `0x1cbbc70be00 ... in a region of 0x4e000 byte(s), in no module of the process snapshot`
+- `p0-control-stops`, fourth fault: `0x25f0d92be00 ... in a region of 0x4e000 byte(s), in no module of the process snapshot`
+
+The four control-stops lines are quoted from the address for length, as 822's were: the record's own line carries `the destination` in front of it in all eight.
+
+**3. What the clause establishes, and what it inverts.** The store-into-code reading is unchanged: every destination is committed and `PAGE_EXECUTE_READ`, so every one of these faults is a write aimed at executable, non-writable memory. What the clause changes is which side of the module question each row falls on, and it falls the opposite way from the extent comparison: the two destinations a reader compared against the printed extent and called outside every module are inside a module the snapshot holds - slot 0, at offsets `0x7800` and `0x5800` - and the six that comparison called inside `libc++_shared.so` are in no module of the snapshot at all. The record now says the opposite of what the comparison said, which is what 822 §4 said the comparison could not be trusted to answer.
+
+**4. Slot 0 is an index and not a name.** The line carries the snapshot's index and the offset into the module; it does not carry the module's name, and nothing in this entry names it. 824 §6 says why: the snapshot's order is whatever `K32EnumProcessModules` returned, the install line reports how many modules the snapshot holds and how many it dropped, and it does not print them with their indices. So "module 0" is a slot a later instrument can resolve, and reading it as the harness, the shim or `libc++` would be a guess this record does not make.
+
+**5. "In no module of the process snapshot" is about the snapshot.** The sentence is a statement about the snapshot the handler took at install, not about the process: it says that none of the ranges the snapshot holds contains the address. A hypothesis, and labelled as one because it is not measured: the loader maps the guest's own image itself, and an image mapped that way may not be in a snapshot taken through `K32EnumProcessModules` at install. The record does not yet know that the six are in a manually mapped image; it knows only that the snapshot does not hold them, and the instrument that would settle it is the load table, not this entry.
+
+**6. The region size differs across runs, and nothing is contradicted.** `arm64-translate-bench` read `0x79000` in 822's run and reads `0x7a000` here, for the same row and the same kind of fault. 822 §6 claimed the size is constant within a row across that row's own faults, and said the record cannot tell a consistent mapping from a consistent offset inside one mapping; it did not claim constancy across runs, and this pair is not a counter-example to what it said. It is worth stating because a reader comparing the two entries will see the two numbers.
+
+**7. Two corrections carried from 825.** 825's §6 restated the price of item 10 and named two pieces; 811 named three - "a `.pdata` and `UNWIND_INFO` reader for our own frames, a registration route that is not `__register_frame_info`, and a boundary test for both - on a Windows host". The reader exists now and dropping it is right. The boundary test on a Windows host is still owed: no entry in the record measures that route at a boundary on that host, and the price of item 10 is therefore three deliverables minus the reader, which is the encoding, the hand-over and the boundary test - not two. And 825 §6 described the question 440 left owed as whether the unwinder is asked for one frame or for a walk, which is not 440's question: 440's heading is `The semantic rule, five negative images, and the operation histogram - with the one-frame answer still owed`, and 811 states the question as "what a single frame's unwind data says at the boundary, asked and not answered". That is the question the backlog carries.
+
+**8. What this entry does not establish.** Which module slot 0 is - §4 - and whether the six destinations are in an image the loader mapped itself: §5 labels that a hypothesis and names the load-table line as the instrument that would measure it. It also does not establish that the split is stable across runs: this is one run's eight lines, and the region size already differs from 822's run.
+
+**9. The pass this entry stands on.** This cut touches the record and nothing else, so the executable tree is unchanged at `54bb95b7c877972f` and 824's seven-chunk pass on that tree is this entry's pass: 220 rows, four skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row`. No fresh run was made, because a record-only cut changes nothing the rows read.
+
+**10. The diff, as files and line counts.** The diff is taken against 58dd90fab933aa82127eab205d83d28b0c787943: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+
+**What this entry does not establish.** That module 0 is any named image, that the six are in a manually mapped one, or that the split holds on a second run - §4, §5 and §8 say each. It also does not re-measure the page's state or protection, which it quotes from the run rather than from a query of its own.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `54bb95b7c877972f` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
