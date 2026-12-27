@@ -39203,3 +39203,71 @@ translator_accepted 2581600
 Executable tree: `e1ee8fc12ce20ca1` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 822. Every destination is a committed executable page, and the extent beside it belongs to whichever process printed last
+
+**1. The run, and where these numbers come from.** `gate-windows` on `de3e94b66a30b5eff8c8efc65f3a9d3dcaa3b868` - 819's head - as native-loader run 52064464530, job 160986984311, host MINGW64_NT-10.0-26100 x86_64 on an AMD EPYC 9V45. Its verdict line reads `gate: 220 rows, 82 skipped, 4 failed: bash scripts/row-arm64-translate-bench.sh; bash scripts/row-p0-ceiling.sh; bash scripts/row-luanti-value-host.sh; bash scripts/row-p0-control-stops.sh`, which is the same four rows as the three runs before it and no fifth. The eight page lines and the register lines quoted in this entry are the verifier's extract of that artifact, read by the main agent; this builder did not read the artifact itself, and says so here rather than letting a quotation read as a first-hand measurement. What this builder did read, and what the earlier comparison in 818 and 819 rests on, is the two Windows logs in `/downloads` for `5730553` and `102525d`.
+
+**2. The eight page lines.** Every fault in the run, in the order the records carry them:
+
+- `arm64-translate-bench`: `the destination 0x7ff6570d7800 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x79000 byte(s)`
+- `p0-ceiling`: `the destination 0x7ff6af9e5800 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x63000 byte(s)`
+- `luanti-value-host`, first fault: `the destination 0x2842ee2be00 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x4e000 byte(s)`
+- `luanti-value-host`, second fault: `the destination 0x22d6518be00 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x4e000 byte(s)`
+- `p0-control-stops`, first fault: `0x261a7eabe00 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x4e000 byte(s)`
+- `p0-control-stops`, second fault: `0x1aa9a93be00 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x4e000 byte(s)`
+- `p0-control-stops`, third fault: `0x253592dbe00 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x4e000 byte(s)`
+- `p0-control-stops`, fourth fault, from the row's own temporary file: `0x22e7a6fbe00 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x4e000 byte(s)`
+
+No line says `free`, `reserved`, `PAGE_NOACCESS` or `PAGE_GUARD`, and no `was not queryable` line appears anywhere in the run: the query answered for every fault. The prediction 819's §7a carried - that all four come back a real region and that `free` would be the surprise - is met, eight times rather than four, because three of the four rows now take more than one fault.
+
+**3. What the eight lines establish.** A page that is committed and `PAGE_EXECUTE_READ` is executable and not writable. Every one of these faults is a write aimed at such a page, in every row and on every fault, which is to say a store into code. The register line agrees with the instruction 817 named: `RCX` holds the destination in all eight, `RDX` is `0x1` in all eight, `R8` is `0x1` in all eight, and only `R9` differs, holding a stack address in each. `lock cmpxchg %edx,(%rcx)` stores one into the page `RCX` points at and is refused because that page is not writable, which is the same instruction with the same operands eight times, in two harnesses and through three module bases. What the pointer is a code address *for* is not established here and is not guessed at; it is the next instrument's question.
+
+**4. The extent beside a record does not belong to the fault.** The destination is never resolved to a module anywhere in the record. The fault line resolves the faulting address; the stack line resolves stack words; the page line queries the destination and reports only its state, its protection and its size. Nothing names the destination's image. "Inside an image the row maps" was a reader's comparison against the module extent printed beside the record, and this run shows that extent cannot carry that comparison, because it belongs to whichever process in the row printed it last:
+
+- `arm64-translate-bench`'s table holds `libc++_shared.so` at `0x2aeb57e0000..0x2aeb5944000` while its destination is `0x7ff6570d7800`.
+- `luanti-value-host`'s table holds `0x22d65090000..0x22d651f4000`, which contains its second destination `0x22d6518be00` and not its first `0x2842ee2be00`.
+- `p0-control-stops`' table holds `0x261a7db0000..0x261a7f14000`, which contains one of its four destinations.
+
+So the split 818 and 819 carried - two destinations inside an image the row maps and two outside every module - was read off runs in which each row took one fault, and it does not survive a row that takes several. It was never a measurement of the destination at all: it was a human comparison against a line that does not belong to the fault it is printed beside. The page line is the first direct measurement of a destination in this record's history, and what it measures is the same for all eight.
+
+**5. The stack line now resolves our own harness.** In every record the stack line names a return address inside the row's own executable: `luanti_value.exe + 0xc3214` in both luanti faults, `p0_control.exe + 0xb8a04` in control-stops' first, and `p0_control.exe + 0xbd6bc` in its second, third and fourth. Two call sites in `p0_control`, one of them reached three times, and one in `luanti_value`, reached twice. That is a measurement the record could not make before 781 and does not interpret anything.
+
+**6. The region size is constant within a row, across its faults.** `0x79000` for `arm64-translate-bench`'s one fault, `0x63000` for `p0-ceiling`'s one, and `0x4e000` in both luanti faults and all four control-stops faults. Recorded without an interpretation attached: a constant region size is what a consistent mapping looks like, and it is also what a consistent offset inside one mapping looks like, and this record cannot tell those apart.
+
+**7. The counts, and the cap doing its job.** The four per-row records are 869, 869, 1,896 and 2,870 byte(s) and 4, 4, 8 and 12 line(s), against 697, 697, 1,554 and 2,357 bytes and 3, 3, 6 and 9 lines in the runs before the page line existed. Four lines a fault: control-stops' twelve lines are three faults written whole. At the cap of 8 that 819 raised, its third fault would have been refused at its own fault line and the record would hold two faults and part of a third; at 24 it holds all three, with the fourth in the row's own file. That is the regression 819's cap raise was cut for, and this is the run that shows the raise working on the row that has three faults in one process.
+
+**8. What this entry does not establish.** Whether any destination lies inside `libc++_shared.so` or any other module the process has: the record does not resolve a destination to a module at all, which is §4's whole point, and the instrument that would - resolving the destination against the 18-module snapshot inside the page branch and printing the index and offset or none, without building a `String` - is the next entry rather than this one. It does not establish why the destination is a code address, only that it is one. It does not establish that these numbers were read by this builder from the artifact: §1 says which agent read them. And it does not establish that the four rows fail for this reason alone - the record shows the store that is refused, not the code that computes the destination.
+
+**9. The pass this entry stands on.** This cut touches the record and nothing else, so the executable tree is unchanged at `e1ee8fc12ce20ca1` and 821's ten-chunk pass on that tree is this entry's pass: 220 rows, four skipped (guard-null-repro, shim windows census, windows guest, shim host names), the verdict line at the end naming all ten ranges it accepted, and no `last complete row`. No fresh run was made, because a record-only cut changes nothing the rows read.
+
+**10. The diff, as files and line counts.** The diff is taken against `eabae4c29c6ffc7d138ad3fc709c39bd5a2fcfab`: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+
+**What this entry does not establish.** That a destination is in any named module, that the destination's value has a cause the record can name, or that the four rows would pass if the store were writable - §8 says the first two, and the third is not what the record measures. It also does not establish that eight faults is all a Windows run will take: three of these rows took more than one, and the cap of 24 covers six at four lines each.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `e1ee8fc12ce20ca1` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
