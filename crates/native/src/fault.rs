@@ -136,10 +136,12 @@ mod tests {
         load::load_page_line(
             &mut out,
             0x7ff6dc187800,
-            0x1000,
-            0x02,
-            0x1000,
-            None,
+            load::Page {
+                state: 0x1000,
+                protect: 0x02,
+                region: 0x1000,
+                module: None,
+            },
             4,
             load::MAX_LINES,
         );
@@ -151,10 +153,12 @@ mod tests {
         load::load_page_line(
             &mut out,
             0x7ff691cb5800,
-            0x10000,
-            0x01,
-            0x1000,
-            Some((3, 0xbe00)),
+            load::Page {
+                state: 0x10000,
+                protect: 0x01,
+                region: 0x1000,
+                module: Some((3, 0xbe00)),
+            },
             4,
             load::MAX_LINES,
         );
@@ -524,6 +528,17 @@ pub mod load {
         );
     }
 
+    /// What `VirtualQuery` said about a destination, and which snapshot module holds it.
+    ///
+    /// One value rather than four arguments: the page line takes what the query returned and what the snapshot says about the
+    /// same address, and the two only mean anything together (docs/DECISIONS.md entry 824).
+    pub struct Page {
+        pub state: u32,
+        pub protect: u32,
+        pub region: usize,
+        pub module: Option<(usize, usize)>,
+    }
+
     /// The line that says what the destination page is, from what `VirtualQuery` returned for it.
     ///
     /// Why it exists: the four Windows reds write into two different kinds of address - two inside an image the row maps and
@@ -533,13 +548,16 @@ pub mod load {
     pub fn load_page_line(
         out: &mut impl std::fmt::Write,
         at: usize,
-        state: u32,
-        protect: u32,
-        region: usize,
-        module: Option<(usize, usize)>,
+        page: Page,
         line: usize,
         cap: usize,
     ) {
+        let Page {
+            state,
+            protect,
+            region,
+            module,
+        } = page;
         // The module the destination falls in, from the snapshot taken at install: the first direct answer this record has
         // ever given to "which image is this address in", because until now the destination was never resolved at all and
         // the extent printed beside a record belongs to whichever process printed last (docs/DECISIONS.md entry 824).
@@ -1466,10 +1484,12 @@ pub mod win {
                 load_page_line(
                     &mut out,
                     destination,
-                    state,
-                    protect,
-                    region,
-                    snapshot_of(destination),
+                    super::load::Page {
+                        state,
+                        protect,
+                        region,
+                        module: snapshot_of(destination),
+                    },
                     next,
                     MAX_LINES,
                 );
