@@ -39122,7 +39122,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **9. What this entry does not do.** It does not propose a fix, it changes no line of code, and it does not say how many of the nine names were resolved on Windows in any run the record holds - the log shows the lines, not the allocations behind them. Naming the change that would remove the hazard is a separate cut, and this one does not name it.
 
-**10. The diff, as files and line counts.** The diff is taken against de3e94b66a30b5eff8c8efc65f3a9d3dcaa3b868: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+**10. The diff, as files and line counts.** The diff is taken against de3e94b66a30b5eff8c8efc65f3a9d3dcaa3b868: `docs/DECISIONS.md` 55 added, 0 deleted. That is 1 file(s).
 
 **What this entry does not establish.** That any run has hit the hazard, that the allocation has ever failed or blocked, or that nine is the count Windows reaches rather than the count the code can reach - §7 says the first two, §9 the third. It also does not establish that the names are the only allocation on the fault path: it establishes that they are the allocations this entry measured, in the two functions the handler calls for a name.
 
