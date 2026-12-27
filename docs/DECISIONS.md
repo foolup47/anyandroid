@@ -39288,7 +39288,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **7. The pass.** The tree the stamped line below names was run in seven chunks - 1-33, 34-45, 46-58, 59-99, 100-150, 151-198 and 199-220 - and the log carries 220 row markers with seven `pass: run` blocks whose ranges join, four rows skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line at the end naming all seven ranges it accepted, and no `last complete row`. Two chunks were killed part way through and removed whole before the re-run: 34:66 and 34:60, both because this builder's own command limit is 118 seconds and the crate-test row rebuilt from scratch after the sandbox restarted, so no line of either killed run is in the log this cut ships. The seven ranges are what the re-runs left.
 
-**8. The diff, as files and line counts.** The diff is taken against 19f4ce1985314adbd2a8449c4c1d67f13c9a1811: `scripts/gate.sh` 8 added, 3 deleted; `docs/DECISIONS.md` 26 added, 0 deleted. That is 2 file(s).
+**8. The diff, as files and line counts.** The diff is taken against 19f4ce1985314adbd2a8449c4c1d67f13c9a1811: `scripts/gate.sh` 8 added, 3 deleted; `docs/DECISIONS.md` 47 added, 0 deleted. That is 2 file(s).
 
 **What this entry does not establish.** That a cold gate is green on any host: §5 says what the proof reaches and what it leaves to the next scheduled run. It also does not establish that the fonts were the only reason rows 2 to 5 failed in that cold run, only that the setup they needed could not succeed and that the same deletion is what dirtied the tree the nested gate refused.
 
