@@ -39065,7 +39065,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **9. The pass.** The tree the stamped line below names was run in eight chunks - 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198 and 199-220 - and the log carries 220 row markers with eight `pass: run` markers, one per chunk, whose ranges join without a gap and end at the gate's own count. Nothing was removed from the log and no chunk was re-run; an earlier attempt at this cut had a chunk killed at the call limit and a timing sample redden, and rather than edit that log the pass was started again from row 1.
 
-**10. The diff, as files and line counts.** The diff is taken against 8f2e9457a94e76d83b073cf7edb17d84113236ef: `crates/native/src/fault.rs` 155 added, 8 deleted; `crates/native/src/sys.rs` 25 added, 0 deleted; `docs/DECISIONS.md` 53 added, 0 deleted; `scripts/fault-record.sh` 5 added, 0 deleted; `scripts/row-gate-fault-per-row.sh` 6 added, 0 deleted. That is 5 file(s).
+**10. The diff, as files and line counts.** The diff is taken against 8f2e9457a94e76d83b073cf7edb17d84113236ef: `crates/native/src/fault.rs` 188 added, 8 deleted; `crates/native/src/sys.rs` 25 added, 0 deleted; `docs/DECISIONS.md` 53 added, 0 deleted; `scripts/fault-record.sh` 5 added, 0 deleted; `scripts/row-gate-fault-per-row.sh` 6 added, 0 deleted. That is 5 file(s).
 
 **What this entry does not establish.** That the question is answered, that the page is the discriminator, or who wrote and why - §7 says all three. It also does not establish that 24 lines is enough for a process that faults seven times: the cap is a budget per process, and a record that reached it would lose the seventh fault rather than show it truncated.
 
