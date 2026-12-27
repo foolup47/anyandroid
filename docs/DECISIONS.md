@@ -39365,3 +39365,66 @@ translator_accepted 2581600
 Executable tree: `54bb95b7c877972f` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 825. A4 closes on six measured shapes, one Windows attempt, and five carries with a price
+
+**1. What this entry closes, and against what.** 418 narrowed A4 to items 9, 1, 3, 4, 8 and 10 of 417's eleven, in that order, with items 5, 6, 7 and 11 taken as far as they fit and the remainder carried into the backlog by name. This entry states where each of the six stands, makes the one attempt that was still owed, and carries the five that remain with a price and a reason each. It re-opens nothing: 811's cut and its runs stand as they are.
+
+**2. Item 9, a Windows row that runs a guest: measured.** Two entries carry it and this one cites both rather than re-measuring: 430 is `Item 3's row: the host calls the guest, and the mapping is printed from the host's side`, and 431 is `Item 4: the fixed-arity and variadic split, and four corrections to 430`; in both, a guest runs on a Windows host and the row prints what the guest received. The measurement is current rather than historical: the `gate-windows` run on `de3e94b66a30b5eff8c8efc65f3a9d3dcaa3b868` executed rows 144 to 146 and 152 to 153 of 220 - `row-windows-guest.sh`, `row-thunk-transition.sh`, `row-thunk-reverse.sh`, `row-thunk-raise.sh` and `row-thunk-backtrace.sh` - and none of them is among the 82 the run skipped, so a guest ran on Windows that day and the raise and backtrace rows ran behind the four red rows. That run is the verifier's report of the artifact; this builder did not read the artifact itself, which is the same provenance limit 822 §1 states.
+
+**3. Items 1 and 3, the two directions: measured.** 430 opens by naming 429 as the other direction - "In 429 the guest called a pointer the host handed it, so the guest owned the call and the thunk sat between the guest's System V frame and the host's Windows function" - so item 1 is 429's row and item 3 is 430's, each with the argument mapping printed rather than asserted. 431 corrects four of 430's statements, and the corrections stand: this entry does not reopen them.
+
+**4. Item 4, the fixed-arity and varargs split: measured, and the Windows half attempted here.** 431 measures the split in one row: a fixed-arity call needs neither a vector-register count nor a register save area, a variadic one needs both, and the row prints that. What 431 could not do on Windows was attempt a variadic callee there, because the `cargo example variadic` row skips on Windows with `runs a Rust example against an ELF fixture built on Linux - this step needs Linux`. So the attempt was made here, as three probes with rustc 1.100.1 for the Windows target:
+
+- A C-variadic callee defined in Rust, `pub unsafe extern "C" fn callee(count: u32, rest: ...) -> u32 { count }`, compiled with `rustc --edition 2021 --crate-type bin --target x86_64-pc-windows-gnu`: it compiles, with one warning, `unused variable: rest`. The same file compiles for this host the same way.
+- The same callee reading its arguments, `rest.arg::<u32>()`: `error[E0599]: no method named 'arg' found for struct 'VaList<'a>' in the current scope`.
+- The gate that would enable it, `#![feature(c_variadic)]`: `error[E0554]: '#![feature]' may not be used on the stable release channel`.
+
+So the limit is not the one the record expected. Rust on stable *can* define a variadic callee for the Windows target; what it cannot do is read that callee's arguments. A variadic callee that does anything therefore has to be C, which the runner already has - the guest rows compile C there - and a Windows attempt at item 4 is a C callee and a thunk in front of it, not a Rust one.
+
+**5. Item 8, unwinding across a thunk: measured.** 638's cold run 50572847405 on `ce5049c` is the measurement: thunk raise 12 ran and 0 failed, thunk backtrace 7 ran with 0 failed and 1 not run. Today's Windows run above carries the same two rows behind the four reds. Nothing in this entry adds to it.
+
+**6. Item 10, Windows unwinding proper: carried, with its two open questions named.** Our frames on Windows are `.pdata` and `UNWIND_INFO`, which a System V unwinder cannot read, so this is a separate piece rather than a port of item 8. It goes into the backlog with the question 440 left owed - whether the unwinder is asked for one frame or for a walk - and with 453's finding that the Windows registration path is absent: there is no register module on that host, so the guest's own libgcc has nothing to register with. Neither question has been taken up by an entry after 440 and 453.
+
+**7. The five carries, each with what it would cost and why it is not being applied now.** B7 does not close on a carry with no price and no reason, so each one has both.
+
+- Item 2, the entries whose arguments exceed the register file and the nine-integer stack spill: the price is a second fixture entry and a second measurement of the same thunk with a different argument count; it is not applied now because it is the same thunk as item 1 with the stack half exercised, and the same five days went to the four Windows reds instead.
+- Item 5, varargs on a Windows host: the price is the largest of the five - a C callee built on the runner, a forwarder thunk per variadic stub, and a fixture that exercises both, because §4 shows a Rust callee cannot read its own arguments on stable; it is not applied now because it depends on item 4's split being carried to Windows, which §4 has only just made measurable.
+- Item 6, floating-point and vector arguments across the boundary: the price is a fixture with doubles and vectors and a mapping check on both sides, eight XMM registers against four; it is not applied now because no red in the record depends on it.
+- Item 7, structs passed by value: the price is a fixture per classification class plus both sides' rules written down, which is where the two conventions differ most; it is not applied now because the same reason - nothing in the record measures a struct crossing the boundary yet.
+- Item 11, the return path and the hidden pointer: the price is a struct-returning guest function and a host caller for it, plus the hidden-pointer rule on the Windows side; it is not applied now because it is the same fixture work as item 7 and shares its cost.
+
+**8. What closes and what does not.** A4 closes on 418's scope: item 9 is measured and cited, items 1, 3, 4 and 8 are measured with the entries named, item 4's Windows half has an attempt behind a named limit rather than a gap, item 10 is carried with its two questions named, and items 2, 5, 6, 7 and 11 are carried with a price and a reason each. It does not close B7, and it does not say the backlog's seventeen are unaffected: 417's own closer says they are unaffected today, and a thunk that touches pthread or stdio state could change that.
+
+**9. The pass this entry stands on.** This cut touches the record and nothing else, so the executable tree is unchanged at `54bb95b7c877972f` and 824's seven-chunk pass on that tree is this entry's pass: 220 rows, four skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row`. No fresh run was made, because a record-only cut changes nothing the rows read.
+
+**10. The diff, as files and line counts.** The diff is taken against 4ec9985bbe4678c119fea8d44a7adbbcdeef2655: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+
+**What this entry does not establish.** That a Windows variadic callee has run: §4 establishes that a Rust one compiles and cannot read its arguments, which is a limit and not a measurement of the thunk. It also does not establish that the five carries are the whole remainder - 417's list is what it is today - and it does not re-measure items 1, 3, 8 or 9, which it cites rather than repeats.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `54bb95b7c877972f` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
