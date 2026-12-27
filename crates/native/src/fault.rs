@@ -1461,8 +1461,8 @@ pub mod win {
 
     #[cfg(test)]
     mod tests {
-        use super::handler;
         use super::super::load::printed;
+        use super::handler;
         use super::ExceptionPointers;
 
         /// The line a null record must not spend.
