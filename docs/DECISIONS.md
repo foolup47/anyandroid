@@ -38642,3 +38642,60 @@ Executable tree: `b6c8da76d8784414` over 1177 files, by `python3 scripts/entry-t
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
 
 **What this entry does not establish.** That the six fixtures cover the row's whole surface: they exercise the unchunked branch and the completion-line refusals, and the chunked branch is exercised only by the live log of each pass, so a defect in its summary comparison would show up as a red pass rather than as a fixture. That the growing fixture's 110 rows stay fewer than the gate's size: it assumes the gate has more than 110 rows, which it has had since entry 745, and the day it does not, the fixture reds for a reason that has nothing to do with this row. And that the Windows verdicts for 809 are in: they are the next CI run's to report.
+
+## 811. Item 9 recorded against the two Windows rows that ran a guest, item 4 attempted on Windows, and the six carried items priced
+
+A4's remainder, taken in the order the todo set. Item 9 needs an entry rather than a measurement; item 4 needed one attempt on Windows; the rest is carried with a price on each.
+
+**1. Item 9 is measured, and by two rows rather than one.** Item 9 asked for a Windows row that runs a guest, and `scripts/row-windows-guest.sh` is the row 422 built for it. It has run: in run 51907133026, the gate-windows log at `==== [143/234] bash scripts/row-windows-guest.sh` on `MINGW64_NT-10.0-26100` prints `windows guest: the guest was built on MINGW64_NT-10.0-26100, loaded on MINGW64_NT-10.0-26100, and both calls returned what the guest computes` and `guest_sum returned 42 on MINGW64_NT-10.0-26100; guest_deref returned 7 on MINGW64_NT-10.0-26100`. A second row runs a guest there as well, and it is the one 430 and 431 built: `scripts/row-thunk-reverse.sh`, at ordinal 145 of the same log, prints `thunk-reverse: host windows`, then `the mapping was printed from the host's side on MINGW64_NT-10.0-26100`, `every argument arrived in the guest's own frame on MINGW64_NT-10.0-26100`, and `a variadic call carried three integers and a double through the thunk on MINGW64_NT-10.0-26100`. So the instrument exists and has run, and what was missing was this entry. 422's sentence - the row has not run on a Windows host - was true when it was written and is superseded here, with the log lines as the evidence rather than a claim.
+
+**2. What those lines are, and what they are not.** They are from a run of an older tree. What makes them evidence for this tree is narrower and checkable: the two rows and the guest fixture are unchanged since commit `ddce197` (entry 651, 20 December), which is what `git log -1 -- scripts/row-windows-guest.sh scripts/row-thunk-reverse.sh scripts/row-thunk-transition.sh fixtures/thunk/windows-guest.c` returns for each of them, so what ran there is what is in the tree now. That run was red on other rows; these rows printed their frontiers on that host. And none of it says a thunk was inserted: the reverse row's transition is the compiler's, exactly as 418 said, so item 9 is met - a guest runs on a Windows host - while A4's own subject, a thunk that is measured rather than trusted, remains items 1, 3 and 4.
+
+**3. Item 4 attempted on Windows, and the limit is narrower than the record says.** 417's item 4, 418 and 431 all state that a Windows-side variadic callee cannot be defined in Rust on stable. The attempt: `pub unsafe extern "C" fn win_variadic_callee(count: i32, _rest: ...) -> i32` compiled with `rustc --edition 2021 --target x86_64-pc-windows-msvc --emit=obj` on rustc 1.100.1 produces a 2244-byte PE object carrying the symbol `win_variadic_callee` and the msvc unwind data for it. The sentence in the record is stale for a reason the compiler states itself: offering `#![feature(c_variadic)]` is refused with `the feature c_variadic has been stable since 1.99.0 and no longer requires an attribute to enable`. What does not work on stable in this version is consuming the arguments - `VaList::arg` is not a method on `VaList`, `E0599`, the same error on the host and on the msvc target - so the named limit is not that the callee cannot be defined. It is that the callee can be defined and compiled for the target, its varargs cannot be read on stable, and it has never been called on a Windows host. Closing it takes either a stable route to `va_arg` or a C shim compiled at build time, and then a call on that host; the compile is done and the call is not.
+
+**4. The carry, with a price on each item.** Carried by name, and each with what applying it would take, because an item carried without a price hands B7 the debt without a number on it.
+
+- **Item 10**, Windows unwinding proper, has two open pieces. The one-frame question 440 left owed is the first: what a single frame's unwind data says at the boundary, asked and not answered. The second is the absent Windows registration path per 453, where the `register` module is `#[cfg(unix)]`, the msvc target links no libgcc, and the Windows unwinder is SEH over `.pdata`. Applying it means a `.pdata` and `UNWIND_INFO` reader for our own frames, a registration route that is not `__register_frame_info`, and a boundary test for both - on a Windows host, since that is where the unwinder it must satisfy lives.
+- **Item 2**, the entries whose arguments exceed the register file and the nine-integer stack spill, is the hole in the record rather than a piece of work half-done: 418's scope lists six items and its give-way list four, against 417's eleven, and item 2 is in neither. 418 is not edited. Applying it means a row that sends more integers than the register file holds in both directions - the reverse row already sends six sentinels through the stack, and what is missing is the case where a ninth integer would spill - and a comparison of every position against what was placed there.
+- **Item 5**, varargs on a Windows host, needs the forwarders' own thunk building a SysV `va_list` from the register save area. Item 3's attempt makes it reachable, because a Windows-side callee now compiles; applying it means a forwarder row and a call on a Windows host.
+- **Item 6**, floating-point and vector arguments across the boundary - eight XMM registers on one side, four on the other, and the stack layout between them - applies by extending the reverse row's argument set to eight floats and comparing position by position, on both hosts.
+- **Item 7**, structs passed by value, is where the classification rules differ most; applying it means a fixture with one struct in each class (integer, SSE, memory) and a host-side comparison of where each was placed.
+- **Item 11**, the return path, is a guest function returning a struct and the hidden-pointer rule that differs between the conventions; applying it means a guest export that returns a struct and a host-side check of the pointer it was handed.
+
+**5. B7's condition.** Each of the six now carries a price, and none of them is applied. Carried is not applied, so this entry does not close B7; it puts the number beside each item so the debt can be seen rather than counted.
+
+**6. The tree, the pass, and the record gate.** This entry adds no code. The executable tree is `b6c8da76d8784414` over 1177 files, which is the tree 810's pass certified with `gate: all rows passed (218 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names)`, and the record gate over this entry runs all nineteen rows.
+
+**7. The diff, as files and line counts.** The diff is taken against `6668dec`: `docs/DECISIONS.md` 0 added, 0 deleted. That is 1 file(s), and this entry is the record's alone.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+<!-- /entry-figures -->
+
+Executable tree: `b6c8da76d8784414` over 1177 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+**What this entry does not establish.** That the Windows evidence is a run of this tree: it is run 51907133026 on an older tree, and what carries it across is that the two rows and the fixture are unchanged since `ddce197`, which is a check on the rows rather than on the run. That item 4's callee works: it compiled for the msvc target and was never called, so what is recorded is a build and the compiler's own statements, not behaviour on that host. That the prices in §4 are measurements: they are what each item would take, written from the record and the rows, and the first of them to be attempted will correct its own estimate. And that B7 moves: no item here is applied.
