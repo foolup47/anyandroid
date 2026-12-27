@@ -39241,7 +39241,7 @@ So the split 818 and 819 carried - two destinations inside an image the row maps
 
 **9. The pass this entry stands on.** This cut touches the record and nothing else, so the executable tree is unchanged at `e1ee8fc12ce20ca1` and 821's ten-chunk pass on that tree is this entry's pass: 220 rows, four skipped (guard-null-repro, shim windows census, windows guest, shim host names), the verdict line at the end naming all ten ranges it accepted, and no `last complete row`. No fresh run was made, because a record-only cut changes nothing the rows read.
 
-**10. The diff, as files and line counts.** The diff is taken against `eabae4c29c6ffc7d138ad3fc709c39bd5a2fcfab`: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+**10. The diff, as files and line counts.** The diff is taken against `eabae4c29c6ffc7d138ad3fc709c39bd5a2fcfab`: `docs/DECISIONS.md` 68 added, 0 deleted. That is 1 file(s).
 
 **What this entry does not establish.** That a destination is in any named module, that the destination's value has a cause the record can name, or that the four rows would pass if the store were writable - §8 says the first two, and the third is not what the record measures. It also does not establish that eight faults is all a Windows run will take: three of these rows took more than one, and the cap of 24 covers six at four lines each.
 
