@@ -38741,3 +38741,53 @@ Executable tree: `1ae65cecd8dae55f` over 1178 files, by `python3 scripts/entry-t
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
 
 **What this entry does not establish.** That the six fixed call sites were the only ones: the row reads Python sources for two shapes, a spawn whose first argument is `bash` and a shell string beginning with `bash `, and a spawn built some other way - a variable holding the name, a list concatenated at run time - would not be seen by it. That the Windows runner now runs the marker call: the change is a resolution the helper already had, and the Windows verdict is the next gate-windows run's to report. And that the fidelity copy on this host measures anything about the run: it reports no run markers, so the tiling here is certified by `row-gate-log-order.py` and by the merge line, not by that copy.
+
+## 813. The shim's inline rewrite took its drive letter through `tr`, and the PATH it runs under has no `tr`
+
+The shim-path row's Windows failure was not the launcher any more - 809 fixed that - but the conversion itself: `expected 'C:/Users/me/a.obj', got ':/Users/me/a.obj'` and `expected 'C:/sdk/ucrt;C:/sdk/um', got ':/sdk/ucrt;:/sdk/um'`. This entry is the cause, the fix, and the case that makes the cause fail on any host.
+
+**1. The cause is one pipe.** `scripts/shim-path.sh`'s inline rewrite read `drive=$(printf '%s' "${path:1:1}" | tr '[:lower:]' '[:upper:]')`. That branch runs exactly when `cygpath` is absent, and the caller that reaches it hands the script a PATH holding only a scratch directory. On the Windows runner that directory holds bash and its msys DLLs and no `tr`, so the command substitution came back empty, and `printf '%s:/%s' "$drive" "${path:3}"` printed the colon and the slash with nothing between them: `:/Users/me/a.obj`. The `C` was never converted; it was dropped by a command that was not there.
+
+**2. The fix removes the command.** `local drive="${path:1:1}"; drive="${drive^^}"` - the drive letter is upper-cased by the shell, which is present by definition, because the shell is what is running. Nothing else in the function changed: the passthrough, the `cygpath` preference and the refusal are as they were.
+
+**3. What the reproduction establishes, and what it does not.** On this host, with `PATH=/nonexistent`, the old script prints `:/Users/me/a.obj` and `:/sdk/ucrt;:/sdk/um` - the runner's two failures exactly - and the fixed one prints `C:/Users/me/a.obj` and `C:/sdk/ucrt;C:/sdk/um`. That is a reproduction of the mechanism on a Linux host, not of the runner's environment: it says the `tr` dependency is sufficient to produce those two strings, and it does not say what else the runner's PATH holds.
+
+**4. The case, and the condition it uses.** `scripts/row-shim-path-conversion.sh` gained a fifth check that runs the conversion with `PATH=/nonexistent` and requires `C:/Users/me/a.obj`. Against the old script it reds with `expected 'C:/Users/me/a.obj' and got ':/Users/me/a.obj'`, which is the runner's string produced on this host; against the fix it passes. The condition is worth naming rather than hiding: the row's other cases run under `PATH="$scratch/bin"`, which is what the runner's restricted PATH looks like, while this one runs under `PATH=/nonexistent`, which is stronger - nothing at all is reachable. A stronger condition can pass where the runner's would not, so the case proves the rewrite needs no external command; the runner's own PATH is still the runner's to report.
+
+**5. The row's cases, by the names it prints.** The row reports `the conversion passes through, rewrites, prefers cygpath, and refuses what it cannot convert`, and its checks are the passthrough of a Windows path, the inline rewrite with `cygpath` absent, the refusal of a POSIX path that names no drive, the `;`-separated list form with a refusal when one entry cannot be converted, the preference for a `cygpath` on PATH, and now the rewrite with nothing on PATH at all.
+
+**6. The pass, and what it does not establish about the runner.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-219, `gate: all rows passed (219 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names)`, `row-gate-log-order.py` reading eight contiguous summaries ending at the gate's own row count, and `grep -c 'last complete row'` zero. No hand edits to this log. What the pass cannot say is whether the row is green on the Windows runner: the case it added fails there for the reason the row was red, which is the point, and the runner's verdict is the next gate-windows run's to report.
+
+**7. The diff, as files and line counts.** The diff is taken against 7c109be8de96fd5d66fe293ecf8b8e56d6c7ec0a: `scripts/row-shim-path-conversion.sh` 12 added, 0 deleted; `scripts/shim-path.sh` 6 added, 2 deleted. That is 2 file(s).
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+<!-- /entry-figures -->
+
+Executable tree: `e1988c51e5447a54` over 1178 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+**What this entry does not establish.** That the row is green on the Windows runner: the case fails there for the reason the row was red, and only the next gate-windows run can say the fix landed. That the reproduction is the runner's environment: it is this host with PATH emptied, which shows the `tr` dependency is sufficient to produce both strings and says nothing about what else the runner's PATH holds. And that the row's other cases exercise the same condition: they run under `PATH="$scratch/bin"`, which is weaker than this case's `PATH=/nonexistent`.
