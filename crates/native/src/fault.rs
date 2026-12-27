@@ -144,7 +144,7 @@ mod tests {
         );
         assert_eq!(
             out,
-            "loader fault: the destination 0x7ff6dc187800 is committed, PAGE_READONLY (0x2), in a region of 0x1000 byte(s); line 4 of at most 8, continued to the next handler\n"
+            "loader fault: the destination 0x7ff6dc187800 is committed, PAGE_READONLY (0x2), in a region of 0x1000 byte(s); line 4 of at most 24, continued to the next handler\n"
         );
         let mut out = String::new();
         load::load_page_line(
@@ -158,7 +158,7 @@ mod tests {
         );
         assert_eq!(
             out,
-            "loader fault: the destination 0x7ff691cb5800 is free, PAGE_NOACCESS (0x1), in a region of 0x1000 byte(s); line 4 of at most 8, continued to the next handler\n"
+            "loader fault: the destination 0x7ff691cb5800 is free, PAGE_NOACCESS (0x1), in a region of 0x1000 byte(s); line 4 of at most 24, continued to the next handler\n"
         );
     }
 
@@ -260,7 +260,13 @@ pub mod load {
     pub const NAME: usize = 96;
     /// Lines the handler prints in one process: enough to see the run before the one that ends it, few enough that the log
     /// cannot grow without bound.
-    pub const MAX_LINES: usize = 8;
+    /// One process's budget for every line the handler writes, for the life of the process: `claim_line` is a `fetch_add` on
+    /// a static that nothing resets, so the count is per process and not per fault. It was 8, which is six lines of a fault's
+    /// three with two to spare - until a fault began spending four, at which point the third fault in one process was refused
+    /// at its own fault line and vanished from the record, where before it had kept its fault line and its stack line and lost
+    /// only its registers. 24 covers six faults in one process at four lines each, and a longer record costs nothing a per-row
+    /// file does not already pay for, which 815 made true (docs/DECISIONS.md entry 819).
+    pub const MAX_LINES: usize = 24;
 
     struct Slot {
         base: AtomicUsize,
@@ -804,7 +810,7 @@ pub mod load {
             );
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: exception code 0xc0000005 at 0x7ff61234, which is libc++_shared.so + 0xfa551, execute of address 0x3a76; flags 0x0; line 1 of at most 8, continued to the next handler\n"
+                "loader fault: exception code 0xc0000005 at 0x7ff61234, which is libc++_shared.so + 0xfa551, execute of address 0x3a76; flags 0x0; line 1 of at most 24, continued to the next handler\n"
             );
         }
 
@@ -858,7 +864,7 @@ pub mod load {
             );
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: the stack holds, with Rsp 0x1de7545bea0 and Rbp 0x1de7545bf20, 0x1004 [in anyandroid_shim.dll + 0x4], 0x5600000004 [in no module]; line 2 of at most 8, continued to the next handler\n"
+                "loader fault: the stack holds, with Rsp 0x1de7545bea0 and Rbp 0x1de7545bf20, 0x1004 [in anyandroid_shim.dll + 0x4], 0x5600000004 [in no module]; line 2 of at most 24, continued to the next handler\n"
             );
         }
 
@@ -878,7 +884,7 @@ pub mod load {
             );
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: at the fault at 0x7ffc41253a76 the registers held RCX 0x1de7545be00 RDX 0x0 R8 0x1 R9 0x3f8; line 3 of at most 8, continued to the next handler\n"
+                "loader fault: at the fault at 0x7ffc41253a76 the registers held RCX 0x1de7545be00 RDX 0x0 R8 0x1 R9 0x3f8; line 3 of at most 24, continued to the next handler\n"
             );
         }
 
@@ -911,7 +917,7 @@ pub mod load {
             let line = String::from_utf8_lossy(out.as_bytes()).to_string();
             assert_eq!(
                 line,
-                "loader fault: at the fault at 0x7ffc41253a76 the registers held RCX 0xa0000111 RDX 0xa0000222 R8 0xa0000888 R9 0xa0000999; line 3 of at most 8, continued to the next handler\n"
+                "loader fault: at the fault at 0x7ffc41253a76 the registers held RCX 0xa0000111 RDX 0xa0000222 R8 0xa0000888 R9 0xa0000999; line 3 of at most 24, continued to the next handler\n"
             );
             let rax = usize::from_le_bytes(context[0x78..0x80].try_into().unwrap());
             assert!(
@@ -944,7 +950,7 @@ pub mod load {
             load_caller_line(&mut out, 0x7ffe_0961_3a76, None, 2, MAX_LINES);
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: called from 0x7ffe09613a76, which is in no module the snapshot holds; line 2 of at most 8, continued to the next handler\n"
+                "loader fault: called from 0x7ffe09613a76, which is in no module the snapshot holds; line 2 of at most 24, continued to the next handler\n"
             );
             let mut out = Buffer::new();
             load_caller_line(
@@ -956,7 +962,7 @@ pub mod load {
             );
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: called from 0x1004, which is libc++_shared.so + 0x10; line 2 of at most 8, continued to the next handler\n"
+                "loader fault: called from 0x1004, which is libc++_shared.so + 0x10; line 2 of at most 24, continued to the next handler\n"
             );
         }
 
@@ -1374,9 +1380,13 @@ pub mod win {
         // the load module is that module's, and a second reader of the same number is one rename away from disagreeing.
         if code == 0xc000_0005 && information.len() >= 2 {
             let destination = information[1];
-            if let (Some(next), Some((state, protect, region))) =
-                (claim_line(), super::win::page_of(destination))
-            {
+            // The line is claimed before the query, so a spent cap costs nothing: `VirtualQuery` takes the address space lock,
+            // and this process's own loader calls `VirtualAlloc` and `VirtualProtect` on the same space, which is the one place
+            // a fault path must not re-enter the memory manager for nothing (docs/DECISIONS.md entry 819).
+            if let Some(next) = claim_line() {
+                let Some((state, protect, region)) = super::win::page_of(destination) else {
+                    return CONTINUE_SEARCH;
+                };
                 let mut out = Buffer::new();
                 load_page_line(
                     &mut out,
