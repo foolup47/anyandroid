@@ -121,6 +121,12 @@ case "$out" in
   *"2 line(s), and this is the first of them: death a: read of address 0x28"*) : ;;
   *) fail "a file with two records was not counted and its first line not printed: $out" ;;
 esac
+# And the whole record is printed, not just its first line: the second line is the one a reader needs when a file holds more
+# than one fault, and a summary that stops at the first cannot say what the others are (docs/DECISIONS.md entry 819).
+case "$out" in
+  *"  death b: write of address 0x280"*) : ;;
+  *) fail "a file with two records printed only the first: $out" ;;
+esac
 empty=$work/empty.log
 : > "$empty"
 out=$(ANYANDROID_FAULT_LOG="$empty" bash scripts/fault-record.sh)

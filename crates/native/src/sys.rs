@@ -349,6 +349,31 @@ pub fn protection_of(addr: usize) -> Option<(u32, String)> {
     ))
 }
 
+/// What `VirtualQuery` says about the region holding `addr`: its state, its protection and its size, with nothing allocated.
+///
+/// `protection_of` above answers the same question for the load path and formats a sentence; a fault handler cannot allocate
+/// and does not need the sentence, so the three fields come back raw and the caller words them (docs/DECISIONS.md entry 819).
+#[cfg(target_os = "windows")]
+pub fn region_of(addr: usize) -> Option<(u32, u32, usize)> {
+    let mut info = MemoryBasicInformation {
+        base: 0,
+        allocation_base: 0,
+        allocation_protect: 0,
+        partition_id: 0,
+        pad: 0,
+        region_size: 0,
+        state: 0,
+        protect: 0,
+        kind: 0,
+    };
+    let asked = core::mem::size_of::<MemoryBasicInformation>();
+    let got = unsafe { win::VirtualQuery(addr, &mut info, asked) };
+    if got == 0 {
+        return None;
+    }
+    Some((info.state, info.protect, info.region_size))
+}
+
 /// Round `v` up to a multiple of `a`, which must not be zero.
 /// The address of `name` in the host process itself, or nothing.
 ///

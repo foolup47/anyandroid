@@ -26,6 +26,11 @@ if [ -f "$path" ]; then
     echo "fault record: $path (from $where), $bytes byte(s), one line: $(head -1 "$path")"
   else
     echo "fault record: $path (from $where), $bytes byte(s), $records line(s), and this is the first of them: $(head -1 "$path")"
+    # The whole record, not its first line: a fault writes three lines - where, the stack, the registers - and one fault with
+    # several lines is three lines, so a summary that shows only the first cannot say whether a file holding nine lines is
+    # three faults or one (docs/DECISIONS.md entry 819). The lines below carry their own `line N of at most 8` marker, so the
+    # summary and the body do not repeat a claim about which is which.
+    sed 's/^/  /' "$path"
   fi
 else
   echo "fault record: expected at $path (from $where) and there is no file, so the run that died left no record"

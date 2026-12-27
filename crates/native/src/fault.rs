@@ -128,6 +128,55 @@ pub fn thread_id() -> u32 {
 mod tests {
     use super::*;
 
+    /// The destination line, in both directions: a page that is there and read-only, and one that is not there at all. The
+    /// second is the reading the four Windows reds need and the record could not give (docs/DECISIONS.md entry 819).
+    #[test]
+    fn the_destination_line_names_the_state_and_the_protection() {
+        let mut out = String::new();
+        load::load_page_line(
+            &mut out,
+            0x7ff6dc187800,
+            0x1000,
+            0x02,
+            0x1000,
+            4,
+            load::MAX_LINES,
+        );
+        assert_eq!(
+            out,
+            "loader fault: the destination 0x7ff6dc187800 is committed, PAGE_READONLY (0x2), in a region of 0x1000 byte(s); line 4 of at most 8, continued to the next handler\n"
+        );
+        let mut out = String::new();
+        load::load_page_line(
+            &mut out,
+            0x7ff691cb5800,
+            0x10000,
+            0x01,
+            0x1000,
+            4,
+            load::MAX_LINES,
+        );
+        assert_eq!(
+            out,
+            "loader fault: the destination 0x7ff691cb5800 is free, PAGE_NOACCESS (0x1), in a region of 0x1000 byte(s); line 4 of at most 8, continued to the next handler\n"
+        );
+    }
+
+    /// A guard page is committed and still faults, so the name says the guard rather than folding it into a protection that
+    /// reads as writable.
+    #[test]
+    fn a_guard_page_is_named_as_a_guard() {
+        assert_eq!(
+            load::memory_protection(0x104),
+            "PAGE_GUARD over a page that would be one of the named protections"
+        );
+        assert_eq!(load::memory_state(0x2000), "reserved");
+        assert_eq!(
+            load::memory_state(0x4000),
+            "in a state this build does not name"
+        );
+    }
+
     fn line(code: u32, parameters: u32, information: &[usize]) -> String {
         let mut buffer = Buffer::new();
         fault_line(
@@ -454,6 +503,61 @@ pub mod load {
             out,
             "; line {line} of at most {cap}, continued to the next handler"
         );
+    }
+
+    /// The line that says what the destination page is, from what `VirtualQuery` returned for it.
+    ///
+    /// Why it exists: the four Windows reds write into two different kinds of address - two inside an image the row maps and
+    /// two outside every module the row registers - and a fault inside a committed image is a protection fault while a fault
+    /// outside one may be no mapping at all. The record could not tell those apart, because it named the address and nothing
+    /// about the page (docs/DECISIONS.md entry 819). Pure, so the wording is checked on the host that cuts the bundle.
+    pub fn load_page_line(
+        out: &mut impl std::fmt::Write,
+        at: usize,
+        state: u32,
+        protect: u32,
+        region: usize,
+        line: usize,
+        cap: usize,
+    ) {
+        let _ = writeln!(
+            out,
+            "loader fault: the destination 0x{at:x} is {}, {} (0x{protect:x}), in a region of 0x{region:x} byte(s); line {line} of at most {cap}, continued to the next handler",
+            memory_state(state),
+            memory_protection(protect)
+        );
+    }
+
+    /// The `State` field of `MEMORY_BASIC_INFORMATION`, by name, with the number kept so a reader can check the name.
+    pub fn memory_state(state: u32) -> &'static str {
+        match state {
+            0x1000 => "committed",
+            0x2000 => "reserved",
+            0x10000 => "free",
+            _ => "in a state this build does not name",
+        }
+    }
+
+    /// The `Protect` field, by name. `PAGE_GUARD` and `PAGE_NOCACHE` are modifiers rather than protections, and a page can be
+    /// committed, readable and still fault because of the guard, so they are named rather than folded into the base name.
+    pub fn memory_protection(protect: u32) -> &'static str {
+        let base = protect & !(0x100 | 0x200);
+        let name = match base {
+            0x01 => "PAGE_NOACCESS",
+            0x02 => "PAGE_READONLY",
+            0x04 => "PAGE_READWRITE",
+            0x08 => "PAGE_WRITECOPY",
+            0x10 => "PAGE_EXECUTE",
+            0x20 => "PAGE_EXECUTE_READ",
+            0x40 => "PAGE_EXECUTE_READWRITE",
+            0x80 => "PAGE_EXECUTE_WRITECOPY",
+            _ => "a protection this build does not name",
+        };
+        match (protect & 0x100, protect & 0x200) {
+            (0, 0) => name,
+            (0x100, 0) => "PAGE_GUARD over a page that would be one of the named protections",
+            _ => "a page with PAGE_NOCACHE set",
+        }
     }
 
     /// The line the handler prints. Pure, so it is checked where the bundle is cut rather than where the handler runs: the
@@ -933,7 +1037,7 @@ pub mod load {
 /// table stay testable on a host that cannot run a vectored handler.
 #[cfg(windows)]
 pub mod win {
-    use super::load::{claim_line, load_fault_line, owner_of, MAX_LINES};
+    use super::load::{claim_line, load_fault_line, load_page_line, owner_of, MAX_LINES};
     use super::Buffer;
 
     #[repr(C)]
@@ -1145,6 +1249,15 @@ pub mod win {
         (registers, words)
     }
 
+    /// What the page at `address` is, as `VirtualQuery` reports it, or `None` when the call itself failed.
+    ///
+    /// The query itself lives in `crate::sys`, which already declares `VirtualQuery` and the structure it fills; a second
+    /// declaration of the same symbol here is the clash the compiler warns about, and one declaration is the rule this tree
+    /// applies to every platform call it makes twice (docs/DECISIONS.md entry 819).
+    pub fn page_of(address: usize) -> Option<(u32, u32, usize)> {
+        crate::sys::region_of(address)
+    }
+
     extern "system" {
         pub fn AddVectoredExceptionHandler(
             first: u32,
@@ -1252,6 +1365,30 @@ pub mod win {
             let mut out = Buffer::new();
             super::load::load_call_line(&mut out, &args, address, next, MAX_LINES);
             write_line_to_log(&out);
+        }
+        // What the page the write was aimed at is, when there is a line left in the cap: the four Windows reds write into two
+        // different kinds of address, and whether the destination is committed and read-only or not mapped at all is the fact
+        // that decides what the fault means (docs/DECISIONS.md entries 818 and 819). The access address is the record's second
+        // parameter; a fault with no access address has nothing to query and says nothing here.
+        // 0xc000_0005 is the access violation the fault line names, written here as the record carries it: the constant in
+        // the load module is that module's, and a second reader of the same number is one rename away from disagreeing.
+        if code == 0xc000_0005 && information.len() >= 2 {
+            let destination = information[1];
+            if let (Some(next), Some((state, protect, region))) =
+                (claim_line(), super::win::page_of(destination))
+            {
+                let mut out = Buffer::new();
+                load_page_line(
+                    &mut out,
+                    destination,
+                    state,
+                    protect,
+                    region,
+                    next,
+                    MAX_LINES,
+                );
+                write_line_to_log(&out);
+            }
         }
         CONTINUE_SEARCH
     }
