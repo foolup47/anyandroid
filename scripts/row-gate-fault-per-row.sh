@@ -79,6 +79,24 @@ if [ -n "$one" ]; then
     fail "the gate removed the row's own record along with the stale one: $one holds no 'death one'"
   fi
 fi
+# The two sentences that fix the original symptom, each driven here because they are the ones a reader assumes are proved
+# beside the one that is: a file carrying several deaths must be counted rather than reported as one, and a file carrying
+# none must say so rather than print nothing. Both are reads of a file, so neither needs a gate or a nested run
+# (docs/DECISIONS.md entry 815).
+many=$work/many.log
+printf '%s\n' 'death a: read of address 0x28' 'death b: write of address 0x280' > "$many"
+out=$(ANYANDROID_FAULT_LOG="$many" bash scripts/fault-record.sh)
+case "$out" in
+  *"2 line(s), and this is the first of them: death a: read of address 0x28"*) : ;;
+  *) fail "a file with two records was not counted and its first line not printed: $out" ;;
+esac
+empty=$work/empty.log
+: > "$empty"
+out=$(ANYANDROID_FAULT_LOG="$empty" bash scripts/fault-record.sh)
+case "$out" in
+  *"is empty, so the handler wrote no record for this row"*) : ;;
+  *) fail "an empty file was not reported as holding no record: $out" ;;
+esac
 if [ "$failures" != 0 ]; then
   echo "gate fault per row: $failures assertion(s) failed"
   exit 1
