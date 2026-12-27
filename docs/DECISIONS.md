@@ -39460,7 +39460,7 @@ The four control-stops lines are quoted from the address for length, as 822's we
 
 **9. The pass this entry stands on.** This cut touches the record and nothing else, so the executable tree is unchanged at `54bb95b7c877972f` and 824's seven-chunk pass on that tree is this entry's pass: 220 rows, four skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row`. No fresh run was made, because a record-only cut changes nothing the rows read.
 
-**10. The diff, as files and line counts.** The diff is taken against 58dd90fab933aa82127eab205d83d28b0c787943: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+**10. The diff, as files and line counts.** The diff is taken against 58dd90fab933aa82127eab205d83d28b0c787943: `docs/DECISIONS.md` 62 added, 0 deleted. That is 1 file(s).
 
 **What this entry does not establish.** That module 0 is any named image, that the six are in a manually mapped one, or that the split holds on a second run - §4, §5 and §8 say each. It also does not re-measure the page's state or protection, which it quotes from the run rather than from a query of its own.
 
