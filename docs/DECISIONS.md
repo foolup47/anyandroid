@@ -38789,3 +38789,57 @@ Executable tree: `e1988c51e5447a54` over 1178 files, by `python3 scripts/entry-t
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
 
 **What this entry does not establish.** That the row's own green line is evidence for anything beyond that row: it is one row on one host, and the other five Windows rows on the same run are where the remaining work is. That the reproduction is the runner's environment: it is this host with PATH emptied, which shows the `tr` dependency is sufficient to produce both strings and says nothing about what else the runner's PATH holds. And that the row's other cases exercise the same condition: they run under `PATH="$scratch/bin"`, which is weaker than this case's `PATH=/nonexistent`.
+
+## 814. The fetch budget is sized from the artifact, and every way the bytes can fail to arrive says which it was
+
+The a5 row went red on `a7da09e` with `the pinned APK came back as other bytes (exit 4), so the pinned input changed under us`. Nothing about the pinned input had changed. The budget was a round 120 seconds and the artifact needed 135 at the rate that host was moving. This entry is the arithmetic, the sizing, the three sentences, and the contract question the arithmetic uncovered.
+
+**1. The two runs, and the prediction the floor makes.** On `a7da09e`'s gate-linux host the fetch delivered 35,077,789 of 39,458,110 bytes in the 120-second budget - 292,315 B/s - and was cut with 4,380,321 bytes and 15.0 seconds still owed. On `7c109be`'s gate-linux host the same artifact at the same pin came down 39,458,110 bytes in 103 seconds, 383,088 B/s, 17 seconds inside the same budget. Same tree, same artifact, opposite verdicts, and the only variable is the rate against a fixed number. A budget of 328,818 B/s - 39,458,110 bytes over 120 seconds - is exactly the rate that divides them, so the model predicts both runs rather than explaining one after the fact: below it the budget cuts the transfer, above it the transfer finishes.
+
+**2. The budget now comes from the artifact.** `scripts/fetch.sh` gained `fetch_budget_for(size, floor)` - the ceiling of the bytes over the floor rate, never below 120 seconds - and the a5 row calls it with the pin's own `apk_size` and a stated floor of 200,000 B/s, giving 198 seconds, which is exactly what 39,458,110 bytes need at that rate. The floor is argued where a reader meets it: the slowest host that has run this row moved at 292,315 B/s, so 200,000 sits below every measurement, and a host under it does not lose its bytes - the partial is keyed by the pin and the next run resumes it, so a slow host converges over runs instead of never finishing. A caller may raise the budget; a caller that hands in a round 120 is refused by the case in §6 rather than quietly honoured.
+
+**3. Three ways the bytes can fail to arrive, three sentences.** `fetch_pinned` already distinguished them and the row collapsed two of them into one line. Code 1 - the download completed and hashes wrong - keeps a changed-pin sentence, now worded `the fetch completed and the bytes are not the pinned APK (exit N)`. Code 4 - a partial on disk, the transfer stopped on curl's own exit - now says `the transfer did not complete - N of 39458110 byte(s) arrived in the <budget>s budget this row sized for 200000 B/s, so the artifact is incomplete and nothing here says the pinned input changed; the partial stays at <path>, keyed by the pin, so the next run resumes it rather than starting the 39 MB over`. Code 3 - no byte at all - says `no byte of the pinned APK arrived - the fetch could not reach the artifact at all, so this row has not run and nothing here says the pinned input changed`. Before this entry code 3 skipped and code 4 red as a changed pin, which is the same network outcome given two verdicts according to how far the transfer got.
+
+**4. The contract, the trade, and the three entries this reverses.** `scripts/fetch.sh` says, in its own words, `A caller that cannot fetch must fail rather than skip: a timeout is not a statement that the row does not apply.` The row's header said the opposite - that it never fails the gate for an unavailable artifact, so a green gate never implies the row ran. Both cannot be the tree's contract, and the row now carries the fetch's: no arrival and a partial transfer both fail, each in its own sentence. That reverses entries 688, 690 and 691, which moved the no-arrival case to a skip so that a runner without a network and a changed pin would not produce the same line. Their separation survives inside fail - the three sentences are distinct - but their verdict does not, and the trade is worth naming rather than burying: under fail, a host that cannot reach f-droid reds the gate for something that is not the tree; under skip, a green gate can carry a row that never ran and nothing in the summary says so. This row's output is a measurement of a pinned artifact and three lines quoted in entries 282, 283 and 285, so a silent skip is the larger cost: one red line, with its cause in the same line, is cheaper than a green gate that cannot be trusted to mean the row ran.
+
+**5. The helper that had no caller.** `skip()` was called by nothing once code 3 stopped skipping, so it is removed rather than left: a skip path kept without a caller is how a reader concludes one still exists. `require_linux` still skips on a host that cannot run the row at all, and that is the one skip left in this row; the comment where the helper was says so.
+
+**6. The cases, each proven in both directions.** The budget case computes what the artifact needs at the floor rate and reds unless the budget covers it; `ANYANDROID_FETCH_TOTAL=120 bash scripts/row-a5-sha256.sh` prints `FAILED: the budget is 120s and 39458110 byte(s) at 200000 B/s need 198s, so a host at the floor rate could not finish the transfer`. The no-arrival case runs the row under a stub `curl` earlier on PATH that writes nothing and exits 28, and requires `no byte of the pinned APK arrived` and no `skipped`; against a copy with the skip restored it reds `FAILED: a fetch that arrived with no bytes was skipped`. The partial case runs it under a stub that writes a partial and exits 28, and requires `the transfer did not complete` and no `changed under us`; against a copy with the old sentence it reds `FAILED: a stub curl that wrote a partial and exited 28 was reported as a changed pinned input`. The stub is on PATH rather than a changed URL because the point is the row's classification: on this host the real curl would have worked, so only a stub makes the branch reachable. The inner runs are expected to fail, so they run with errexit and the ERR trap off and their status read directly.
+
+**7. What this does not shorten, and the gap it leaves open.** It removes a red that was arithmetic and does nothing to the four Windows reds that remain - `row-arm64-translate-bench`, `row-p0-ceiling`, `row-luanti-value-host`, `row-p0-control-stops` are the translator's own and unchanged by anything here. And the open gap is named rather than excused: a row that dies at the fetch prints none of the lines entries 282, 283 and 285 quote, `entry-blocks.py` has no skip-line excuse in that path, so those entries red for the artifact's absence. They are not being added to `entry-block-exceptions.txt`, because a declared exception excuses a quoted line permanently, including in the run where the row did print it and the line changed; the gap is open, and on `7c109be`'s gate-linux run it did not bite - the fetch completed and the three lines were reproduced.
+
+**8. The pass.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-219, `gate: all rows passed (219 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names)`, `row-gate-log-order.py` reading eight contiguous summaries ending at the gate's own row count, and `grep -c 'last complete row'` zero.
+
+**9. The diff, as files and line counts.** The diff is taken against 5b2f35a4da67bea7ee90ba32e8a454e86f5a39d3: `scripts/fetch.sh` 13 added, 0 deleted; `scripts/row-a5-sha256.sh` 123 added, 7 deleted. That is 2 file(s).
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+<!-- /entry-figures -->
+
+Executable tree: `616883e099f1b7d3` over 1178 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+**What this entry does not establish.** That the four Windows reds are nearer: they are untouched, and §7 says so in as many words. That the floor of 200,000 B/s is right for every host: it is below every measurement this row has, and a host under it is expected to converge over resumed runs rather than finish in one - which no run has yet demonstrated. That the budget case is a substitute for a slow host: it checks the arithmetic, not the transfer. And that the a5 row's three quoted lines are safe when the fetch fails: they are not, and §7 leaves that gap open rather than excusing it.
