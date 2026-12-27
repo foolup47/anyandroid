@@ -38961,7 +38961,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **9. The pass.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-220, on the tree the stamped line below names. The log is the driver's output with nothing removed: 220 row markers and eight `pass: run` markers whose chunk summaries tile 1 to 220.
 
-**10. The diff, as files and line counts.** The diff is taken against 102525d76630c9898f0a97e2489d6daeeb724485: `docs/DECISIONS.md` 0 added, 0 deleted. That is 1 file(s).
+**10. The diff, as files and line counts.** The diff is taken against 102525d76630c9898f0a97e2489d6daeeb724485: `docs/DECISIONS.md` 53 added, 0 deleted. That is 1 file(s).
 
 **What this entry does not establish.** That the four faults have one cause, that the destinations in the `0x7ff...` range are inside any named module, or what the second and third fault groups say - §2, §5 and §6 say each in as many words. It also does not establish that the write is the fault rather than a consequence of it: the record says the instruction and the address, and nothing here reads the shim's code at `+ 0x3a76`.
 
