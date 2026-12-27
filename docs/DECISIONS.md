@@ -38938,3 +38938,56 @@ translator_accepted 2581600
 Executable tree: `f4c4100ce59bc1c2` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 817. Four reds, one instruction: the shim's compare-exchange writes into destinations that split in two
+
+815's per-row fault files came back from the Windows job on `5730553cccd22399b83f416bb746035803ff1c64`, and the answer is four of four rather than the three that entry predicted: every one of the four rows now prints its own record, all four name the same instruction, and none of them was the guard fixture's fault. A second gate-windows run, on `102525d76630c9898f0a97e2489d6daeeb724485`, repeated it. This entry states what the two runs say, what they do not say, and the measurement that would settle the difference. It fixes nothing.
+
+**1. The four records, each from its own file, on the first run.** `arm64-translate-bench`, 697 byte(s), 3 line(s): `loader fault: exception code 0xc0000005 at 0x7ffe06023a76, which is D:\a\anyandroid\anyandroid\target\shim\anyandroid_shim.dll + 0x3a76, write of address 0x7ff6dc187800; flags 0x0; line 1 of at most 8, continued to the next handler`. `p0-ceiling`, 697 byte(s), 3 line(s): the same sentence with `at 0x7ffe01823a76` and `write of address 0x7ff691cb5800`. `luanti-value-host`, 1554 byte(s), 6 line(s): `at 0x7ffe01993a76`, `write of address 0x15151d4be00`. `p0-control-stops`, 2357 byte(s), 9 line(s): `at 0x7ffe01993a76`, `write of address 0x2855ad3be00`. Four files, four processes, one module offset, four writes, and the stale `libguardfixture.so + 0x12a4` line is in none of them. 815 §7 said three of the four would change and the fourth would turn out to be the guard fixture's; four changed, so there is nothing to re-diagnose as the fixture's.
+
+**2. The second run repeats the file sizes, the line counts and the split.** On `102525d76630c9898f0a97e2489d6daeeb724485` the four records are 697, 697, 1554 and 2357 byte(s) and 3, 3, 6 and 9 line(s) - the same numbers, from a different host, and the same instruction at `+ 0x3a76`. The destinations differ and keep their two shapes: `0x7ff753577800` and `0x7ff7e3275800` where the first run had `0x7ff6dc187800` and `0x7ff691cb5800`, and `0x1e4ae32be00` and `0x284e8fabe00` where it had `0x15151d4be00` and `0x2855ad3be00`. Two things follow and neither is more than they support. The low sixteen bits repeat across the two runs - `0x7800` and `0x5800` for the two in the `0x7ff...` range, `0xbe00` for the two in the guest's - so those addresses are module-relative rather than arbitrary. And the split into two shapes is a property of the row rather than of one run's address space, because two hosts with two different address spaces produced it twice. It is not evidence that the two shapes are one fault.
+
+**3. A record is three lines, not one, and the count in the record line counts lines.** `p0-control-stops` prints its handler's output itself, and it says `the fault handler wrote 3 line(s) to its own file, and they are:` followed by a fault line, a stack line and a registers line, each ending `line N of at most 8, continued to the next handler`. So one fault is three lines: 697 bytes and 3 lines is one fault, 1554 and 6 is two, 2357 and 9 is three. Read as faults, the counts say `arm64-translate-bench` and `p0-ceiling` faulted once each and `luanti-value-host` and `p0-control-stops` faulted twice and three times - which matches the three separate loads `p0-control-stops` traces at `0x14922bfbef0`, `0x1d77789bef0` and `0x20426c9bef0`.
+
+**4. The instruction.** `p0-control-stops` resolves the offset: `the fault is D:\a\anyandroid\anyandroid\target\shim\anyandroid_shim.dll + 0x3a76, which is _RINvNtNtCs3Mbqmm7sLvX_4core4sync6atomic23atomic_compare_exchangelECs086pkcLjFcM_15anyandroid_shim + 0x2c6`. So the write is inside Rust core's atomic compare-exchange, monomorphised into the shim, and the registers line from the same fault reads `at the fault at 0x7ffe01993a76 the registers held RCX 0x14922bfbe00 RDX 0x1 R8 0x1 R9 0x2`. RCX holds the destination, which 802 §1 identifies as the register at the fault rather than an argument at entry.
+
+**5. The 801 relationship holds where the destination is the guest's cell, and only there.** `p0-control-stops`' own run printed `DT_INIT_ARRAY entry 0 of 1 at 0x14922bfbef0` for `libc++_shared.so`, and the write in that same process was to `0x14922bfbe00`, which is `0xF0` below it - so the reading that was particular to the 801 run is measured again here, in a different row, on a different host, and it holds. It does not extend to `arm64-translate-bench` or `p0-ceiling`: their destinations are not guest addresses, and no `DT_INIT_ARRAY` line sits near either of them.
+
+**6. What the records do not say, and the next measurement.** The later records are counted and not shown: `fault-record.sh` prints the file's first line and how many lines the file holds, so the second and third fault groups of `luanti-value-host` and `p0-control-stops` are in files on that runner and not in the log. Whether the destination moves between faults inside one process - which would say the cell is being re-pointed rather than one address being wrong - is therefore open. Two measurements would settle it, and neither is a fix: print the whole file rather than its first line and a count, so all groups reach the log; and, at the fault, a `VirtualQuery` of the destination, so the record says which image and which section the write was aimed at instead of leaving `0x7ff753577800` unplaced.
+
+**7. The instrument, working, in the same run.** On `102525d76630c9898f0a97e2489d6daeeb724485` the gate's log holds five lines that begin `==== FAILED` where the run before held eight, six that contain the string anywhere where that one held nine, and none of the form `==== FAILED (exit 1): bash -c printf` - which is the nested case's three deliberate failures, gone from the gate's log as 816 said they would be. The five that remain are the four failing rows and the gate's own row-budget case.
+
+**8. What this entry does not do.** It does not fix the fault, change the handler, or change any row. It also does not establish that the four faults have one cause: they share one instruction and one module offset, and they differ in destination, in row and in the number of faults per process, and sharing an instruction is not sharing a cause.
+
+**9. The pass.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-220, on the tree the stamped line below names. The log is the driver's output with nothing removed: 220 row markers and eight `pass: run` markers whose chunk summaries tile 1 to 220.
+
+**10. The diff, as files and line counts.** The diff is taken against 102525d76630c9898f0a97e2489d6daeeb724485: `docs/DECISIONS.md` 0 added, 0 deleted. That is 1 file(s).
+
+**What this entry does not establish.** That the four faults have one cause, that the destinations in the `0x7ff...` range are inside any named module, or what the second and third fault groups say - §2, §5 and §6 say each in as many words. It also does not establish that the write is the fault rather than a consequence of it: the record says the instruction and the address, and nothing here reads the shim's code at `+ 0x3a76`.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `f4c4100ce59bc1c2` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
