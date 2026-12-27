@@ -38957,7 +38957,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **7. The instrument, working, in the same run.** On `102525d76630c9898f0a97e2489d6daeeb724485` the gate's log holds five lines that begin `==== FAILED` where the run before held eight, six that contain the string anywhere where that one held nine, and none of the form `==== FAILED (exit 1): bash -c printf` - which is the nested case's three deliberate failures, gone from the gate's log as 816 said they would be. The five that remain are the four failing rows and the gate's own row-budget case.
 
-**8. What this entry does not do.** It does not fix the fault, change the handler, or change any row. It also does not establish that the four faults have one cause: they share one instruction and one module offset, and they differ in destination, in row and in the number of faults per process, and sharing an instruction is not sharing a cause.
+**8. What this entry does not do.** It does not fix the fault, change the handler, or change any row: the four reds are the same four reds afterwards, and the point of the entry is that they are now one instruction with a stated shape rather than four rows with a shared line. It also does not establish that the four faults have one cause: they share one instruction and one module offset, and they differ in destination, in row and in the number of faults per process, and sharing an instruction is not sharing a cause.
 
 **9. The pass.** Eight chunks tiling 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-220, on the tree the stamped line below names. The log is the driver's output with nothing removed: 220 row markers and eight `pass: run` markers whose chunk summaries tile 1 to 220.
 
