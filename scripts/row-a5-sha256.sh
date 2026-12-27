@@ -21,10 +21,11 @@ cd "$(dirname "$0")/.."
 url=${A5_URL:-https://f-droid.org/repo/de.blinkt.openvpn_225.apk}
 apk_sha=6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698
 apk_size=39458110
-# The rate this row is willing to wait for, and why it is this number: the slowest host that has run it fetched at
-# 292,315 B/s (a7da09e, AMD EPYC 7763, curl exit 28 with 35,077,789 of 39,458,110 bytes in the round 120 s budget).
-# 200,000 B/s leaves that host about a third of its time again, and the budget below is derived from it rather than chosen
-# (docs/DECISIONS.md entry 814).
+# The rate this row is willing to wait for, and why it is this number: across three runs the rate has been 292,315 B/s
+# (a7da09e, AMD EPYC 7763, cut at the round 120 s with 35,077,789 of 39,458,110 bytes), 383,088 B/s (7c109be, EPYC 9V74,
+# 103 s) and 962,392 B/s (5b2f35a, the same EPYC 9V74, 41 s) - a 3.3x spread, and the two EPYC 9V74 runs are the same host
+# type forty minutes apart, so the rate belongs to the run and not to the host. 200,000 B/s sits 1.46x below the worst of
+# those and 4.8x below the best, and the budget below is derived from it rather than chosen (docs/DECISIONS.md entry 814).
 a5_floor_rate=${A5_FLOOR_RATE:-200000}
 # A caller may raise the budget and may not lower it below what the artifact needs: the case below reads this value, and a
 # round 120 handed in from outside is exactly the defect this entry is about (docs/DECISIONS.md entry 814).
