@@ -1319,13 +1319,17 @@ pub mod win {
         if info.is_null() {
             return CONTINUE_SEARCH;
         }
-        let Some(line) = claim_line() else {
-            return CONTINUE_SEARCH;
-        };
+        // The record is checked before the line is claimed: a claim is spent for the life of the process, so a null record
+        // that claimed one would take a line from a later fault and write nothing for it, which is the one thing a line
+        // number is not allowed to do (docs/DECISIONS.md entry 821). This order is what makes the maxim in 772's §2 true of
+        // every path, not only of the paths that have something to print.
         let record = unsafe { (*info).record };
         if record.is_null() {
             return CONTINUE_SEARCH;
         }
+        let Some(line) = claim_line() else {
+            return CONTINUE_SEARCH;
+        };
         let (code, address, flags) =
             unsafe { ((*record).code, (*record).address as usize, (*record).flags) };
         let reported = unsafe { (*record).number_parameters } as usize;
@@ -1451,6 +1455,41 @@ pub mod win {
                 out.as_bytes().len() as u32,
                 &mut written,
                 core::ptr::null_mut(),
+            );
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::handler;
+        use super::super::load::printed;
+        use super::ExceptionPointers;
+
+        /// The line a null record must not spend.
+        ///
+        /// Before this entry the handler claimed its line first and then found no record to report, so an exception it
+        /// could not describe cost the process a line out of a budget nothing resets, and the number that line would have
+        /// carried was skipped for a fault that was never printed (docs/DECISIONS.md entry 821). Against that order this
+        /// test reds on the second assertion, which is what makes it worth having.
+        ///
+        /// It asserts a delta rather than zero because the counter is process-wide: the cap test in the module above claims
+        /// the whole cap, and a test that ran beside it would read a number that is not its own.
+        #[test]
+        fn a_null_record_spends_no_line() {
+            let mut pointers = ExceptionPointers {
+                record: core::ptr::null_mut(),
+                context: core::ptr::null_mut(),
+            };
+            let before = printed();
+            let answer = unsafe { handler(&mut pointers) };
+            assert_eq!(
+                answer, 0,
+                "a null record was not continued to the next handler"
+            );
+            assert_eq!(
+                printed(),
+                before,
+                "a null record spent a line: the claim came before the record was known to exist"
             );
         }
     }
