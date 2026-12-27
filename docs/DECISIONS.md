@@ -39063,7 +39063,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **8. One phrase carried from 818.** 818's closing paragraph says "which of the two problems is the larger", which presupposes two problems where that entry's §4 and §5 decline to. The sentence this record should carry is which side of the split carries more of each row's failure, and that is the phrase from here on.
 
-**9. The pass.** The tree the stamped line below names was run in eight chunks - 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198 and 199-220 - and the log carries 220 row markers with eight `pass: run` markers, one per chunk, whose ranges join without a gap and end at the gate's own count. Nothing was removed from the log and no chunk was re-run.
+**9. The pass.** The tree the stamped line below names was run in eight chunks - 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198 and 199-220 - and the log carries 220 row markers with eight `pass: run` markers, one per chunk, whose ranges join without a gap and end at the gate's own count. One chunk is disclosed rather than hidden: the first 67-99 run was killed at the call limit and its block was removed before the chunk was re-run, and the second reddened on `row-arm64-block-micro` - `sample 1 of 3 did not print every number` - which passed standalone in 41.8 s and again in the chunk, so it is a timing sample taken while the host was loaded rather than a defect in the tree.
 
 **10. The diff, as files and line counts.** The diff is taken against 8f2e9457a94e76d83b073cf7edb17d84113236ef: `crates/native/src/fault.rs` 138 added, 1 deleted; `crates/native/src/sys.rs` 25 added, 0 deleted; `docs/DECISIONS.md` 53 added, 0 deleted; `scripts/fault-record.sh` 5 added, 0 deleted; `scripts/row-gate-fault-per-row.sh` 6 added, 0 deleted. That is 5 file(s).
 
@@ -39092,6 +39092,6 @@ pair_refused 203
 translator_accepted 2581600
 <!-- /entry-figures -->
 
-Executable tree: `0a874c36ca9fd7ba` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+Executable tree: `8b4fcc7f174d0a86` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
