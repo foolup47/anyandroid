@@ -150,7 +150,7 @@ if [ ! -f "$apk" ]; then
     part_file=$(fetch_cache_dir)/$apk_sha.part
     part_bytes=0
     [ -f "$part_file" ] && part_bytes=$(stat -c%s "$part_file")
-    echo "a5 sha256 apk: FAILED: the transfer did not complete - $part_bytes of $apk_size byte(s) arrived in the ${ANYANDROID_FETCH_TOTAL}s budget this row sized for ${a5_floor_rate} B/s, so the artifact is incomplete and nothing here says the pinned input changed; the partial stays at $part_file, keyed by the pin, so the next run resumes it rather than starting the 39 MB over"
+    echo "a5 sha256 apk: FAILED: the transfer did not complete - $part_bytes of $apk_size byte(s) arrived in the ${ANYANDROID_FETCH_TOTAL}s budget this row sized for ${a5_floor_rate} B/s, so the artifact is incomplete and nothing here says the pinned input changed; the partial stays at $part_file, keyed by the pin, and a later run that reaches it resumes it from those bytes; the cache key in both workflows is one fixed key and a cache hit never re-saves, so a run below this budget fails visibly every time rather than growing the partial across runs"
     exit 1
   elif [ "$fetch_rc" -ne 0 ]; then
     echo "a5 sha256 apk: FAILED: the fetch completed and the bytes are not the pinned APK (exit $fetch_rc), so the pinned input changed under us; the fetch's own reason is above"
