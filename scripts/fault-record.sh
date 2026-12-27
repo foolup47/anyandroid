@@ -26,10 +26,10 @@ if [ -f "$path" ]; then
     echo "fault record: $path (from $where), $bytes byte(s), one line: $(head -1 "$path")"
   else
     echo "fault record: $path (from $where), $bytes byte(s), $records line(s), and this is the first of them: $(head -1 "$path")"
-    # The whole record, not its first line: a fault writes three lines - where, the stack, the registers - and one fault with
-    # several lines is three lines, so a summary that shows only the first cannot say whether a file holding nine lines is
-    # three faults or one (docs/DECISIONS.md entry 819). The lines below carry their own `line N of at most 24` marker, so the
-    # summary and the body do not repeat a claim about which is which.
+    # The whole record, not its first line: a fault writes up to four lines - where, the stack, the registers, and the page the
+    # write was aimed at - so a count of lines cannot say how many faults a file holds, and the first line cannot say which
+    # fault the others belong to. The whole record is printed so a reader groups the lines by their fault lines, and each line
+    # carries its own `line N of at most 24` marker (docs/DECISIONS.md entry 819).
     sed 's/^/  /' "$path"
   fi
 else

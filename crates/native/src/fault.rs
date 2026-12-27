@@ -162,6 +162,17 @@ mod tests {
         );
     }
 
+    /// A destination the query could not answer for still gets its line, so the numbers a reader groups by are not skipped.
+    #[test]
+    fn a_destination_that_cannot_be_queried_still_gets_a_line() {
+        let mut out = String::new();
+        load::load_page_unqueryable_line(&mut out, 0x7ff691cb5800, 4, load::MAX_LINES);
+        assert_eq!(
+            out,
+            "loader fault: the destination 0x7ff691cb5800 was not queryable; line 4 of at most 24, continued to the next handler\n"
+        );
+    }
+
     /// A guard page is committed and still faults, so the name says the guard rather than folding it into a protection that
     /// reads as writable.
     #[test]
@@ -531,6 +542,23 @@ pub mod load {
             "loader fault: the destination 0x{at:x} is {}, {} (0x{protect:x}), in a region of 0x{region:x} byte(s); line {line} of at most {cap}, continued to the next handler",
             memory_state(state),
             memory_protection(protect)
+        );
+    }
+
+    /// The line for a destination `VirtualQuery` could not answer for.
+    ///
+    /// The line is claimed before the query, for the deadlock reason in the handler, so a query that fails would otherwise spend
+    /// a line and write nothing - and a reader grouping lines by the fault line would see a fault with three where the handler
+    /// took four (docs/DECISIONS.md entry 819).
+    pub fn load_page_unqueryable_line(
+        out: &mut impl std::fmt::Write,
+        at: usize,
+        line: usize,
+        cap: usize,
+    ) {
+        let _ = writeln!(
+            out,
+            "loader fault: the destination 0x{at:x} was not queryable; line {line} of at most {cap}, continued to the next handler"
         );
     }
 
@@ -1385,6 +1413,11 @@ pub mod win {
             // a fault path must not re-enter the memory manager for nothing (docs/DECISIONS.md entry 819).
             if let Some(next) = claim_line() {
                 let Some((state, protect, region)) = super::win::page_of(destination) else {
+                    // The line is already taken, so it is written: a spent line with nothing to show for it is the defect this
+                    // entry is about, one level down.
+                    let mut out = Buffer::new();
+                    super::load::load_page_unqueryable_line(&mut out, destination, next, MAX_LINES);
+                    write_line_to_log(&out);
                     return CONTINUE_SEARCH;
                 };
                 let mut out = Buffer::new();
