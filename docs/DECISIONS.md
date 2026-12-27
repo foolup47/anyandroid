@@ -39097,3 +39097,58 @@ translator_accepted 2581600
 Executable tree: `df2e0cac333398c4` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 820. The fault path allocates nine names, and 772 says nothing on it can allocate
+
+**1. The rule the record already carries.** Entry 772's §5 is headed "Nothing on the fault path can allocate, lock or fail." It says the line is built in the fixed buffer the JNI row's handler already uses, that the module table is read with relaxed atomics, and that the write is a raw `WriteFile` whose result is discarded. That is the contract the handler in `crates/native/src/fault.rs` was cut against, and it is the contract every line it writes is read against.
+
+**2. What the handler does with names.** `owner_of` returns `Option<(String, usize)>` - the module path as an owned `String`, and the offset into it - and `owner_in_snapshot` returns the same shape. Both end in `String::from_utf8_lossy(&slot.name[..len]).to_string()`. The ranges those two functions resolve against are a stack array, exactly as their comment says; the name they hand back is not.
+
+**3. Where the nine are.** The handler resolves the faulting address through `owner_of(..).or_else(|| owner_in_snapshot(..))` before it writes the fault line: that is one name. Then, when a stack line is going to be written, it builds `[(usize, Option<(String, usize)>); STACK_WORDS]` with `std::array::from_fn` and fills each slot from `owner_of(*word).or_else(|| owner_in_snapshot(*word))`: up to `STACK_WORDS`, which is 8, more names. Nine in all for one fault, and the first of them is taken before any line of that fault reaches the file.
+
+**4. Each name is one allocation, or two.** `String::from_utf8_lossy` borrows when the bytes are valid UTF-8 and allocates its own copy when they are not; `.to_string()` allocates in both cases. A module path that is valid UTF-8 therefore costs one heap allocation and a path that is not costs two, so a fault's nine names are between nine and eighteen allocations.
+
+**5. The fault this handler was built for is inside a compare-exchange.** 817's §4 resolves the faulting instruction to `atomic_compare_exchange` at `anyandroid_shim.dll + 0x3a76`, and the reading beside it names the instruction there `lock cmpxchg %edx,(%rcx)`, inside the `.pdata` function `0x37b0..0x3c7a`. So the handler that allocates is entered on a fault taken inside an atomic operation in the shim's own code, with whatever that instruction had already done to memory left exactly as it was.
+
+**6. The hazard, stated.** A vectored exception handler runs on the faulting thread, in the middle of the fault, before the exception is continued to anything else. The process heap is a structure shared by every thread and guarded by locks and interlocked operations. A `String` on that path calls the allocator, and the allocator takes the heap's lock. There are three ways that goes wrong, and each of them is worse than the missing line this instrument exists to fix.
+
+- If the faulting thread already holds the heap's lock - a fault taken inside the allocator, or inside an interlocked operation the allocator itself uses - the handler blocks on a lock its own thread holds, the exception is never continued, and the run hangs with no line.
+- If the allocation itself faults, the second fault re-enters the same vectored handler, which allocates again before it writes anything. A handler that faults inside itself is a loop the process has no way out of.
+- If the allocation fails, Rust's allocator aborts the process from inside the handler, so the fault that was going to be reported becomes a death with no line.
+
+**7. Why the record cannot say this has happened.** The evidence this instrument produces is lines that were written. A hang, a re-entered handler and an abort all write nothing, and nothing in the log distinguishes a fault whose handler hung from a fault whose handler never ran, or from a fault the cap refused. So this entry does not claim that any run has hit it. It claims the tree is one allocation failure, or one unlucky lock, away from it, on the one path the record says cannot allocate at all.
+
+**8. The two places the tree already keeps the rule.** The ranges in `owner_of` are a stack array for this reason and its comment says so: "A stack array, because the handler cannot allocate". `sys::region_of`, cut in 819, allocates nothing either - it fills the structure `VirtualQuery` takes and hands back three words. So the page line written beside these names was written to the rule and the names were not, and the contradiction sits inside one function: between its return type and the comment over its body.
+
+**9. What this entry does not do.** It does not propose a fix, it changes no line of code, and it does not say how many of the nine names were resolved on Windows in any run the record holds - the log shows the lines, not the allocations behind them. Naming the change that would remove the hazard is a separate cut, and this one does not name it.
+
+**10. The diff, as files and line counts.** The diff is taken against de3e94b66a30b5eff8c8efc65f3a9d3dcaa3b868: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+
+**What this entry does not establish.** That any run has hit the hazard, that the allocation has ever failed or blocked, or that nine is the count Windows reaches rather than the count the code can reach - §7 says the first two, §9 the third. It also does not establish that the names are the only allocation on the fault path: it establishes that they are the allocations this entry measured, in the two functions the handler calls for a name.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `df2e0cac333398c4` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
