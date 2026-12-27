@@ -209,9 +209,14 @@ if [ "$cold" = 1 ] && [ "$count_only" = 0 ]; then
   rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf || setup_failed "delete the fetched fonts"
   echo "gate: cold run, fetched inputs deleted"
   # The fonts are the one fetched input no row fetches: the UI tests fail without them and nothing in this
-  # script downloads them, so a cold run fetches them back here rather than leaving the tests to fail on a clean
-  # tree. Everything else on the list is fetched by the row that reads it.
-  gate_setup "fetch the fonts back" bash scripts/fetch-fonts.sh
+  # script downloads them. Since 763 the bytes are committed and `scripts/fetch-fonts.sh` verifies rather than
+  # fetches, so the restore is a checkout from the commit that carries them and the pins are checked afterwards.
+  # Calling the verify-only script alone was the defect: it failed, the four files stayed deleted for the rest of
+  # the run, rows 2 to 5 failed behind it, and the worktree stayed dirty, so every nested gate a row runs refused
+  # with exit 2 - `row-gate-log-shared.sh`'s red in the same run was that refusal and not the row's own subject
+  # (docs/DECISIONS.md entry 823). Everything else on the list is fetched by the row that reads it.
+  gate_setup "restore the fonts from the commit" git checkout -- assets/fonts
+  gate_setup "check the restored fonts against their pins" bash scripts/fetch-fonts.sh
 fi
 step bash scripts/syntax-check.sh
 step cargo fmt --all -- --check
