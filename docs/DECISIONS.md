@@ -39122,7 +39122,9 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **9. What this entry does not do.** It does not propose a fix, it changes no line of code, and it does not say how many of the nine names were resolved on Windows in any run the record holds - the log shows the lines, not the allocations behind them. Naming the change that would remove the hazard is a separate cut, and this one does not name it.
 
-**10. The diff, as files and line counts.** The diff is taken against de3e94b66a30b5eff8c8efc65f3a9d3dcaa3b868: `docs/DECISIONS.md` 55 added, 0 deleted. That is 1 file(s).
+**10. The diff, as files and line counts.** The diff is taken against de3e94b66a30b5eff8c8efc65f3a9d3dcaa3b868: `docs/DECISIONS.md` 59 added, 0 deleted. That is 1 file(s).
+
+**11. The pass this entry stands on.** The tree this entry describes is 819's tree unchanged, so 819's pass on `df2e0cac333398c4` is this entry's pass: 220 rows in eight chunks - 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198 and 199-220 - four rows skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge line appended to `target/gate.log`, and no `last complete row` in it. No fresh run was made for this entry, because a cut that touches only the record changes nothing the rows read: the tree line below names the same tree the log's markers name.
 
 **What this entry does not establish.** That any run has hit the hazard, that the allocation has ever failed or blocked, or that nine is the count Windows reaches rather than the count the code can reach - §7 says the first two, §9 the third. It also does not establish that the names are the only allocation on the fault path: it establishes that they are the allocations this entry measured, in the two functions the handler calls for a name.
 
