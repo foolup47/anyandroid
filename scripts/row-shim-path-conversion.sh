@@ -194,6 +194,18 @@ fi
 # that converts the include path could have been deleted without a row noticing (docs/DECISIONS.md entry 732).
 list_out=$(PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" "$interp" -c '. "$SHIM_PATH"; shim_win_path_list "$1"' _ "/c/sdk/ucrt;/c/sdk/um" 2>/dev/null)
 check "a list of MSYS directories is converted entry by entry" "C:/sdk/ucrt;C:/sdk/um" "$list_out"
+
+# 4b. The rewrite must need no external command, because the PATH it runs under on the Windows runner holds the interpreter
+# and its DLLs and nothing else - no `tr`, no `printf`. The first version of the inline branch piped the drive letter through
+# `tr`, so on that host the drive came back empty and the conversion printed `:/Users/me/a.obj` where `C:/Users/me/a.obj` was
+# due. A PATH with nothing on it is the same condition on every host, which is what makes this case able to fail here rather
+# than only on the runner (docs/DECISIONS.md entry 813).
+bare=$(PATH=/nonexistent SHIM_PATH="$root/scripts/shim-path.sh" "$interp" -c '. "$SHIM_PATH"; shim_win_path "$1"' _ "/c/Users/me/a.obj" 2>"$scratch/bareerr")
+check "the inline rewrite needs no external command" 'C:/Users/me/a.obj' "$bare"
+if [ "$bare" != 'C:/Users/me/a.obj' ]; then
+  echo "shim path:   with nothing on PATH it printed '$bare'; the drive letter must come from the shell, not from a command" >&2
+  echo "shim path:   what the launcher said: $(cat "$scratch/bareerr")" >&2
+fi
 rc=0
 PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" "$interp" -c '. "$SHIM_PATH"; shim_win_path_list "$1"' _ "/c/sdk/ucrt;/no-drive/here" >/dev/null 2>"$scratch/listerr" || rc=$?
 if [ "$rc" -ne 0 ]; then

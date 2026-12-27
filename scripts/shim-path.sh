@@ -42,8 +42,12 @@ shim_win_path() {
   fi
   case "$path" in
     /[A-Za-z]/*)
-      local drive
-      drive=$(printf '%s' "${path:1:1}" | tr '[:lower:]' '[:upper:]')
+      # The drive letter is upper-cased by the shell, not by `tr`: this branch runs exactly when cygpath is absent, and the
+      # caller that reaches it hands the script a PATH that holds only a scratch directory - so an external `tr` is a command
+      # that is not there, and its empty output printed `:/Users/me/a.obj` on the Windows runner instead of
+      # `C:/Users/me/a.obj` (docs/DECISIONS.md entry 813).
+      local drive="${path:1:1}"
+      drive="${drive^^}"
       printf '%s:/%s' "$drive" "${path:3}"
       return 0
       ;;
