@@ -139,12 +139,13 @@ mod tests {
             0x1000,
             0x02,
             0x1000,
+            None,
             4,
             load::MAX_LINES,
         );
         assert_eq!(
             out,
-            "loader fault: the destination 0x7ff6dc187800 is committed, PAGE_READONLY (0x2), in a region of 0x1000 byte(s); line 4 of at most 24, continued to the next handler\n"
+            "loader fault: the destination 0x7ff6dc187800 is committed, PAGE_READONLY (0x2), in a region of 0x1000 byte(s), in no module of the process snapshot; line 4 of at most 24, continued to the next handler\n"
         );
         let mut out = String::new();
         load::load_page_line(
@@ -153,12 +154,13 @@ mod tests {
             0x10000,
             0x01,
             0x1000,
+            Some((3, 0xbe00)),
             4,
             load::MAX_LINES,
         );
         assert_eq!(
             out,
-            "loader fault: the destination 0x7ff691cb5800 is free, PAGE_NOACCESS (0x1), in a region of 0x1000 byte(s); line 4 of at most 24, continued to the next handler\n"
+            "loader fault: the destination 0x7ff691cb5800 is free, PAGE_NOACCESS (0x1), in a region of 0x1000 byte(s), in snapshot module 3 at offset 0xbe00; line 4 of at most 24, continued to the next handler\n"
         );
     }
 
@@ -534,14 +536,33 @@ pub mod load {
         state: u32,
         protect: u32,
         region: usize,
+        module: Option<(usize, usize)>,
         line: usize,
         cap: usize,
     ) {
-        let _ = writeln!(
+        // The module the destination falls in, from the snapshot taken at install: the first direct answer this record has
+        // ever given to "which image is this address in", because until now the destination was never resolved at all and
+        // the extent printed beside a record belongs to whichever process printed last (docs/DECISIONS.md entry 824).
+        // Written in three pieces rather than through a formatted tail, because a `format!` here would build a `String` on the
+        // fault path: the one allocation 820 recorded as a hazard is one the page line is not going to add (docs/DECISIONS.md
+        // entries 820 and 824).
+        let _ = write!(
             out,
-            "loader fault: the destination 0x{at:x} is {}, {} (0x{protect:x}), in a region of 0x{region:x} byte(s); line {line} of at most {cap}, continued to the next handler",
+            "loader fault: the destination 0x{at:x} is {}, {} (0x{protect:x}), in a region of 0x{region:x} byte(s)",
             memory_state(state),
             memory_protection(protect)
+        );
+        match module {
+            Some((index, offset)) => {
+                let _ = write!(out, ", in snapshot module {index} at offset 0x{offset:x}");
+            }
+            None => {
+                let _ = write!(out, ", in no module of the process snapshot");
+            }
+        }
+        let _ = writeln!(
+            out,
+            "; line {line} of at most {cap}, continued to the next handler"
         );
     }
 
@@ -1188,6 +1209,23 @@ pub mod win {
         }
     }
 
+    /// The snapshot module a destination falls in, as (index, offset), with no name and no allocation.
+    ///
+    /// The page line asks which image the destination is in, and until this function nothing in the record could answer: the
+    /// snapshot is a fixed array of bases and ends taken at install, so the answer is a loop and a comparison over storage that
+    /// cannot fault, not a `String` (docs/DECISIONS.md entry 824).
+    pub fn snapshot_of(addr: usize) -> Option<(usize, usize)> {
+        let count = SNAP_COUNT.load(Ordering::Relaxed).min(SNAP_SLOTS);
+        let mut ranges = [(0usize, 0usize); SNAP_SLOTS];
+        for (index, range) in ranges.iter_mut().enumerate().take(count) {
+            *range = (
+                SNAP_BASE[index].load(Ordering::Relaxed),
+                SNAP_END[index].load(Ordering::Relaxed),
+            );
+        }
+        super::load::resolve(&ranges[..count], addr)
+    }
+
     /// The module a snapshot address falls in, as (path, offset), through the same resolver the load table uses.
     pub fn owner_in_snapshot(addr: usize) -> Option<(String, usize)> {
         let count = SNAP_COUNT.load(Ordering::Relaxed).min(SNAP_SLOTS);
@@ -1431,6 +1469,7 @@ pub mod win {
                     state,
                     protect,
                     region,
+                    snapshot_of(destination),
                     next,
                     MAX_LINES,
                 );
