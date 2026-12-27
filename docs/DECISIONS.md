@@ -39173,7 +39173,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **8. The pass.** The tree the stamped line below names was run in eight chunks - 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198 and 199-220 - and the log carries 220 row markers with eight `pass: run` blocks whose ranges join, four rows skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line at the end naming all eight ranges it accepted, and no `last complete row`. One row reddened on the first attempt at this tree and that red was mine, not the tree's: the gate's first row is `cargo fmt --all -- --check` and the test this cut adds had not been through the formatter, so the pass was re-run from row 1 after `cargo fmt --all` in its own commit. The log this cut ships is the re-run, not the red.
 
-**9. The diff, as files and line counts.** The diff is taken against c11bbea8859b5e7ce70a427987e4f0b64caff418: `crates/native/src/fault.rs` 42 added, 3 deleted; `docs/DECISIONS.md` 1 added, 0 deleted. That is 2 file(s).
+**9. The diff, as files and line counts.** The diff is taken against c11bbea8859b5e7ce70a427987e4f0b64caff418: `crates/native/src/fault.rs` 42 added, 3 deleted; `docs/DECISIONS.md` 26 added, 0 deleted. That is 2 file(s).
 
 **What this entry does not establish.** That the test has been seen to pass, or to fail against the order it replaces: §5 says where the first observation comes from and that this host cannot make it. It also does not establish that a null record reaches a vectored handler on Windows at all, and it does not make 820's allocation hazard any smaller - a line that is no longer spent is still a line built from heap strings.
 
