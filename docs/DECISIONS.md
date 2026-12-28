@@ -39507,7 +39507,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **7. The pass.** The tree the stamped line below names was run in seven chunks - 1-33, 34-45, 46-58, 59-99, 100-150, 151-198 and 199-220 - and the log carries 220 row markers with seven `pass: run` blocks whose ranges join, four rows skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line at the end naming all seven ranges it accepted, and no `last complete row`.
 
-**8. The diff, as files and line counts.** The diff is taken against c76496799352fa1be9e8d39955f83e0f13815007: `crates/native/src/fault.rs` 73 added, 11 deleted; `docs/DECISIONS.md` 24 added, 0 deleted. That is 2 file(s).
+**8. The diff, as files and line counts.** The diff is taken against c76496799352fa1be9e8d39955f83e0f13815007: `crates/native/src/fault.rs` 73 added, 11 deleted; `docs/DECISIONS.md` 47 added, 0 deleted. That is 2 file(s).
 
 **What this entry does not establish.** That the six destinations are in a loader-mapped image: it ships the instrument that asks, and §4 names the three answers it can give without saying which one the run will produce. It also does not name either module, and it does not establish that a `in neither table` answer would mean the address is unmapped - only that neither of this runtime's two tables holds it.
 
