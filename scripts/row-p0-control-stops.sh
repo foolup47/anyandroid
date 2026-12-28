@@ -211,6 +211,15 @@ if grep -q 'the static block is read, the public block is read, and both refusal
 else
   fail "the map lookup's own cases did not pass: $map_out"
 fi
+# The record resolver reads a whole fault file rather than one offset, and it is the instrument that turns the harness
+# return addresses into functions, so its own cases run here on every host: one module with a map beside it, one without,
+# and a record holding no pair at all (docs/DECISIONS.md entry 832).
+fault_out=$(python3 scripts/fault-functions.py --self-test 2>&1) || true
+if grep -q 'a record resolves against the map beside its module, an absent map is named, and an empty record says so' <<<"$fault_out"; then
+  echo "p0 control stops: a fault record resolves against the map beside its module, an absent map is named, and an empty record says so"
+else
+  fail "the record resolver's own cases did not pass: $fault_out"
+fi
 last=$(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: //p' | tail -1)
 # The stage the load actually stopped after, and the module that printed it: the sentence below used to name the object's own
 # last stage as the death's position, which was true of the object and false of the load - the load died inside a dependency

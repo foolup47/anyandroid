@@ -796,6 +796,14 @@ jobs:
     # (docs/DECISIONS.md entry 328).
     env:
       GATE_LOG: ${{ github.workspace }}/native-loader-gate-windows.log
+      # The harness links write a symbol map beside each image, so a fault record's `luanti_value.exe + 0x...` and
+      # `p0_control.exe + 0x...` can be read by function on a host that cannot build the image, instead of staying
+      # offsets nobody can place (docs/DECISIONS.md entry 832). It is job-level because the rows run the builds, not
+      # this file: a flag set on one step would miss whichever row built the example.
+      RUSTFLAGS: -C link-arg=/MAP -C link-arg=/MAPINFO:EXPORTS
+      # MSYS2 rewrites an argument that looks like a path, and `/MAP` is one: without this the linker is handed a
+      # Windows path where the flag should be. 781 lost a cut to exactly that (docs/DECISIONS.md entry 781).
+      MSYS2_ARG_CONV_EXCL: "*"
     steps:
       # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
       # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
@@ -994,6 +1002,23 @@ jobs:
         with:
           name: shim-map
           path: target/shim/anyandroid_shim.map
+          if-no-files-found: error
+      # The two harness images and their maps, so the three return addresses in a fault record resolve here without a
+      # Windows linker: the shim's own map names the instruction, and these name the callers. Two steps rather than one
+      # with two paths, for the reason the pair above is two steps (docs/DECISIONS.md entry 807).
+      - name: The harness exes, for the return addresses a fault prints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harness-exes
+          path: target/release/examples/*.exe
+          if-no-files-found: error
+      - name: The harness maps, for the same return addresses
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harness-maps
+          path: target/release/examples/*.map
           if-no-files-found: error
   cold-windows:
     # Nightly, or asked for by hand. A push runs it as skipped, which costs nothing and keeps the push path fast.

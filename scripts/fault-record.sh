@@ -31,6 +31,11 @@ if [ -f "$path" ]; then
     # fault the others belong to. The whole record is printed so a reader groups the lines by their fault lines, and each line
     # carries its own `line N of at most 24` marker (docs/DECISIONS.md entry 819).
     sed 's/^/  /' "$path"
+    # Every module and offset in the record, resolved against the map the link wrote beside that module, or said to be
+    # unresolved by name. The offsets are the numbers this work turns on, and an offset without its function is one a
+    # reader has to guess at; the maps are the artifact's, so a record whose maps did not come back says that here
+    # (docs/DECISIONS.md entry 832).
+    python3 "$(dirname "$0")/fault-functions.py" "$path" 2>&1 | sed 's/^/  /'
   fi
 else
   echo "fault record: expected at $path (from $where) and there is no file, so the run that died left no record"
