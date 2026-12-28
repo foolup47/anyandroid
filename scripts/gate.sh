@@ -739,6 +739,8 @@ step bash scripts/row-map-order-case.sh
 # The protection a page carries and the protection the image's own headers ask for, printed side by side for one address
 # (entry 847).
 step bash scripts/row-section-protection.sh
+# Where a mutex pointer came from: the shim's trace, compared against the process's own map (entry 848).
+step bash scripts/row-mutex-trace.sh
 # The names the shim aliases, asked of the Windows CRT in both forms, and checked as exports of the built DLL (entry 744).
 step bash scripts/row-shim-host-names.sh
 # No row may discard a build's reason: the shapes that cost a Windows run are refused (entry 745).

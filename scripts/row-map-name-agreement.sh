@@ -33,14 +33,21 @@ spec.loader.exec_module(module)
 print(module.map_for(sys.argv[1], []) or "")
 PY
 )
-echo "map name: the placement wrote: ${placed:-nothing}"
-echo "map name: the resolver asks for: ${read_path:-nothing}"
+# The two sides are compared by identity and digest, not by their text. On Windows the placement echoes the path in MSYS
+# form and `map_for` returns the Windows form of the same file, so a string comparison reds on a spelling while the two
+# names point at one map - which is what this row did on its first Windows run (docs/DECISIONS.md entry 848). `realpath`
+# runs in this shell because that is the shell that understands the form the placement printed.
+placed_real=$(realpath "$placed" 2> /dev/null || printf '%s' "$placed")
+read_real=$(realpath "$read_path" 2> /dev/null || printf '%s' "$read_path")
+compare_rc=0
+compare=$(python3 scripts/compare-map-identity.py "$placed_real" "$read_real") || compare_rc=$?
+printf '%s\n' "$compare" | sed 's/^/map name: /'
 if [ -z "$placed" ]; then
   fail "the placement reported no destination, so there is no producer side to compare"
-elif [ "$placed" != "$read_path" ]; then
-  fail "the placement wrote $placed and the resolver asks for ${read_path:-nothing}, so the map is beside the image and unreadable to the row that needs it"
+elif [ "$compare_rc" -ne 0 ]; then
+  fail "the placement wrote $placed and the resolver asks for ${read_path:-nothing}, and their resolved bytes differ, so the map is beside the image and unreadable to the row that needs it"
 else
-  echo "map name: the placement and the resolver name the same file for a .exe image"
+  echo "map name: the placement and the resolver resolve to one file with one digest for a .exe image"
 fi
 
 # The other direction, on the same pair: an image with no `.exe` must still agree, because the resolver appends `.map` to
@@ -60,10 +67,11 @@ spec.loader.exec_module(module)
 print(module.map_for(sys.argv[1], []) or "")
 PY
 )
-echo "map name: a bare image, the placement wrote: ${bare_placed:-nothing}"
-echo "map name: a bare image, the resolver asks for: ${bare_read:-nothing}"
-if [ "$bare_placed" != "$bare_read" ] || [ -z "$bare_placed" ]; then
-  fail "a bare image's placement and resolver disagree: $bare_placed against ${bare_read:-nothing}"
+bare_rc=0
+bare_compare=$(python3 scripts/compare-map-identity.py "$(realpath "$bare_placed" 2> /dev/null || printf '%s' "$bare_placed")" "$(realpath "$bare_read" 2> /dev/null || printf '%s' "$bare_read")") || bare_rc=$?
+printf '%s\n' "$bare_compare" | sed 's/^/map name: /'
+if [ "$bare_rc" -ne 0 ] || [ -z "$bare_placed" ]; then
+  fail "a bare image's placement and resolver do not resolve to one file: $bare_placed against ${bare_read:-nothing}"
 fi
 
 if [ "$failures" -ne 0 ]; then

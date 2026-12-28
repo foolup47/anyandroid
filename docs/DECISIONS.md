@@ -40438,3 +40438,50 @@ translator_accepted 2581600
 Executable tree: `e6b0822ca37c25e9` over 1187 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 848. The map row compares files instead of spellings, and the mutex trace names where a pointer lands
+
+**1. Three changes, each named so a red names its own.** The map row compares files instead of spellings, the shim traces where a mutex pointer lands, and the placement's acceptance branch becomes a case. This cut carries the map-name row's comparison fixed to resolve both sides to a file, the pthread mutex trace, and the self-test case for the placement's acceptance branch. The first is a red on Windows that the row itself produced; the second is the instrument the four reds ask for; the third closes a branch only a person had ever run.
+
+**2. The map-name row, red on its first Windows run.** The row compared the path the placement echoed with the path `map_for` returned, as text. On Linux the two spellings coincide; on Windows the placement echoes `/tmp/tmp.2cGmX7o4qm/examples/p0_control.exe.map` and `map_for` returns `C:/Users/RUNNER~1/AppData/Local/Temp/tmp.2cGmX7o4qm/examples/p0_control.exe.map`, which are two names for one file. The row now resolves each side with `realpath` in the shell that understands the form it printed, and compares the resolved paths' sha256 and sizes through `scripts/compare-map-identity.py`; the two sides are printed either way. A row that reds on a spelling teaches a reader to ignore it, which is worse than no row.
+
+**3. The mutex trace.** Behind `ANYANDROID_TRACE_MUTEX`, `pthread_mutex_lock`, `pthread_mutex_trylock` and `pthread_mutex_unlock` print one line: the function, the address, the module that owns it, the offset in that module, and the protection committed there - `an anonymous mapping + 0xd1390, committed rw-p` on this host - plus a second line when the address is not writable, because that is the shape of the Windows failure. `scripts/row-mutex-trace.sh` builds the shim this host can build, locks and unlocks a real mutex with the variable set, and compares the shim's line against what the process's own map says about the same address, computed independently. What it cannot do is hand the shim a non-writable address: the compare-exchange would run into a read-only page and kill the process, which is the fault under investigation.
+
+**4. The acceptance branch, now a case.** The placement reports a destination as already in place only when the caller named that path as its own candidate, and that branch appeared zero times in the 223-row log: only the refusal ran in CI, and the acceptance had been proved by hand. The self-test now places a map, then calls the script again naming the destination itself, prints the line into the log, and requires both `is already in place` and a `sha256` in it. A branch only a person has run is the branch that is wrong when it matters.
+
+**5. What is owed, said rather than implied.** The Windows branch of the trace's module lookup: on this host the module is resolved from the process's own map, and the branch that resolves it the way the fault table does - from the run's module list and base - is not written, so a Windows run prints the address and says this build cannot name its module. The digest of the resolved copy: a module named by a path is not a module checked against the file the run mapped, and tonight that exact mistake made entry 847 read the arm64 copy of a library the run never loaded. And the fifth fixture pair, added by that mistake: the module the fault table names against the module the instrument resolves, compared by digest.
+
+**6. What is still open about the fault itself.** `luanti_value.exe + 0xc3a74` is x86_64 code in our own harness, and what that instruction does with the pointer it hands the shim is not answered here: the symbol is not in the binary this tree builds on this host, and it is not answered by guessing between the two hypotheses - the guest passing a function address where it meant a mutex, or the thunk decoding the argument from the wrong register. A run that prints the register that held the pointer and the instruction that loaded it settles it, and the disassembly starts before `0xc3a74` because, like `0xfbe00`, an offset is not necessarily an instruction boundary.
+
+**7. The pass.** The tree changed: the map row's comparison and its comparator, the shim's trace, its row, the placement's acceptance case, the gate's row list, the workflow step, and this record. 224 rows over 6 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all six ranges it accepted, and no `last complete row` in the log.
+
+**8. The diff, as files and line counts.** The diff is taken against 191c400ba8a43dc840db00c7b6e4bdbeee1daf0b: `.github/workflows/ci.yml` 3 added, 0 deleted, `crates/shim/src/pthread.rs` 73 added, 0 deleted, `docs/DECISIONS.md` 47 added, 0 deleted, `scripts/compare-map-identity.py` 23 added, 0 deleted, `scripts/gate.sh` 2 added, 0 deleted, `scripts/place-example-map.sh` 16 added, 0 deleted, `scripts/row-map-name-agreement.sh` 17 added, 9 deleted, `scripts/row-mutex-trace.sh` 91 added, 0 deleted. That is all 8 file(s) the cut touches: the record, the map row and the comparator it now uses, the shim's trace, the trace's row, the placement's acceptance case, the gate's row list and the workflow step.
+
+**What this entry does not establish.** That the map row is green on Windows: the fix is written and its logic is checked here, and only a Windows run can say the two forms resolve to one file there. That the trace names a module on the host that faults: the Windows branch is owed. And that the acceptance case's digest would catch a stale map: the case shows the line carries a digest, and whether that digest is the right one is the refusal branch's business, which the previous cut made a case of its own.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `b858f490eb58468d` over 1189 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

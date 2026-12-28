@@ -103,11 +103,79 @@ pub unsafe extern "C" fn pthread_mutex_destroy(_m: *mut Mutex) -> i32 {
     0
 }
 
+/// Where a mutex pointer came from, printed when `ANYANDROID_TRACE_MUTEX` is set.
+///
+/// The four Windows reds fault inside the shim's compare-exchange writing to `libc++_shared.so + 0xfbe00`, which is that
+/// library's `.text`: a mutex pointer that is a code address. `pthread_mutex_lock` is the only path in this shim that
+/// compares and exchanges on an address the guest supplied, so the question "where did this pointer come from" is asked
+/// here, with the address resolved to the module that owns it and the protection committed there
+/// (docs/DECISIONS.md entry 848).
+///
+/// What it does not do: name the module on a host whose maps it cannot read. The Linux branch reads `/proc/self/maps`; a
+/// host without that prints the address and says so rather than inventing a module name, and the Windows branch that
+/// queries the page with `VirtualQuery` and the owning image with `GetModuleFileNameW` is owed, not written.
+fn trace_mutex(what: &str, m: *mut Mutex) {
+    if std::env::var_os("ANYANDROID_TRACE_MUTEX").is_none() {
+        return;
+    }
+    let address = m as usize;
+    match describe_address(address) {
+        Some((module, offset, protection)) => {
+            eprintln!(
+                "shim mutex: {what}({address:#x}) is {module} + {offset:#x}, committed {protection}"
+            );
+            // The host spells the permission in its own case: `/proc/self/maps` writes `rw-p` and a Windows protection name
+            // would be upper case, so both are read rather than one being assumed (docs/DECISIONS.md entry 848).
+            if !protection.contains('w') && !protection.contains('W') {
+                eprintln!(
+                    "shim mutex: {what} was handed an address that is not writable, so it is not a mutex: the compare-exchange there faults on the page rather than on the guest's own request"
+                );
+            }
+        }
+        None => eprintln!(
+            "shim mutex: {what}({address:#x}) is in no mapping this host can name, so this build cannot say which module owns it"
+        ),
+    }
+}
+
+/// The module, offset and protection for an address, from the host's own map of the process.
+#[cfg(target_os = "linux")]
+fn describe_address(address: usize) -> Option<(String, usize, String)> {
+    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
+    for line in maps.lines() {
+        let mut fields = line.split_whitespace();
+        let range = fields.next()?;
+        let protection = fields.next()?.to_string();
+        let mut ends = range.split('-');
+        let start = usize::from_str_radix(ends.next()?, 16).ok()?;
+        let end = usize::from_str_radix(ends.next()?, 16).ok()?;
+        if start <= address && address < end {
+            let module = match fields.last() {
+                Some(path) if path.starts_with('/') => {
+                    std::path::Path::new(path).file_name().map_or_else(
+                        || path.to_string(),
+                        |name| name.to_string_lossy().into_owned(),
+                    )
+                }
+                _ => "an anonymous mapping".to_string(),
+            };
+            return Some((module, address - start, protection));
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+fn describe_address(_address: usize) -> Option<(String, usize, String)> {
+    None
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn pthread_mutex_lock(m: *mut Mutex) -> i32 {
     if m.is_null() {
         return 22;
     }
+    trace_mutex("pthread_mutex_lock", m);
     let state = &(*m).state;
     if state
         .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
@@ -135,6 +203,7 @@ pub unsafe extern "C" fn pthread_mutex_trylock(m: *mut Mutex) -> i32 {
     if m.is_null() {
         return 22;
     }
+    trace_mutex("pthread_mutex_trylock", m);
     match (*m)
         .state
         .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
@@ -146,6 +215,10 @@ pub unsafe extern "C" fn pthread_mutex_trylock(m: *mut Mutex) -> i32 {
 
 #[no_mangle]
 pub unsafe extern "C" fn pthread_mutex_unlock(m: *mut Mutex) -> i32 {
+    if m.is_null() {
+        return 22;
+    }
+    trace_mutex("pthread_mutex_unlock", m);
     if m.is_null() {
         return 22;
     }

@@ -847,6 +847,9 @@ jobs:
       # The protection a page carries against the protection the image asks for, side by side (docs/DECISIONS.md entry 847).
       - name: A page's protection and the image's own header
         run: bash scripts/ci-log.sh bash scripts/row-section-protection.sh
+      # Where a mutex pointer came from, against the process's own map (docs/DECISIONS.md entry 848).
+      - name: The mutex trace names the mapping it was handed
+        run: bash scripts/ci-log.sh bash scripts/row-mutex-trace.sh
       # The names the shim aliases, asked of the Windows CRT in both forms (docs/DECISIONS.md entry 744).
       - name: The aliased names, asked of the host CRT and checked in the image
         run: bash scripts/ci-log.sh bash scripts/row-shim-host-names.sh

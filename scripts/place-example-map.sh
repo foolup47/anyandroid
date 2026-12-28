@@ -74,6 +74,22 @@ if [ "${1:-}" = "--self-test" ]; then
     echo "place map: FAILED: the stale destination was refused without saying it was not verified"; exit 1
   fi
   rm -rf "$stale_dir"
+  # The acceptance branch, which until now only a person had run: the caller names the destination as its own candidate,
+  # which is the one case where the bytes there are known to be the bytes it asked for. A branch only a person has run is
+  # the branch that is wrong when it matters (docs/DECISIONS.md entry 848).
+  : > "$d/out/again.exe"
+  printf 'again map\n' > "$d/elsewhere/again.map"
+  if ! bash "$0" "$d/out/again.exe" - "$d/elsewhere/again.map" > /dev/null; then
+    echo "place map: FAILED: the first placement of again.map did not happen, so the acceptance case has nothing to accept"; exit 1
+  fi
+  accept_out=$(bash "$0" "$d/out/again.exe" - "$d/out/again.exe.map" 2>&1) || true
+  printf '%s\n' "$accept_out" | sed 's/^/place map: self-test: /'
+  if ! grep -q 'is already in place' <<<"$accept_out"; then
+    echo "place map: FAILED: a caller that named the destination as its own candidate was not told it is already in place"; exit 1
+  fi
+  if ! grep -q 'sha256' <<<"$accept_out"; then
+    echo "place map: FAILED: the acceptance line carries no digest, so a stale map would be invisible in the log"; exit 1
+  fi
   if [ -f "$d/out/bare.map" ]; then
     echo "place map: FAILED: the destination was bare.map, which is the name a reader of a .exe module never asks for"; exit 1
   fi
