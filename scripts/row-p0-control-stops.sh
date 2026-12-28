@@ -211,6 +211,15 @@ fi
 # Captured with the idiom the shim build above uses, and for the reason it exists there: under `set -Eeuo pipefail` a bare
 # assignment from a command that exits non-zero aborts the row before its status can be read, so the instrument's own
 # output never printed and its `fail` never fired (docs/DECISIONS.md entry 835).
+# The placement's own case runs on every host: a map written away from the image is placed beside it, and a map named after a
+# different image is not. Without it the placement could stop working and nothing would say so until a Windows run needed the
+# map (docs/DECISIONS.md entry 840).
+place_out=$(bash scripts/example-map-check.sh --self-test 2>&1) || true
+if grep -q 'a map named after the image is placed beside it' <<<"$place_out"; then
+  echo "p0 control stops: $place_out"
+else
+  fail "the map placement's own case did not pass: $place_out"
+fi
 example_rc=0
 example_out=$(bash scripts/example-map-check.sh p0_control 2>&1) || example_rc=$?
 printf '%s\n' "$example_out" | sed 's/^/p0 control stops: /'

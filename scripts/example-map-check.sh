@@ -10,6 +10,42 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 name=${1:-p0_control}
+
+# Place the map beside the image, the way `scripts/shim-publish.sh` places the shim's, and only when the map is named after
+# this image: a map of a different image beside this one is worse than none, because the resolver would name a function from
+# the wrong binary (docs/DECISIONS.md entry 840).
+place_map() {
+  local image=$1 map=$2
+  shift 2
+  local candidate
+  for candidate in "$@"; do
+    case "$(basename "$candidate")" in
+      "$(basename "$image").map")
+        cp -f "$candidate" "$map" && return 0
+        ;;
+    esac
+  done
+  return 1
+}
+
+if [ "$name" = "--self-test" ]; then
+  # The placement is the one part of this script testable without a Windows link: a map written somewhere else, named after
+  # the image, has to end up beside it, and a map named after a different image must not be copied over it.
+  d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+  mkdir -p "$d/out" "$d/elsewhere"
+  : >"$d/out/demo"
+  printf 'demo map\n' >"$d/elsewhere/demo.map"
+  printf 'other map\n' >"$d/elsewhere/other.map"
+  if ! place_map "$d/out/demo" "$d/out/demo.map" "$d/elsewhere/demo.map" "$d/elsewhere/other.map" || ! grep -q 'demo map' "$d/out/demo.map"; then
+    echo "example map: FAILED: the placement did not copy the map named after the image"; exit 1
+  fi
+  rm -f "$d/out/demo.map"
+  if place_map "$d/out/demo" "$d/out/demo.map" "$d/elsewhere/other.map"; then
+    echo "example map: FAILED: a map named after a different image was placed beside this one"; exit 1
+  fi
+  echo "example map: a map named after the image is placed beside it, and a map named after another image is not"
+  exit 0
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 log="$work/build.log"
@@ -76,7 +112,11 @@ found=$(find target -name '*.map' -newer "$stamp" 2>/dev/null | head -10)
 if [ -n "$found" ]; then
   echo "example map: maps written since this build started, under the target directory:"
   printf '%s\n' "$found" | sed 's/^/example map:   /'
-  echo "example map: so the flag arrived and the map landed away from the image, and the artifact's path is what has to change"
+  if place_map "$image" "$map" $found; then
+    echo "example map: the map the link wrote has been placed beside the image at $map, which is where the resolver and the artifact look"
+    exit 0
+  fi
+  echo "example map: so the flag arrived and the map landed away from the image, and none of the maps written is this example's"
 else
   echo "example map: no map was written anywhere under the target directory since this build started, so the flag produced no map at any path"
 fi

@@ -40084,3 +40084,48 @@ translator_accepted 2581600
 Executable tree: `ad8445902c992c6e` over 1182 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 840. The example's map is placed beside the image, so the resolver and the artifact look where it is
+
+**1. The gap this closes.** 835 fixed the two upload paths and taught the instrument to say whether the flag reached the build, but it left one thing to the link: where the map lands. `scripts/shim-publish.sh` places the shim's map beside the published DLL, which is why the resolver, the upload glob and the fault record's return addresses all find that one; the examples had no such step, so a map the link wrote anywhere else was a map nothing read. The instrument named that case and stopped there, which is right for a diagnosis and wrong as the last word.
+
+**2. What it does now.** `scripts/example-map-check.sh` carries a `place_map` function: given the image, the destination and the maps written since the build started, it copies the one whose name is the image's own name plus `.map`, and it refuses to copy a map named after a different image, because a map of another binary beside this one would let the resolver name a function from the wrong image. When it places the map it says so and passes; when none of the written maps is this image's, it says that instead, which is the case 835 reported as an analysis and this cut reports as a placement that could not be made.
+
+**3. The case that proves the placement, run on every host.** `--self-test` builds a temporary directory with an image and two maps, one named after the image and one named after something else. It asserts that the first is copied beside the image and that the second is not, and the control row runs that case on every pass, printing `example map: a map named after the image is placed beside it, and a map named after another image is not`. Without it the placement could stop working and nothing would say so until a Windows run needed the map, which is the class of defect this whole line of work has been removing.
+
+**4. Three readers, one path, and the outcome to expect.** The map this cut places beside the image is read by three things and by the same path: `scripts/fault-functions.py` resolves a fault record's `module + 0xoffset` through the map beside that module, which is where the three harness return addresses come from; the upload steps in the Windows job carry `target/debug/examples/*.map`, so the artifact holds the same file the resolver reads; and the fault record's return addresses, which today are offsets in `luanti_value.exe` and `p0_control.exe`, become function names the moment a map is beside those images. What to expect on the next gate-windows run is one of two things, and the entry says both rather than one: the three addresses named by function, or the map absent again with the instrument's own sentence saying which of the two possibilities it was, because it prints the `RUSTFLAGS` the build received, whether the example's own rustc invocation carried the flag, and every map written under the target directory since the build started.
+
+**5. What this entry does not establish.** That the placement has ever run on a real map: no Windows link has produced one for an example yet, so the case is proved against maps written by the self-test and the first real one is the next gate-windows run's. That the link writes the map under the example's own name: that is what `/MAP` does by default, and the instrument says by name when no map it found is this image's. And that the artifact now carries the maps: it will, once a run produces them, and until then the upload steps fail loudly rather than silently, which is what 835 made them do.
+
+**6. The pass.** The tree changed: the instrument and the row that runs it, and this record. 220 rows over 8 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row` in the log.
+
+**7. The diff, as files and line counts.** The diff is taken against dfd3333d9beb9bbd33807033602b158d35dd6818: `docs/DECISIONS.md` 45 added, 0 deleted, `scripts/example-map-check.sh` 41 added, 1 deleted, `scripts/row-p0-control-stops.sh` 9 added, 0 deleted. That is all 3 file(s) the cut touches: the record, the placement and its case, and the row that runs the case.
+
+**What this entry does not establish.** That a real map has been placed: section 5 says it plainly, and the self-test is a case rather than a run. That the placement is enough for the return addresses to be named: it puts the map where the resolver looks, and the resolver still needs the map to hold the function, which is the link's business. And that nothing else writes a map into that directory: the copy is forced over whatever is there under the same name, which is the right behaviour for a build's own artifact and worth knowing for a reader who keeps something else there.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `fe0879be3e272c00` over 1182 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
