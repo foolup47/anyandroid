@@ -39860,3 +39860,48 @@ translator_accepted 2581600
 Executable tree: `867681d739639a12` over 1180 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 835. The map paths point where the files are, and the example's link is asked whether it wrote one
+
+**1. What arrived, and what did not.** The run that followed 832 produced one map, and it named the instruction: `anyandroid_shim.dll + 0x3a76` resolves to `atomic_compare_exchange + 0x2c6`, five times, once for each fault record in the run. That is the first time in this project that a fault offset has been named by a map from the run itself rather than by an offset in prose, and it is 831's answer for the instruction. What did not arrive is any map for a harness image, and the two upload steps that were supposed to carry them found nothing.
+
+**2. Two wrong paths, one of them wrong since the day it was written.** Both of them point at a file the run wrote somewhere else. The shim map step asked for `target/shim/anyandroid_shim.map`, and the publish step wrote `target/shim/anyandroid_shim.dll.map` on every run, so that step has never once found its file: it reported "No files were found" into a job that was already red for other reasons, which is why nobody saw it. A step that has never found its file is not a step that works, and its `if-no-files-found: error` was only ever adding a red to a red job. The example steps asked for `target/release/examples/*.exe` and `*.map`, while the rows build these examples in debug, so the images the artifact needs are under `target/debug/examples`, and the two upload steps name that directory and nothing else: one path per step, because a must-fail step with several paths is satisfied by any one match and the artifact row refuses that shape by name.
+
+**3. The instrument asks the build, not the job.** `scripts/example-map-check.sh` builds an example with the verbosity on, looks for the map beside the image, and when it is absent prints three things: the `RUSTFLAGS` the script's own environment holds, whether the build's own rustc invocation carries the map flag, and every `*.map` written under the target directory since the build started, which is the code's own reference: the image is deleted to force the link, so the image's own time cannot be the reference, and 835's log prints the code's words, no map was written anywhere under the target directory since this build started. That separates the two possibilities in one run. A map somewhere else means the flag arrived and the path is wrong. No map anywhere, with the variable absent from the build, means it never arrived. The linker's words are quoted as well, but link.exe says nothing about `/MAP` when it honours it, so its silence is recorded as a fact and not read as either answer. The script fails on a Windows host, where the artifact depends on the map, and on this host it names why it cannot: no MSVC link runs here at all.
+
+**4. It runs on every pass, and it forces the link it reads.** The control row builds `p0_control` quietly before the assertion runs, so a plain verbose build there would find the target fresh, print no link line, and leave the script reporting that the flag never arrived about a build that never linked. Removing the image is not enough, and the script learned that by doing it: cargo's fingerprint is on the crate rather than the example's output, so it reported `Fresh` with the image deleted and nothing linked, which is exactly the wrong cause the script had been about to print. It now touches the example's own source, which changes no content and makes cargo rebuild and therefore link, and it checks its own premise before saying anything: the build log must hold this example's own rustc invocation, and when it does not the script prints that nothing linked so this run says nothing about the flag, and fails. That premise check is what makes the difference between a report and a guess, and it fired on the first attempt. The assertion runs on every host: on this host it prints that the image has no map, that the environment held no `RUSTFLAGS`, that the build's invocation carried no map flag, and that no map exists anywhere under the target directory, which is what a Linux link produces and is stated as such rather than passed over in silence.
+
+**5. What is still owed.** No example map exists yet, so `scripts/fault-functions.py` still has not been run against a map from a Windows link and the three harness return addresses still do not resolve here. The next gate-windows run is that instrument's first test, and until it reports, the maps and the call sites are owed rather than established. What this cut establishes is that the two paths now name real files and that the next run will say which of the two possibilities in §3 it is instead of leaving it to an argument.
+
+**6. The pass.** The tree changed: the workflow, the new instrument, the row that runs it, and this record. 220 rows over 8 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row` in the log. Chunks that were killed by this host's command limit, or run out of order, were removed whole from their `pass: run` marker before the range ran again, so the log holds one run per range, in ascending order. Two rows refused this cut on the way and both were right: `row-pipe-closure.sh` refused a `printf` into `grep -q` that can die of a closed pipe, and the control row refused an `example_rc` that was unbound whenever the instrument passed, which under `set -u` killed the row on the host where it passes. Both are fixed here rather than worked around.
+
+**7. The diff, as files and line counts.** The diff is taken against 13a11288a695b49466102385ec3013410c27517f: `.github/workflows/native-loader.yml` 10 added, 3 deleted, `docs/DECISIONS.md` 45 added, 0 deleted, `scripts/example-map-check.sh` 90 added, 0 deleted, `scripts/row-p0-control-stops.sh` 12 added, 0 deleted. That is all 4 file(s) the cut touches: the job whose paths were wrong, the record that says so, the instrument that asks the build, and the row that runs it.
+
+**What this entry does not establish.** That an example link now writes a map: nothing here was built on Windows, and the instrument has only been run where no MSVC link exists. That `RUSTFLAGS` reaches the example builds: §3 is the instrument that will say, not the answer. And that the shim's map naming `atomic_compare_exchange + 0x2c6` identifies which of the four call sites took the lock: the function is the atomic primitive, not the shim function that called it, and the caller is what the harness return addresses would name once their maps exist.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `0590d494801b4acc` over 1181 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

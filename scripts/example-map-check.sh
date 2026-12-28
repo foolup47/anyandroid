@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Does the link that builds a harness example write its symbol map beside the image? (docs/DECISIONS.md entry 835.)
+#
+# 832 set RUSTFLAGS so the example links would write a map, and the first run after it produced a map only for the shim,
+# whose build asks for one explicitly. Every example link wrote none, and nothing said so: the upload step reported "no
+# files were found" into a job that was already red. So this script builds the example itself, keeps the build's own words,
+# and then looks - and it establishes its own premise first, because a build that printed no rustc invocation for this
+# example never linked, and a script that reports the flag missing about a build that never linked is the defect this
+# project keeps removing.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+name=${1:-p0_control}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+log="$work/build.log"
+# The time reference for the maps found below is the build's own start, not the image's: the link is forced by deleting the
+# image, so the image that exists afterwards is newer than the map a stale link left behind and the comparison would be
+# between the wrong two things.
+stamp="$work/started"
+: >"$stamp"
+# The verbosity is at `-vv` so the rustc invocation is in the log in full, since that is the line that carries
+# `-C link-arg`. The link is forced deliberately: the row that calls this script builds the example quietly before it, so a
+# plain build would find the target fresh, print no rustc invocation, and leave this script reporting a cause it never saw.
+for stale in "target/debug/examples/$name.exe" "target/debug/examples/$name"; do
+  if [ -f "$stale" ]; then rm -f "$stale" "$stale.map"; fi
+done
+# Removing the image is not enough: cargo's fingerprint is on the crate, not on the example's output, so it reports Fresh
+# and nothing links. The example's own source is touched instead, which changes no content - git still sees a clean file -
+# and makes cargo rebuild the example and therefore link it. The premise check below is what proves the touch worked.
+example_src="crates/native/examples/$name.rs"
+if [ -f "$example_src" ]; then touch "$example_src"; fi
+cargo build -vv -p anyandroid-native --example "$name" >"$log" 2>&1 || {
+  echo "example map: FAILED: $name did not build, and cargo's own words are:"
+  tail -5 "$log" | sed 's/^/example map:   /'
+  exit 1
+}
+# The premise, checked rather than assumed: the log has to hold this example's own rustc invocation. Without it the build
+# was fresh, nothing linked, and nothing this script prints below would be about a link at all.
+crate_line=$(grep -F -- "--crate-name $name" "$log" | head -1)
+if [ -z "$crate_line" ]; then
+  echo "example map: the build this script watched printed no rustc invocation for $name, so nothing linked and this run says nothing about the flag"
+  tail -3 "$log" | sed 's/^/example map:   /'
+  exit 1
+fi
+image=""
+for candidate in "target/debug/examples/$name.exe" "target/debug/examples/$name"; do
+  if [ -f "$candidate" ]; then image=$candidate; break; fi
+done
+if [ -z "$image" ]; then
+  echo "example map: FAILED: the build linked $name and there is no image under target/debug/examples, so this script cannot say where a map would go"
+  exit 1
+fi
+map="$image.map"
+if [ -f "$map" ]; then
+  echo "example map: $image has $map beside it, $(wc -c <"$map" | tr -d ' ') byte(s), written by the link that wrote the image"
+  exit 0
+fi
+echo "example map: $image has no map beside it, so a fault record's return addresses cannot be named from this build"
+echo "example map: the environment this script was given holds RUSTFLAGS=${RUSTFLAGS:-<unset>}"
+# The flag is looked for on the example's own rustc line and nowhere else: the log holds whatever a build script echoed,
+# and a dependency's own `/MAP` would otherwise be quoted as this example's.
+# A `case` rather than a pipeline into `grep -q`: the reader can exit before the writer finishes, and this tree refuses a
+# pipeline that can die of a closed pipe (docs/DECISIONS.md entry 835).
+case "$crate_line" in
+  *link-arg=/MAP*|*/MAPINFO*)
+    echo "example map: the example's own rustc invocation carries the map flag, so it reached the compiler"
+    ;;
+  *)
+    echo "example map: the example's own rustc invocation carries no map flag, so the variable did not reach this build"
+    ;;
+esac
+# Every map written under the target directory since the build started: a map somewhere else means the flag arrived and the
+# path is wrong, and no map anywhere means it did not arrive. cargo never prints the linker's own command line for a binary
+# link, so that line is not quoted and the linker's silence about `/MAP` is not read as an answer either way.
+found=$(find target -name '*.map' -newer "$stamp" 2>/dev/null | head -10)
+if [ -n "$found" ]; then
+  echo "example map: maps written since this build started, under the target directory:"
+  printf '%s\n' "$found" | sed 's/^/example map:   /'
+  echo "example map: so the flag arrived and the map landed away from the image, and the artifact's path is what has to change"
+else
+  echo "example map: no map was written anywhere under the target directory since this build started, so the flag produced no map at any path"
+fi
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    echo "example map: FAILED: a Windows link wrote no map beside its image, and this job's artifact depends on it"
+    exit 1
+    ;;
+esac
+echo "example map: this host's link writes no MSVC map, so the assertion is the Windows job's to fail and this host only names what the build was given"
+exit 0

@@ -998,29 +998,36 @@ jobs:
           name: shim-dll
           path: target/shim/anyandroid_shim.dll
           if-no-files-found: error
+      # The publish step writes the map as `<published DLL>.map`, so the file this step has to find is the DLL's own name
+      # with `.map` after it. The step asked for `anyandroid_shim.map` and found nothing on every run since it was added,
+      # reporting "No files were found" into a job that was already red for other reasons. A step that has never once found
+      # its file is not a step that works (docs/DECISIONS.md entry 835).
       - name: The shim's map, for the same offsets
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: shim-map
-          path: target/shim/anyandroid_shim.map
+          path: target/shim/anyandroid_shim.dll.map
           if-no-files-found: error
       # The two harness images and their maps, so the three return addresses in a fault record resolve here without a
       # Windows linker: the shim's own map names the instruction, and these name the callers. Two steps rather than one
       # with two paths, for the reason the pair above is two steps (docs/DECISIONS.md entry 807).
+      # The rows build these examples in debug, not in release: the control row's own build line asks for no profile, so the
+      # images are under `target/debug/examples`. One path per step, because a must-fail step with several paths is
+      # satisfied by any one match, and the artifact row refuses that shape by name (docs/DECISIONS.md entry 835).
       - name: The harness exes, for the return addresses a fault prints
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: harness-exes
-          path: target/release/examples/*.exe
+          path: target/debug/examples/*.exe
           if-no-files-found: error
       - name: The harness maps, for the same return addresses
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: harness-maps
-          path: target/release/examples/*.map
+          path: target/debug/examples/*.map
           if-no-files-found: error
   cold-windows:
     # Nightly, or asked for by hand. A push runs it as skipped, which costs nothing and keeps the push path fast.

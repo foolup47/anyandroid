@@ -205,6 +205,18 @@ fi
 # offset inside a static symbol, one inside a public symbol, one below the first function and one past the last. Without this
 # the static block could stop being read and nothing would notice until a Windows run named the wrong function
 # (docs/DECISIONS.md entry 781).
+# The example's own link, asked whether it wrote a map beside the image. 832's RUSTFLAGS produced a map for the shim and
+# none for any example, and nothing in the job said so; this is the instrument that says which of the two it is, on the
+# host that builds the example (docs/DECISIONS.md entry 835).
+# Captured with the idiom the shim build above uses, and for the reason it exists there: under `set -Eeuo pipefail` a bare
+# assignment from a command that exits non-zero aborts the row before its status can be read, so the instrument's own
+# output never printed and its `fail` never fired (docs/DECISIONS.md entry 835).
+example_rc=0
+example_out=$(bash scripts/example-map-check.sh p0_control 2>&1) || example_rc=$?
+printf '%s\n' "$example_out" | sed 's/^/p0 control stops: /'
+if [ "$example_rc" -ne 0 ]; then
+  fail "the control example's link did not write a map beside its image, and the instrument printed what the build was given"
+fi
 map_out=$(python3 scripts/shim-map-lookup.py --self-test 2>&1) || true
 if grep -q 'the static block is read, the public block is read, and both refusals fire' <<<"$map_out"; then
   echo "p0 control stops: the map lookup reads the static block and the public block, and refuses an offset below the first function and one past the last"
