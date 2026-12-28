@@ -211,11 +211,12 @@ fi
 # Captured with the idiom the shim build above uses, and for the reason it exists there: under `set -Eeuo pipefail` a bare
 # assignment from a command that exits non-zero aborts the row before its status can be read, so the instrument's own
 # output never printed and its `fail` never fired (docs/DECISIONS.md entry 835).
-# The placement's own case runs on every host: a map written away from the image is placed beside it, and a map named after a
-# different image is not. Without it the placement could stop working and nothing would say so until a Windows run needed the
-# map (docs/DECISIONS.md entry 840).
+# The placement's own case runs on every host: a map written away from the image is placed beside it, a map named after the
+# image with `.exe` stripped is placed beside an image that carries `.exe` (that is the name the build script writes), and a
+# map named after a different image is not. Without it the placement could stop working and nothing would say so until a
+# Windows run needed the map (docs/DECISIONS.md entries 840 and 842).
 place_out=$(bash scripts/example-map-check.sh --self-test 2>&1) || true
-if grep -q 'a map named after the image is placed beside it' <<<"$place_out"; then
+if grep -q 'foo.map and foo.exe.map are both placed beside foo.exe' <<<"$place_out"; then
   echo "p0 control stops: $place_out"
 else
   fail "the map placement's own case did not pass: $place_out"

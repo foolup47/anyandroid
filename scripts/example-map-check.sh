@@ -14,13 +14,19 @@ name=${1:-p0_control}
 # Place the map beside the image, the way `scripts/shim-publish.sh` places the shim's, and only when the map is named after
 # this image: a map of a different image beside this one is worse than none, because the resolver would name a function from
 # the wrong binary (docs/DECISIONS.md entry 840).
+# The build script names the map after the example target, so on Windows it writes `p0_control.map` beside an image named
+# `p0_control.exe`, and the resolver reads the image path with `.map` appended. Both names are this image's map, and a
+# comparison that accepts only one of them rejects the example's own map and reports a link problem that does not exist
+# (docs/DECISIONS.md entry 842).
 place_map() {
   local image=$1 map=$2
   shift 2
-  local candidate
+  local base stripped candidate
+  base=$(basename "$image")
+  stripped=${base%.exe}
   for candidate in "$@"; do
     case "$(basename "$candidate")" in
-      "$(basename "$image").map")
+      "$base.map"|"$stripped.map")
         cp -f "$candidate" "$map" && return 0
         ;;
     esac
@@ -33,17 +39,31 @@ if [ "$name" = "--self-test" ]; then
   # the image, has to end up beside it, and a map named after a different image must not be copied over it.
   d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
   mkdir -p "$d/out" "$d/elsewhere"
+  # Three cases, because Windows is the host where the name matters: an image without `.exe` takes a map named after it; an
+  # image named `foo.exe` takes both `foo.map` (what the build script writes) and `foo.exe.map` (what a linker appending
+  # `.map` to the image name writes); and neither of them takes a map named after another image.
   : >"$d/out/demo"
   printf 'demo map\n' >"$d/elsewhere/demo.map"
+  printf 'foo map\n' >"$d/elsewhere/foo.map"
+  printf 'foo exe map\n' >"$d/elsewhere/foo.exe.map"
   printf 'other map\n' >"$d/elsewhere/other.map"
+  : >"$d/out/foo.exe"
   if ! place_map "$d/out/demo" "$d/out/demo.map" "$d/elsewhere/demo.map" "$d/elsewhere/other.map" || ! grep -q 'demo map' "$d/out/demo.map"; then
     echo "example map: FAILED: the placement did not copy the map named after the image"; exit 1
   fi
   rm -f "$d/out/demo.map"
-  if place_map "$d/out/demo" "$d/out/demo.map" "$d/elsewhere/other.map"; then
+  if ! place_map "$d/out/foo.exe" "$d/out/foo.exe.map" "$d/elsewhere/foo.map" "$d/elsewhere/other.map" || ! grep -q 'foo map' "$d/out/foo.exe.map"; then
+    echo "example map: FAILED: the placement did not copy foo.map beside foo.exe, which is the name the build script writes"; exit 1
+  fi
+  rm -f "$d/out/foo.exe.map"
+  if ! place_map "$d/out/foo.exe" "$d/out/foo.exe.map" "$d/elsewhere/foo.exe.map" || ! grep -q 'foo exe map' "$d/out/foo.exe.map"; then
+    echo "example map: FAILED: the placement did not copy foo.exe.map beside foo.exe"; exit 1
+  fi
+  rm -f "$d/out/foo.exe.map"
+  if place_map "$d/out/foo.exe" "$d/out/foo.exe.map" "$d/elsewhere/other.map"; then
     echo "example map: FAILED: a map named after a different image was placed beside this one"; exit 1
   fi
-  echo "example map: a map named after the image is placed beside it, and a map named after another image is not"
+  echo "example map: foo.map and foo.exe.map are both placed beside foo.exe, demo.map beside demo, and another image's map is not"
   exit 0
 fi
 work=$(mktemp -d)
@@ -111,7 +131,12 @@ esac
 # The placement looks for the image's own map by name and nothing else: a broad list truncated to ten would let the map fall
 # outside the window on a build that writes more than ten, and the instrument would then report the map missing while it sat
 # in the tree (docs/DECISIONS.md entry 841). The broad list stays, for the sentence that says what was written.
-exact=$(find target -name "$(basename "$image").map" -newer "$stamp" 2>/dev/null | head -5)
+exact=$(
+  {
+    find target -name "$(basename "$image").map" -newer "$stamp" 2>/dev/null
+    find target -name "$(basename "${image%.exe}").map" -newer "$stamp" 2>/dev/null
+  } | head -5
+)
 found=$(find target -name '*.map' -newer "$stamp" 2>/dev/null | head -10)
 if [ -n "$found" ]; then
   echo "example map: maps written since this build started, under the target directory:"
