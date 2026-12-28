@@ -40348,3 +40348,46 @@ translator_accepted 2581600
 Executable tree: `1863a4e64b0428c1` over 1183 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 846. The map a build writes and the map a reader opens are compared by running both
+
+**1. What this cut is.** Fixture rows for pairs where one program writes a name and another reads it, so a disagreement is a red line in a log rather than a run that prints what it looked for. This cut carries the pair tonight's Windows run exposed, the placement's destination against the resolver's rule, and the case that makes the placement's ordering testable at all. The other four pairs are named in section 4 and are owed: each needs its own reading of two programs, and a cut that mixed five subjects would be a cut whose red says nothing about which pair moved.
+
+**2. The pair: the map a build writes is the map a reader opens.** The placement writes a name and the resolver asks for one. `scripts/row-map-name-agreement.sh` runs the producer, `scripts/place-example-map.sh`, on a temporary image and then asks the reader, `map_for` in `scripts/fault-functions.py`, what map it would open for the same module path. Both sides are printed on every run: the path the placement wrote and the path the resolver asks for, for a `.exe` image and for a bare one. It fails when they differ, and it is not two literals compared with each other - the left side is parsed out of the placement's own line and the right side comes from the resolver's own function. Run against a placement whose default destination was `bare.map` instead of `bare.exe.map`, the row reds with both sides printed; run against the tree, it is green.
+
+**3. The ordering case, made testable.** The `.exe`-first test in the placement was invisible to every case the self-test had: each of them passed the image name with its extension already on it, so the order never mattered. The self-test now has the case the order exists for, an image named without `.exe` while both names exist on disk, which is what an MSYS host reports for a file it has as `foo.exe`. That case fails under the order this tree had before entry 845 and passes under the order it has now, which was checked by running a copy of the script with the old test in place rather than by reading it. `scripts/row-map-order-case.sh` runs that self-test and fails unless its output carries the ordering clause, so a self-test that stopped running the case cannot pass the row by printing the rest of the line.
+
+**4. The pairs still owed, named.** The map upload path in the workflow against the path the publish step writes. The record gate's base line against what the shipped log's reader expects. The record-history row's base against the push's own base in `GITHUB_EVENT_BEFORE`. And `row-entry-newest-block` against `row-entry-history`, which both read a base and must read the same one. Each is a producer and a reader on the same name or the same value, each can be written the way this cut's pair is written, and none is in this cut.
+
+**5. The pass.** The tree changed: the placement's self-test and its destination argument, two new rows, the gate's row list, and this record. 222 rows over 6 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all six ranges it accepted, and no `last complete row` in the log.
+
+**6. The diff, as files and line counts.** The diff is taken against 9331481c28feaf98276b7f4307098b06b4015153: `.github/workflows/ci.yml` 8 added, 0 deleted, `docs/DECISIONS.md` 43 added, 0 deleted, `scripts/gate.sh` 6 added, 0 deleted, `scripts/place-example-map.sh` 28 added, 5 deleted, `scripts/row-map-name-agreement.sh` 72 added, 0 deleted, `scripts/row-map-order-case.sh` 22 added, 0 deleted. That is all 6 file(s) the cut touches: the record, the workflow step that runs each new row, the gate's row list, the placement's case and its destination argument, and the two rows.
+
+**What this entry does not establish.** That any other pair agrees: four are named as owed and nothing here measures them. That the row exercises the MSYS resolution itself: it reproduces the case on a host where both names exist, which is the same choice with the same inputs, and the host that reports the bare name for a `.exe` file is still only exercised by a Windows run. And that the row would catch a resolver change: it reads `map_for` as it is today, so a resolver that stopped appending `.map` would red this row, and one that appended something else and was changed in both places at once would not.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `e592e0101ed914a4` over 1185 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

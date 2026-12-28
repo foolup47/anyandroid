@@ -10,7 +10,7 @@
 # happens where the image is built rather than inside one row's instrument, and no row has to know how the instrument
 # works to have its own map placed (docs/DECISIONS.md entry 844).
 #
-# usage: place-example-map.sh <image> [<destination>] [<candidate>...]
+# usage: place-example-map.sh <image> [<destination>|'-'] [<candidate>...]
 #   With no candidates it searches `target` for the two names. With candidates it takes them as given, in order, which is
 #   how `scripts/example-map-check.sh` passes the maps it already found.
 set -uo pipefail
@@ -43,7 +43,20 @@ if [ "${1:-}" = "--self-test" ]; then
   if bash "$0" "$d/out/foo.exe" "$d/out/foo.exe.map" "$d/elsewhere/other.map" > /dev/null; then
     echo "place map: FAILED: a map named after a different image was placed beside this one"; exit 1
   fi
-  echo "place map: foo.map and foo.exe.map are both placed beside foo.exe, demo.map beside demo, and another image's map is not"
+  # The case the order exists for: a caller names the image without `.exe` while both names exist on disk, which is what an
+  # MSYS host reports when the file it has is `foo.exe`. The destination has to be `bare.exe.map`, and under the order this
+  # script had before entry 845 it was `bare.map` - so this case fails for the reason the order is there, on a host where
+  # both names exist and the choice is visible (docs/DECISIONS.md entry 846).
+  : >"$d/out/bare"
+  : >"$d/out/bare.exe"
+  printf 'bare map\n' >"$d/elsewhere/bare.map"
+  if ! bash "$0" "$d/out/bare" - "$d/elsewhere/bare.map" > /dev/null || [ ! -f "$d/out/bare.exe.map" ]; then
+    echo "place map: FAILED: an image named without .exe, with both names on disk, did not get its map at bare.exe.map"; exit 1
+  fi
+  if [ -f "$d/out/bare.map" ]; then
+    echo "place map: FAILED: the destination was bare.map, which is the name a reader of a .exe module never asks for"; exit 1
+  fi
+  echo "place map: foo.map and foo.exe.map are both placed beside foo.exe, demo.map beside demo, another image's map is not, and an image named without .exe is decided by the file that exists"
   exit 0
 fi
 
@@ -57,10 +70,20 @@ shift
 if [ -f "$image.exe" ]; then
   image=$image.exe
 fi
-# The destination is always the image's own name with `.map` appended, which is what `scripts/fault-functions.py` reads.
-destination=${1:-$image.map}
-if [ $# -gt 0 ]; then
+# The destination is always the image's own name with `.map` appended, which is what `scripts/fault-functions.py` reads. A
+# caller that wants that name and has candidates to offer says so with `-` in the destination position, so the default is
+# computed from the image the script decided on rather than from a name the caller passed.
+if [ "${1:-}" = "-" ]; then
+  # The dash means "the default destination". A caller that passes it and a placement that took it as a filename would
+  # write a file named `-` in the repository root, which is what happened the first time this argument was used
+  # (docs/DECISIONS.md entry 846).
+  destination=$image.map
   shift
+else
+  destination=${1:-$image.map}
+  if [ $# -gt 0 ]; then
+    shift
+  fi
 fi
 
 base=$(basename "$image")

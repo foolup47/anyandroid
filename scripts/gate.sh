@@ -730,6 +730,12 @@ step bash scripts/row-ci-job-logs.sh
 step bash scripts/row-arm64-oracle-failure.sh
 # Where the control stops, so a host that cannot run the whole process says which region the fault is in (entry 743).
 step bash scripts/row-p0-control-stops.sh
+# The map a build writes and the map a reader opens are one name, compared by running both sides and printing both (entry
+# 846). It runs beside the control row because that row is where the instrument's own case lives.
+step bash scripts/row-map-name-agreement.sh
+# The placement's order - `.exe` before the bare name - is only tested by the case where both names exist, and a self-test
+# that passed under either order would leave it untested (entry 846).
+step bash scripts/row-map-order-case.sh
 # The names the shim aliases, asked of the Windows CRT in both forms, and checked as exports of the built DLL (entry 744).
 step bash scripts/row-shim-host-names.sh
 # No row may discard a build's reason: the shapes that cost a Windows run are refused (entry 745).
