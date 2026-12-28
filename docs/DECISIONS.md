@@ -39537,3 +39537,52 @@ translator_accepted 2581600
 Executable tree: `74710e8596869d2d` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 828. The six destinations are in the module the load path mapped, at one offset, and the two outside it are in the snapshot
+
+**1. The run.** `gate-windows` on `57a207bd244a0536a3b968ee257207dbb2417b40` - 827's head, the first cut carrying the two-table line - as native-loader run 52256297607, job 161603073573, host AMD EPYC 7763 64-Core Processor. `ci` on the same sha is green, including its Windows job, so the new code compiles for the target and its tests pass there. The eight page lines below are the verifier's report of that artifact; this builder did not read it, the same provenance limit 822 §1 states.
+
+**2. The eight lines, with the three-way tail.** Every one is still `committed, PAGE_EXECUTE_READ (0x20)`, and the region sizes are the same three the earlier runs printed:
+
+- Six read `in load module 0 at offset 0xfbe00`, each `in a region of 0x4e000 byte(s)`: destinations `0x1f170e5be00`, `0x2009c5dbe00`, `0x21b07ffbe00`, `0x21eb144be00`, `0x2353539be00` and `0x2c5b36dbe00` - `luanti-value-host`'s two faults and `p0-control-stops`' four.
+- Two read `in snapshot module 0`: `0x7ff6eff87800` at offset `0x7800` in a region of `0x7a000` for `arm64-translate-bench`, and `0x7ff707775800` at offset `0x5800` in `0x63000` for `p0-ceiling`.
+- No destination reads `in neither table`.
+
+**3. The hypothesis is measured.** 826 §5 labelled the reading that the loader maps the guest's own image itself as a hypothesis, because the snapshot could not say. It is no longer a hypothesis: the six destinations the snapshot does not hold are in the load table, which is the table the load path fills, and they are at the same offset `0xfbe00` in it - the offset the earlier entries derived arithmetically from the destinations and the module bases before any table was asked. So every one of these six writes lands in the image this runtime mapped itself, at one offset into it. The two the load table does not hold keep answering from the install-time snapshot, at `0x7800` and `0x5800` into a module that table holds.
+
+**4. What load module 0 is, and why the count names it.** 827 §6 declined to name either slot, because neither table prints its entries with their indices. For the load table the record can do better than decline, and the reason is a count rather than an inference: each row's install line prints how many modules the load path noted - `{count} module(s) in the fault table, the last being {path} at {base:#x}..{end:#x}, and {dropped} not recorded because the table was full` - and in these rows that count is one, with `libc++_shared.so` as the last and only module. A table holding one module has that module in slot 0. So in these rows, load module 0 is the module the install line names, and the six writes land in `libc++_shared.so`'s text at `0xfbe00` - named by the count, not by guessing at an index. The snapshot's slot 0 has no such line in any row and stays unnamed here.
+
+**5. What this entry does not establish.** Which function `0xfbe00` is inside, or what code computes the destination: the offset is now a fact and the code at that offset is not, and that is the next cut's work rather than this one's. It does not name the snapshot's slot 0 for the two PE-module rows, for §4's reason. It does not establish that the offset is the same across runs because the computation is the same - the three runs so far show one offset, and one observation repeated is not an explanation. And it does not re-measure the page's state or protection: it quotes them from the run.
+
+**6. The pass this entry stands on.** This cut touches the record and nothing else, so the executable tree is unchanged at `74710e8596869d2d` and 827's seven-chunk pass on that tree is this entry's pass: 220 rows, four skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row`.
+
+**7. The diff, as files and line counts.** The diff is taken against 57a207bd244a0536a3b968ee257207dbb2417b40: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+
+**What this entry does not establish.** That the destination's value has a cause the record can name - §5 - and that the two snapshot answers are in the image a reader would guess: the snapshot's slot 0 is still an index. It also does not establish that these eight lines are all a run will print, only that this run printed eight.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `74710e8596869d2d` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
