@@ -39607,7 +39607,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **9. The pass.** The tree the stamped line below names was run in chunks over all 220 rows, with the four rows that skip on this host skipped by name, the merge's verdict line at the end naming every range it accepted, and no `last complete row`.
 
-**10. The diff, as files and line counts.** The diff is taken against 2110ed9cf08967cdb4af48e99a47bec5054666d6: `docs/DECISIONS.md` 1 added, 0 deleted; `docs/PLAN-M6.md` 1 added, 0 deleted; `scripts/row-plan-closure.py` 1 added, 0 deleted. That is 3 file(s).
+**10. The diff, as files and line counts.** The diff is taken against 2110ed9cf08967cdb4af48e99a47bec5054666d6: `docs/DECISIONS.md` 51 added, 0 deleted; `docs/PLAN-M6.md` 11 added, 16 deleted; `scripts/row-plan-closure.py` 36 added, 9 deleted. That is 3 file(s).
 
 **What this entry does not establish.** That a released application runs any of the four clauses, and that the four entries it cites still measure what their headings say at this tree: §7 says which of them this builder read and which it did not.
 
