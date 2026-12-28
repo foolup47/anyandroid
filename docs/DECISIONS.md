@@ -39994,3 +39994,46 @@ translator_accepted 2581600
 
 Executable tree: `d0b25e52cf4e9e50` over 1182 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 838. The platform answers its device statics, and a released application's start-up gets past them
+
+**1. The finding.** `scripts/row-b1-words.sh` runs a released application's own launch path, and it stopped at `vm error: unresolved field Landroid/os/Build;->DEVICE:Ljava/lang/String;`. The cause is a table rather than a load: `crates/vm/src/vm.rs`'s `native_static` resolves a framework static field from a fixed list of signatures - `System.out`, `System.err`, `Integer.MAX_VALUE` and `MIN_VALUE`, `Long.MAX_VALUE` and `MIN_VALUE`, `Boolean.TRUE` and `FALSE` - and returns `VmError::UnresolvedField` for anything else. `android/os/Build` was in that list nowhere, and a search of the VM, the native crate and the dex crate found the class in none of them. So the launch did not fail to load, to link or to patch: it asked the platform what device it was on and the platform said it did not know.
+
+**2. The fix, and the values stated as what they are.** `native_static` now answers ten `android/os/Build` string statics through one helper, `static_string`, and `Build$VERSION;->SDK_INT` answers 34. Each value is fixed and chosen by us, and the code says so where it is written: `DEVICE`, `MODEL`, `BRAND`, `PRODUCT`, `HARDWARE` and `BOARD` answer `anyandroid`, `MANUFACTURER` answers `Instinct`, `DISPLAY` answers `anyandroid-1`, `ID` answers `AOS1`, and `FINGERPRINT` answers `anyandroid/anyandroid/anyandroid:1/AOS1/1:userdebug/test-keys`. These are fictions, not the host's identity: an application that branches on them branches on what this table says rather than on what machine it is running on, and a reader should know that before reading any behaviour that depends on them. The refusal is untouched and still the default - anything not in the table returns `unresolved field` - because a table that answered everything would hide the next missing surface instead of naming it, and that refusal is what produced this finding in the first place.
+
+**3. The evidence, from the row that measures the launch.** Before this cut the row printed `b1 words: the launch path stopped at: vm error: unresolved field Landroid/os/Build;->DEVICE:Ljava/lang/String;` with `distinct 88 word(s) of 65536, dynamic 297 execution(s)`. After it, the same row on the same host prints `b1 words: the launch path stopped at: vm error: unresolved method Landroid/util/Log;->v(Ljava/lang/String;Ljava/lang/String;)I` with `distinct 89 word(s) of 65536, dynamic 302 execution(s)`. The difference is five executed instructions and one more distinct word, which is the measured amount the launch moved rather than progress in the abstract; the path now runs through the device statics and stops at the logging surface instead. That is the first time in this project that a released application has got past this part of its own start-up code.
+
+**4. What this entry does not establish.** That the values resemble any real device: they are ours, they are fixed, and §2 names each one so a reader can see exactly what the platform claims to be. That the application's behaviour past this point is meaningful: it now stops at `android/util/Log;->v`, which is a method surface rather than a field table and is its own cut. And that these ten are every device static a start-up reads: they are the ones a released launch reached, and the refusal will name the next one it needs instead of guessing at it.
+
+**5. The pass.** The tree changed: the VM, the two workflows, the row that reads them, and this record. The wire that feeds the record rows their base is in this cut as well: `GITHUB_EVENT_BEFORE: ${{ github.event.before }}` is mapped in the three jobs that run `scripts/row-entry-history.py` or `scripts/row-entry-newest-block.py`, and `scripts/row-workflow-contexts.py` now refuses a workflow that runs either row without it, because a line that gets dropped in a later edit is invisible from a green run. The record gate for this cut was run with its base named rather than inherited: `ENTRY_BASE=13a11288a695b49466102385ec3013410c27517f`, the commit this push starts from, where the inherited base was the merge base with a stale remote-tracking ref and measured a range far wider than the cut. 220 rows over 8 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row` in the log.
+
+**6. The diff, as files and line counts.** The diff is taken against 13a11288a695b49466102385ec3013410c27517f, which is what this bundle requires, and it carries the cuts that have not been pushed with it: `.github/workflows/ci.yml` 4 added, 0 deleted, `.github/workflows/native-loader.yml` 15 added, 3 deleted, `crates/vm/src/vm.rs` 29 added, 0 deleted, `docs/DECISIONS.md` 177 added, 0 deleted, `scripts/entry-base.py` 79 added, 0 deleted, `scripts/example-map-check.sh` 90 added, 0 deleted, `scripts/record-gate.sh` 14 added, 0 deleted, `scripts/row-b1-words.sh` 19 added, 2 deleted, `scripts/row-entry-history.py` 136 added, 16 deleted, `scripts/row-entry-newest-block.py` 25 added, 3 deleted, `scripts/row-p0-control-stops.sh` 12 added, 0 deleted, `scripts/row-workflow-contexts.py` 31 added, 1 deleted.
+
+**What this entry does not establish.** That the device statics are enough for the next application: they are enough for this one's next stop, and the stop after that is named rather than predicted. That the fiction is harmless: an application that writes behaviour from `Build.DEVICE` will write it from `anyandroid`, and the entry says that plainly rather than calling the values a default. And that the launch's counts are a measure of anything but this path: they are the words and executions of a launch that still stops, and they moved by five instructions, which is what they are evidence for.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `b1939cccfe0a652b` over 1182 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

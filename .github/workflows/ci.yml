@@ -709,6 +709,10 @@ jobs:
     needs: linux
     env:
       GATE_LOG: target/gate-ci.log
+      # The record rows compare the record with the commit this push started from, and GitHub does not put the event's
+      # `before` field in the environment by default. Without this mapping the rows have no base in CI and fail by name
+      # (docs/DECISIONS.md entry 837).
+      GITHUB_EVENT_BEFORE: ${{ github.event.before }}
     steps:
       # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
       # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die

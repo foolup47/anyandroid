@@ -1708,6 +1708,12 @@ impl<'d> Vm<'d> {
         Ok(h)
     }
 
+    /// A framework static field that answers a string. The value is ours, fixed, and the same on every host, which is what
+    /// makes it a stated fiction rather than a measurement (docs/DECISIONS.md entry 838).
+    fn static_string(&mut self, value: &str) -> Result<u64, VmError> {
+        Ok(self.heap.alloc(Obj::Str(value.encode_utf16().collect()))? as u64)
+    }
+
     fn native_static(&mut self, sig: &str) -> Result<u64, VmError> {
         if let Some(h) = self.native_statics.get(sig) {
             return Ok(*h);
@@ -1729,6 +1735,29 @@ impl<'d> Vm<'d> {
             "Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;" => {
                 self.box_value("Ljava/lang/Boolean;", 0)? as u64
             }
+            // The platform's own description of the device, answered with fixed values we choose rather than the host's.
+            // These are fictions, and they are stated as fictions: an application that branches on them branches on what
+            // this table says, not on what machine it is running on (docs/DECISIONS.md entry 838). They exist because a
+            // real application reads them in its first screen of setup code and stops at the refusal without them.
+            "Landroid/os/Build;->DEVICE:Ljava/lang/String;" => self.static_string("anyandroid")?,
+            "Landroid/os/Build;->MODEL:Ljava/lang/String;" => self.static_string("anyandroid")?,
+            "Landroid/os/Build;->MANUFACTURER:Ljava/lang/String;" => {
+                self.static_string("Instinct")?
+            }
+            "Landroid/os/Build;->BRAND:Ljava/lang/String;" => self.static_string("anyandroid")?,
+            "Landroid/os/Build;->PRODUCT:Ljava/lang/String;" => self.static_string("anyandroid")?,
+            "Landroid/os/Build;->HARDWARE:Ljava/lang/String;" => {
+                self.static_string("anyandroid")?
+            }
+            "Landroid/os/Build;->BOARD:Ljava/lang/String;" => self.static_string("anyandroid")?,
+            "Landroid/os/Build;->DISPLAY:Ljava/lang/String;" => {
+                self.static_string("anyandroid-1")?
+            }
+            "Landroid/os/Build;->ID:Ljava/lang/String;" => self.static_string("AOS1")?,
+            "Landroid/os/Build;->FINGERPRINT:Ljava/lang/String;" => {
+                self.static_string("anyandroid/anyandroid/anyandroid:1/AOS1/1:userdebug/test-keys")?
+            }
+            "Landroid/os/Build$VERSION;->SDK_INT:I" => 34,
             _ => return Err(VmError::UnresolvedField(sig.into())),
         };
         self.native_statics.insert(sig.into(), v);

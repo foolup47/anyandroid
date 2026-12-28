@@ -558,6 +558,9 @@ jobs:
       # and there was no file to check them against (docs/DECISIONS.md entry 104). The path is relative: this
       # job runs on Windows, and a path built from the workspace would arrive in bash with backslashes.
       GATE_LOG: native-loader-probe.log
+      # The record rows compare the record with the commit this push started from, and GitHub does not put the event's
+      # `before` field in the environment by default (docs/DECISIONS.md entry 837).
+      GITHUB_EVENT_BEFORE: ${{ github.event.before }}
     steps:
       # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
       # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
@@ -801,6 +804,8 @@ jobs:
       # offsets nobody can place (docs/DECISIONS.md entry 832). It is job-level because the rows run the builds, not
       # this file: a flag set on one step would miss whichever row built the example.
       RUSTFLAGS: -C link-arg=/MAP -C link-arg=/MAPINFO:EXPORTS
+      # The same mapping as the probe job: this job runs the record rows through the gate and the record gate.
+      GITHUB_EVENT_BEFORE: ${{ github.event.before }}
       # No MSYS2_ARG_CONV_EXCL beside it, and that is deliberate: the conversion happens when an MSYS program spawns a
       # native one, which is what 781 hit when the flag travelled as a bash-expanded argument list. Here the flag rides an
       # environment variable that cargo reads and rustc hands to the linker itself, so there is no shell and no MSYS layer
