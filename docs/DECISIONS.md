@@ -39682,3 +39682,50 @@ translator_accepted 2581600
 Executable tree: `3a328c4b4569456b` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 831. The instruction is a lock acquisition, and the word it locks is at an address the caller supplied
+
+**1. What this entry was asked to do, and the limit it ran into first.** Read the harness at the three return addresses the records carry - `luanti_value.exe + 0xc3214`, `p0_control.exe + 0xb8a04` and `p0_control.exe + 0xbd6bc` - and `libc++_shared.so` around `0xfbe00`, and say what the code is doing. The first thing that has to be said is which build those offsets came from, because an offset read in the wrong build produces a wrong disassembly that reads as a right one. They came from the binaries the failing rows run: `luanti_value.exe` and `p0_control.exe` as the `gate-windows` job builds them, which is the `x86_64-pc-windows-msvc` target in release. This host cannot produce that binary, and a `-gnu` build of the same example is a different binary with different offsets: I built `p0_control` for `x86_64-pc-windows-gnu` here to see whether the offsets could be read anyway, and the link failed on this host, so there is no `-gnu` binary to compare either. Nothing in this entry is a disassembly of the runner's binaries, and §5 names what would produce one.
+
+**2. What the sources do say, and it is more than nothing.** The faulting instruction is `lock cmpxchg %edx,(%rcx)` inside `core::sync::atomic::atomic_compare_exchange`, at `anyandroid_shim.dll + 0x3a76` (817 §4). The shim has four `compare_exchange` call sites, and they are all of one kind: three in `crates/shim/src/pthread.rs` - a futex-backed lock taking `UNLOCKED` to `LOCKED` on the uncontended path and to `CONTENDED` under contention - and one in `crates/shim/src/stdio.rs`, a boolean lock taken `false` to `true`. Every one of them is a lock acquisition with the new value 1, and the register line says `RDX` is 1 and `R8` is 1 on all eight faults. So the instruction is not a data structure's atomic update reached by chance: it is a lock being taken, in the shim's own mutex or its stdio lock, and the value being written is the locked state.
+
+**3. What that says about the destination, and what it does not.** The word a lock acquisition writes to is the lock word, and its address is the caller's pointer: `pthread_mutex_lock(mutex)` or the stdio lock's own static. The page lines say that word is in `libc++_shared.so`'s text at `0xfbe00` for the six `luanti-value-host` and `p0-control-stops` faults, and in a PE module's text at `0x7800` and `0x5800` for the two `arm64-translate-bench` and `p0-ceiling` ones (828). So the pointer the shim was handed, or computed, points into executable memory rather than at a mutex. This entry does not say why: a guest passing `&x` where `x` lives in its own text, a relocation that placed a mutex in a text section, and a stub's own address arithmetic are all consistent with the page line, and nothing read here tells them apart.
+
+**4. The return addresses, and why they are the thing to read next.** The stack line resolves a return into the harness in every record - `luanti_value.exe + 0xc3214` twice, `p0_control.exe + 0xb8a04` once and `+0xbd6bc` three times - so the call into the shim came from two sites in `p0_control` and one in `luanti_value`, and within `p0-control-stops` three of its four faults come from the same site. Those three addresses are the ones that would say which lock and which argument, and they are the three this host cannot disassemble for the reason §1 gives. Reading them in a `-gnu` build would be reading a different program's bytes at the same offset.
+
+**5. What would settle it, in the order of cost.** The runner's own `luanti_value.exe` and `p0_control.exe` uploaded with the artifact, or a build of the same examples on the runner with debuginfo kept, would let `addr2line` and `objdump` answer §4 on the binary that faulted. Cheaper and enough for the first question: the shim already resolves a faulting address to a module and an offset, and the harness is one of the modules the snapshot holds, so a fault line that named the *function* rather than only the module would say which of the two `p0_control` sites it was without a build. Neither is in this entry.
+
+**6. What this entry does not establish.** Which lock: the four sites are consistent with the instruction and the registers, and none of them is named. Which argument or which computation put a lock word in code. Which source line the three harness offsets belong to, because §1 says the build cannot be read here. And that the six faults and the two are the same cause: the two PE-module destinations are a different module from the six, and this entry treats them as two groups rather than one.
+
+**7. The pass this entry stands on.** This cut touches the record and nothing else, so the executable tree is unchanged at `3a328c4b4569456b` and 830's eight-chunk pass on that tree is this entry's pass: 220 rows, four skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row`.
+
+**8. The diff, as files and line counts.** The diff is taken against 90a90a26cc844a59aec77bfae56c8a214eae19cd: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+
+**What this entry does not establish.** That a lock is what the guest was doing at that instruction - the four sites make it the reading the registers support, and a fifth path inside `core` that reaches the same instruction would not appear in the shim's own sources. It also does not establish that the two PE-module destinations are lock words at all, and it reads no byte of any binary.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `3a328c4b4569456b` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
