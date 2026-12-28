@@ -40037,3 +40037,50 @@ translator_accepted 2581600
 Executable tree: `b1939cccfe0a652b` over 1182 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 839. The call path answers a framework class the DEX does not define, and the logging surface is the first of them
+
+**1. What stopped, and why it was not a missing native.** The launch after 838 stopped at `vm error: unresolved method Landroid/util/Log;->v(Ljava/lang/String;Ljava/lang/String;)I`. The cause is one layer above the native table: `call_static` and `call_virtual_inner` both do `find_by_name(class, name, proto)?` and return `UnresolvedMethod` when it finds nothing, and `android/util/Log` is not defined in the loaded DEX at all. The registered-natives table, `builtin_native`, was consulted only after a definition was found and only when the method carried `ACC_NATIVE`, so registering `Log.v` on its own would have changed nothing: the lookup that failed happens before the table is ever asked.
+
+**2. The change, and why it is general rather than a special case.** Both call paths now consult the registered natives for the class and signature before declaring the method unresolved, with the receiver first on the virtual path as it is for every other native call. That is what makes `Log` the first framework class rather than an exception: any class a real application calls and no DEX defines can be answered from the same table, and anything not registered still refuses with `unresolved method`, which is the property the cut could have broken and did not.
+
+**3. What the logging surface answers.** `v`, `d`, `i`, `w` and `e` in both the two-argument and the `Throwable` forms answer 0 and write nothing, and `println` does the same; an application that calls any of them gets an answer and no output, which is what a logger should be; `isLoggable` answers false, which is the platform's own way of saying a tag is below the level being kept. A logger's return value is not something an application branches on, so answering zero is a defensible answer rather than a fiction of the kind the device statics are: what it must not do is answer for a class nothing registered, and §5 shows it does not.
+
+**4. The evidence, from the row that measures the launch.** Before this cut the row printed `b1 words: the launch path stopped at: vm error: unresolved method Landroid/util/Log;->v(Ljava/lang/String;Ljava/lang/String;)I` with `distinct 89 word(s) of 65536, dynamic 302 execution(s)`. After it, the same row on the same host prints `b1 words: the launch path stopped at: vm error: unresolved method Ljava/lang/Thread;->currentThread()Ljava/lang/Thread;` with `distinct 93 word(s) of 65536, dynamic 317 execution(s)`. Fifteen more instructions and four more distinct words, which is the measured difference, and the stop is now a class nothing has registered rather than one this cut answered.
+
+**5. The refusal, proved by the same run.** The line that ends the run is the proof: `Ljava/lang/Thread` has no registered native, so the fallback refuses it by name instead of answering it. A framework-class fallback that answered anything would have moved the launch past this point with a fiction, and the entry would have had no way to say so; the refusal is what makes the two lines evidence rather than a claim.
+
+**6. What this entry does not establish.** That the answered methods behave like the platform's: they answer zero and write nothing, so an application that reads its own log output sees none. That the next stop is a small one: `Thread.currentThread` is a live object rather than a value, and it may be the head of a longer path rather than a single entry. And that the fallback is safe for every class: it answers only what the table registers, and the refusal in §5 is the case that proves the rest still stops.
+
+**7. The pass.** The tree changed: the VM, its natives, and this record. 220 rows over 8 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row` in the log.
+
+**8. The diff, as files and line counts.** The diff is taken against 9a80c7b906163c544bfb4f203eab6a1c4961d9bb, which is what this bundle requires and is 836 as it shipped, and it carries 837, 838 and this cut because none of the three has been pushed: `.github/workflows/ci.yml` 4 added, 0 deleted, `.github/workflows/native-loader.yml` 5 added, 0 deleted, `crates/vm/src/natives.rs` 27 added, 0 deleted, `crates/vm/src/vm.rs` 43 added, 0 deleted, `docs/DECISIONS.md` 134 added, 0 deleted, `scripts/entry-base.py` 79 added, 0 deleted, `scripts/record-gate.sh` 38 added, 0 deleted, `scripts/row-entry-history.py` 136 added, 16 deleted, `scripts/row-entry-newest-block.py` 25 added, 3 deleted, `scripts/row-workflow-contexts.py` 86 added, 1 deleted. That is all 10 file(s) the two cuts touch: the logging surface, the two call paths that consult the table for a class with no definition, the two workflows and the row that check the base wire, the resolver and the gate that feeds it, the two rows whose base changed, and this record.
+
+**What this entry does not establish.** That the logging surface is complete: it is the five levels and `println`, and an application that calls another `Log` method will stop there and say so. That the launch is close to running: it has moved 20 instructions across two cuts, and each stop is a surface rather than a step toward the end. And that `Thread` is the next single entry: it is the next stop, and the run says what it is rather than this entry predicting it.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `ad8445902c992c6e` over 1182 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

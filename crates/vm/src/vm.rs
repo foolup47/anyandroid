@@ -936,6 +936,13 @@ impl<'d> Vm<'d> {
         args: &[u32],
     ) -> Result<Option<u64>, VmError> {
         let Some((def, m)) = self.find_by_name(class, name, proto)? else {
+            // A framework class the loaded DEX does not define: a real application calls these, and the tree registers the
+            // ones it answers itself. Consulted here rather than only after a definition is found, because a class with no
+            // definition never reaches the native table at all, and a registered native that is never reached is a table
+            // entry that changes nothing (docs/DECISIONS.md entry 839). Nothing registered still refuses, by name.
+            if let Some(f) = self.builtin_native(class, name, proto) {
+                return f(self, args);
+            }
             return Err(VmError::UnresolvedMethod(format!("{class}->{name}{proto}")));
         };
         self.ensure_init(def)?;
@@ -1053,6 +1060,13 @@ impl<'d> Vm<'d> {
     ) -> Result<Option<u64>, VmError> {
         let class = self.class_name(recv)?;
         let Some((def, m)) = self.find_by_name(&class, name, proto)? else {
+            // The same fallback as the static path, for a framework class with no definition in the loaded DEX: the
+            // receiver goes first, as it does for every other native call (docs/DECISIONS.md entry 839).
+            if let Some(f) = self.builtin_native(&class, name, proto) {
+                let mut all = vec![recv];
+                all.extend_from_slice(args);
+                return f(self, &all);
+            }
             return Err(VmError::UnresolvedMethod(format!("{class}->{name}{proto}")));
         };
         if m.access & ACC_NATIVE != 0 {

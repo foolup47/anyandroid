@@ -23,14 +23,34 @@ export PATH="$HOME/.cargo/bin:$PATH"
 # `origin/main` is HEAD in CI, so the row compares the record with itself and reports it unchanged. The order is the push's
 # own base first, then where the cut branched from the remote, then the previous commit, and each is named in the rows' own
 # output so a reader sees which was used (docs/DECISIONS.md entry 837).
-if [ -n "${GITHUB_EVENT_BEFORE:-}" ] && [ "$(printf '%s' "$GITHUB_EVENT_BEFORE" | tr -d '0')" != "" ]; then
+# An explicit ENTRY_BASE wins, because a caller who names a base has a reason to: the first version recomputed it
+# unconditionally, so `ENTRY_BASE=9a80c7b9 bash scripts/record-gate.sh` still measured the merge base and the log said so
+# while the entry claimed the named one (docs/DECISIONS.md entry 839).
+if [ -n "${ENTRY_BASE:-}" ]; then
+  ENTRY_BASE_SOURCE="named by the caller"
+elif [ -n "${GITHUB_EVENT_BEFORE:-}" ] && [ "$(printf '%s' "$GITHUB_EVENT_BEFORE" | tr -d '0')" != "" ]; then
   ENTRY_BASE=$GITHUB_EVENT_BEFORE
+  ENTRY_BASE_SOURCE="the push's own event base"
 elif [ "$(git rev-parse HEAD)" != "$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD~1)" ]; then
   ENTRY_BASE=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD~1)
+  ENTRY_BASE_SOURCE="the merge base with the remote's main"
 else
   ENTRY_BASE=$(git rev-parse HEAD~1)
+  ENTRY_BASE_SOURCE="the previous commit, because there is no remote to measure from"
 fi
 export ENTRY_BASE
+# Printed for a run, and not for `--list` or `--marker`: those two answer what the rows are, and a line of prose in that
+# output is read by `scripts/row-record-gate-split.py` as a row named `record` (docs/DECISIONS.md entry 839).
+case "${1:-}" in
+  --list|--marker) ;;
+  *)
+    # Into the log as well as to stdout: the entry cites the log, and a line a reader cannot find in the artifact is a claim
+    # rather than evidence. The rows print their own label for the base, and only this line can say which of the three
+    # sources it came from (docs/DECISIONS.md entry 839).
+    base_line="record gate: the base for the rows that compare the record is $ENTRY_BASE ($ENTRY_BASE_SOURCE, $(git rev-list --count "$ENTRY_BASE..HEAD") commit(s) before HEAD)"
+    echo "$base_line"
+    ;;
+esac
 
 ROWS=(
   "python3 scripts/row-entry-newest-block.py"
@@ -92,7 +112,11 @@ if ! grep -q '^gate: all rows passed' "$code_log"; then
 fi
 mkdir -p "$(dirname "$LOG")"
 : > "$LOG"
+: > "$LOG" 2>/dev/null || true
 printf '%s\n' "$MARKER" | tee -a "$LOG"
+# The base and the source it came from, in the log the entry cites rather than only on stdout: a reader with the artifact
+# has to be able to tell a named base from a computed one, and only this line says which (docs/DECISIONS.md entry 839).
+printf '%s\n' "$base_line" >> "$LOG"
 printf 'record gate: the code log it reads is %s, whose markers name %s\n' "$code_log" "$(grep -m1 '^pass: run ' "$code_log" | awk '{for(i=1;i<=NF;i++) if($i=="tree") print $(i+1)}')" | tee -a "$LOG"
 
 failures=0

@@ -34,19 +34,45 @@ def block_of(indent, in_step):
     return "job", JOB
 
 
-# The two rows whose base is the cut's own, and the mapping a workflow that runs them has to carry.
+# The two rows whose base is the cut's own, and the mapping a workflow that runs them has to carry. The check is
+# job-scoped rather than file-scoped: a mapping somewhere in the file is a green over a job that will red, which is the
+# shape this row was written to catch (docs/DECISIONS.md entry 839).
 BASE_ROWS = ("row-entry-history.py", "row-entry-newest-block.py")
+BASE_KEY = "GITHUB_EVENT_BEFORE"
 BASE_WIRE = "GITHUB_EVENT_BEFORE: ${{ github.event.before }}"
 
 
+def _steps(job):
+    return job.get("steps") or []
+
+
+def _runs_base_row(step):
+    text = step.get("run") or ""
+    name = step.get("name") or ""
+    return any(row in text or row in name for row in BASE_ROWS)
+
+
 def check_base_wire(path, text):
-    """A workflow that runs either record row maps the event's before commit, or this returns the sentence saying it does not."""
-    if not any(row in text for row in BASE_ROWS):
-        return None
-    if BASE_WIRE in text:
-        return None
-    return ("%s runs %s and does not carry `%s`, so the row has no base in CI and fails by name rather than judging the cut"
-            % (path, " or ".join(BASE_ROWS), BASE_WIRE))
+    """Every job whose steps run a base row maps the event's before commit, or this returns the sentence saying which does not."""
+    try:
+        import yaml
+        loaded = yaml.safe_load(text) or {}
+    except Exception as error:  # a workflow that will not parse is another row's finding
+        return "%s could not be parsed to check the base wire: %s" % (path, error)
+    problems = []
+    for job_name, job in (loaded.get("jobs") or {}).items():
+        if not isinstance(job, dict):
+            continue
+        job_env = job.get("env") or {}
+        for step in _steps(job):
+            if not isinstance(step, dict) or not _runs_base_row(step):
+                continue
+            step_env = step.get("env") or {}
+            if BASE_KEY in step_env or BASE_KEY in job_env:
+                continue
+            problems.append("%s: job %s runs a base row in step %r and does not map %s, so the row has no base in CI and "
+                            "fails by name rather than judging the cut" % (path, job_name, step.get("name") or "unnamed", BASE_KEY))
+    return problems
 
 
 def check(path):
@@ -84,7 +110,37 @@ def check(path):
     return failures
 
 
+SELF_TEST_WORKFLOW = """jobs:
+  good:
+    env:
+      GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+    steps:
+      - name: history
+        run: python3 scripts/row-entry-history.py
+  bad:
+    steps:
+      - name: history
+        run: python3 scripts/row-entry-history.py
+"""
+
+
+def self_test():
+    """One job with the mapping and one without: the file-scoped version passed this file, the job-scoped one names the job."""
+    problems = check_base_wire("self-test.yml", SELF_TEST_WORKFLOW)
+    if len(problems) == 1 and "job bad" in problems[0] and "job good" not in problems[0]:
+        print("workflow contexts: a job that runs a base row without the mapping is named, and a job that maps it is not")
+        return 0
+    print("workflow contexts: FAILED: the job-scoped check gave %r" % (problems,))
+    return 1
+
+
 def main():
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
+    # The self-test runs on every pass, not only when asked: a job-scoped check that silently became file-scoped again would
+    # pass the real files for as long as nobody removed a mapping (docs/DECISIONS.md entry 839).
+    if self_test() != 0:
+        return 1
     files = sys.argv[1:] or sorted(glob.glob(".github/workflows/*.yml"))
     if not files:
         print("workflow contexts: no workflow files found, so this row measured nothing")
@@ -93,8 +149,7 @@ def main():
     unwired = 0
     for path in files:
         total += check(path)
-        problem = check_base_wire(path, open(path, encoding="utf-8").read())
-        if problem:
+        for problem in check_base_wire(path, open(path, encoding="utf-8").read()):
             print("workflow contexts: %s" % problem)
             unwired += 1
     if total:
@@ -103,7 +158,7 @@ def main():
     if unwired:
         print("workflow contexts: %d workflow(s) run a record row whose base needs the event's before commit, and do not map it" % unwired)
         return 1
-    print("workflow contexts: every expression in an `env:` block is provided where it is written, and every workflow that runs a base-dependent record row maps the event's before commit, across %d file(s)" % len(files))
+    print("workflow contexts: every expression in an `env:` block is provided where it is written, and every job that runs a base-dependent record row maps the event's before commit, across %d file(s)" % len(files))
     return 0
 
 

@@ -1203,11 +1203,38 @@ fn sys_nanos(_: &mut Vm, _: &[u32]) -> Ret {
     ))
 }
 
+/// A logger's call: it answers zero and writes nothing. Every application logs, and none of them branches on the value.
+fn log_noop(_vm: &mut Vm, _args: &[u32]) -> Result<Option<u64>, crate::VmError> {
+    Ok(Some(0))
+}
+
+/// `isLoggable` answers false, which is the platform's own way of saying a tag is below the level being kept: it is a
+/// statement about what would be written, and nothing is written here (docs/DECISIONS.md entry 839).
+fn log_not_loggable(_vm: &mut Vm, _args: &[u32]) -> Result<Option<u64>, crate::VmError> {
+    Ok(Some(0))
+}
+
 pub fn register(vm: &mut Vm) {
     const SB: &str = "Ljava/lang/StringBuilder;";
     crate::ui::register(vm);
     crate::files::register(vm);
     let t: &[(&str, crate::NativeFn)] = &[
+        // The logging surface, which every real application calls before it does anything else. A logger's return value is
+        // not something an application branches on, so answering 0 and writing nothing is a defensible answer rather than a
+        // fiction: what it must not do is answer for a class nothing registered, which is why the fallback in the call path
+        // refuses by name (docs/DECISIONS.md entry 839).
+        ("Landroid/util/Log;->v(Ljava/lang/String;Ljava/lang/String;)I", log_noop),
+        ("Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I", log_noop),
+        ("Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I", log_noop),
+        ("Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I", log_noop),
+        ("Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;)I", log_noop),
+        ("Landroid/util/Log;->v(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I", log_noop),
+        ("Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I", log_noop),
+        ("Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I", log_noop),
+        ("Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I", log_noop),
+        ("Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I", log_noop),
+        ("Landroid/util/Log;->println(ILjava/lang/String;Ljava/lang/String;)I", log_noop),
+        ("Landroid/util/Log;->isLoggable(Ljava/lang/String;I)Z", log_not_loggable),
         ("Ljava/lang/Object;-><init>()V", noop),
         ("Ljava/lang/Object;->hashCode()I", obj_hash),
         ("Ljava/lang/Object;->equals(Ljava/lang/Object;)Z", obj_equals),
