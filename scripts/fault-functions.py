@@ -12,6 +12,11 @@ that prints a single fault line. This one is given a whole record, finds every m
 against the map beside that module. A record whose module has no map is not left as a bare offset and is not silently
 skipped: the line says the map was not found, at the path it looked at.
 
+The pattern covers every image a record can name - `.exe`, `.dll`, `.so` and `.dylib` - because a pattern that covered only
+the two Windows extensions would drop a `[in libc++_shared.so + 0xfbe00]` pair from the output entirely, and an absent pair
+is the one thing this script exists to prevent. Only the harness images and the shim have maps the links write; a shared
+object's pair is therefore always reported as unresolved, by name, rather than disappearing.
+
 usage: fault-functions.py <fault log> [--maps DIR]...
 Prints one line per module, then one line per offset:
   `fault functions: anyandroid_shim.dll + 0x3a76 is atomic_compare_exchange + 0x6, by the map at <path>`
@@ -29,7 +34,11 @@ LOOKUP = os.path.join(HERE, "shim-map-lookup.py")
 # A module and an offset, as the handler writes them: a Windows path with either separator, a bare file name, and the
 # offset in hex. Both forms in the record match: `which is <path> + 0x...` for the call, `[in <path> + 0x...]` for a word
 # on the stack.
-PAIR = re.compile(r"([A-Za-z]:[\\/][^\s\[\]]+?\.(?:exe|dll)|/[^\s\[\]]+?\.(?:exe|dll)|[^\s\\/\[\]]+?\.(?:exe|dll)) \+ 0x([0-9a-fA-F]+)")
+PAIR = re.compile(
+    r"([A-Za-z]:[\\/][^\s\[\]]+?\.(?:exe|dll|so|dylib)"
+    r"|/[^\s\[\]]+?\.(?:exe|dll|so|dylib)"
+    r"|[^\s\\/\[\]]+?\.(?:exe|dll|so|dylib)) \+ 0x([0-9a-fA-F]+)"
+)
 
 
 def load_lookup():
@@ -119,6 +128,7 @@ def self_test():
             "which is {}/anyandroid_shim.dll + 0x2010\n".format(directory)
             + "loader fault: stack 0x7ff6 [in {}/luanti_value.exe + 0xc3214]\n".format(directory)
             + "loader fault: stack 0x7ff6 [in {}/anyandroid_shim.dll + 0x2010]\n".format(directory)
+            + "loader fault: stack 0x7ff6 [in {}/libc++_shared.so + 0xfbe00]\n".format(directory)
         )
         lines = []
         import io
@@ -131,7 +141,8 @@ def self_test():
         wanted = [
             ("anyandroid_shim.dll + 0x2010 is shim_answer_public + 0x10", "an offset inside a function with a map beside it"),
             ("the map for luanti_value.exe was not found at", "a module whose map is absent, said by name"),
-            ("1 offset(s) of 3 are unresolved", "the count of offsets the absence leaves unresolved"),
+            ("the map for libc++_shared.so was not found at", "a shared object, whose map will never exist, named rather than dropped"),
+            ("2 offset(s) of 4 are unresolved", "the count of offsets the absences leave unresolved"),
         ]
         for needle, why in wanted:
             if any(needle in line for line in lines):
