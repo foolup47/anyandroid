@@ -4,8 +4,7 @@ Status: approved by Ayman on 2026-12-08, in his word "ابدا", after the TLS g
 and its record is docs/DECISIONS.md entries 114 to 117 with the spike itself, `spike/fsgate`, as the evidence;
 the tree is in 6b's B1 rather than in 6a's A1 - entries 621, 622 and 623 are B1's first three slices, 691 to 694
 the refusal census and the pair, and 706 to 709 the bench against native and the gate's worktree refusal - and of 6a's A1 to
-A5, three of the five have closure evidence and two do not: A1, A2 and A5 are closed on the entries the closure sentences
-below name, A3 and A4 are not closed, and 6b's B1 started at 621 before they closed (docs/DECISIONS.md entry 714).
+A5, five of the five have closure evidence: A1, A2 and A5 are closed on the entries the closure sentences below name, A3 and A4 are closed on 829 and 825, and 6b's B1 started at 621 before they closed (docs/DECISIONS.md entry 714).
 That sentence read "A1 is the open stage; 6b is not started" while all of that was true, and it is corrected here.
 The body below is the plan as it was written for that decision,
 unchanged except where it stated this document's own status, which read "proposal for Ayman to decide. No M6
@@ -31,12 +30,9 @@ minute later: A1 first, then A2's bionic surface, then A3's JNI, then A4's thunk
 target is the end of December 2026, mid-January 2027 is the outside limit, and a slip is reported the day it happens with
 its reason rather than at the end.
 
-What this document can say beside that date, without inventing one: the date names 6a's A1 to A5 and nothing in 6b. Three
-of the five have closure evidence - A1, A2 and A5, on the entries the closure sentences below name - and two do not: A3 and
-A4 are not closed. The work that filled December was 6b's B1, which started at 621 and which the date never named, so the
-reason A3 and A4 are open is that sequencing rather than a stop in the work: the standing instruction was to start each stage
-without waiting for the one before it. A reader comparing the date with the work should know that the December target was met
-for three of the five stages it named and not for two, and that the stage being cut now is outside it.
+What this document can say beside that date, without inventing one: the date names 6a's A1 to A5 and nothing in 6b. Five of the five have closure evidence - A1, A2 and A5 on the entries the closure sentences below name, and A3 and A4 are closed on 829 and 825. The work that filled December was 6b's B1, which started at 621 and which the date never named, so the
+reason A3 and A4 closed after the date rather than on it is that sequencing rather than a stop in the work: the standing instruction was to start each stage
+without waiting for the one before it. A reader comparing the date with the work should know that the December target was met on the date for A1, A2 and A5, with A3 and A4 closed after it, and that the stage being cut now is outside it.
 
 For 6b's B1 to B7 there is no date here and none is invented: the estimate is not in the tree, it was given to Ayman in the
 same conversation, and the project holds it rather than this file.
@@ -57,14 +53,13 @@ were read called two open stages closed (docs/DECISIONS.md entry 714).
   Windows: the fixture row is a `step_linux`, so only relocation is measured there, and the relocate row prints no relro
   lines.
 - **A2 is closed** on entry 361, "The GL group is declared, and that closes A2".
-- **A3 is not closed.** The nearest evidence is entry 396, a guest fixture of our own that calls back into Java, and its own
-  boundary says a fixture "is not a released application". Entry 234 was cited for this stage in an earlier version of these
-  sentences and says of its own fixture that it "is written and assembles, and it does not run yet". Nothing is behind four
-  of the pass sentence's clauses: a call from a native thread the guest created, a local reference freed correctly, an
-  exception raised natively that Java catches, and a global reference that survives its thread.
-- **A4 is not closed.** Entry 418 records the stage's date as 3 January 2027 and says "the stage's first real measurement of
-  its own subject has not started". Entry 480 is real and is the unwind half - the guest's own walker crossing a thunk - and
-  it is not the argument-shape list the pass sentence names, which no entry reports.
+- **A3 is closed** on entry 829, which states the four pass clauses against the entries that measure them: a call from a
+  native thread the guest created in 792, a local reference freed correctly in 791, an exception raised natively that Java
+  catches in 795, and a global reference that survives its thread in 790. The limit 396 raised stands as a limit rather than
+  as a reason to leave the clauses unstated: none of the four runs a released application.
+- **A4 is closed** on entry 825, which states the six shapes against 429, 430, 431 and 638's cold run, records item 4's
+  Windows half as an attempt behind a named limit, carries item 10 with its two open questions, and carries items 2, 5, 6, 7
+  and 11 with a price and a reason each.
 - **A5 is closed** on entry 597, which reports `row-luanti-value-host.sh` passing on the cold Windows run of 2026-12-19 with
   its five pin lines and the reproducible count of 1, and calls it the first cold run to show A5's Windows tuple green. It
   does not establish that the process finishes, which was 544's condition, and the five pin lines are quoted there in
