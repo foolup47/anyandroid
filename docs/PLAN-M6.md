@@ -55,8 +55,10 @@ were read called two open stages closed (docs/DECISIONS.md entry 714).
 - **A2 is closed** on entry 361, "The GL group is declared, and that closes A2".
 - **A3 is closed** on entry 829, which states the four pass clauses against the entries that measure them: a call from a
   native thread the guest created in 792, a local reference freed correctly in 791, an exception raised natively that Java
-  catches in 795, and a global reference that survives its thread in 790. The limit 396 raised stands as a limit rather than
-  as a reason to leave the clauses unstated: none of the four runs a released application.
+  catches in 795, and a global reference that survives its thread in 790's process-wide space, which 830 made reachable
+  through the interface: 790 measured the space below the naming layer and its own §7 says no attached thread had used a
+  global, and 830 is the cut that asked and fixed what refused it. The limit 396 raised stands as a limit rather than as a
+  reason to leave the clauses unstated: none of the four runs a released application.
 - **A4 is closed** on entry 825, which states the six shapes against 429, 430, 431 and 638's cold run, records item 4's
   Windows half as an attempt behind a named limit, carries item 10 with its two open questions, and carries items 2, 5, 6, 7
   and 11 with a price and a reason each.
