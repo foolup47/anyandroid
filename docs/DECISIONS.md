@@ -39729,3 +39729,46 @@ translator_accepted 2581600
 Executable tree: `3a328c4b4569456b` over 1179 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 832. Every offset a fault record carries resolves to a function from the map beside its module
+
+**1. Why this cut exists.** Entry 831 ended with a limit: it could say that the faulting instruction is a lock acquisition and that the word it writes is at a pointer the caller supplied, but not which lock, which call site, or which argument, because the runner's binaries cannot be built on this host. That limit was removable by our own tooling rather than a property of the problem, and this cut removes the reading half of it. The maps exist already: the shim's link writes one beside the DLL and the gate job uploads it, and 780 and 781 built the lookup that reads an MSVC map. What was missing was an instrument that reads a whole record rather than one offset, and maps for the two harness images the three return addresses come from.
+
+**2. The resolver reads the record, not one line of it.** `scripts/fault-functions.py` takes a fault file, finds every `module + 0xoffset` in it, and resolves each against the map beside that module. Both forms in the record match, the `which is <path> + 0x...` of the call and the `[in <path> + 0x...]` of a word on the stack, which is the form the three harness return addresses are printed in. It imports the parser from `scripts/shim-map-lookup.py` rather than copying it, so there is one reader of the map format in this tree and a fix to it is a fix to both. A module whose map is absent is not skipped and not left as a bare offset: the line names the path it looked at, the number of offsets that stay unresolved, and what they are, and a record holding no pair at all says so instead of printing nothing.
+
+**3. Its cases run on every host, and the wiring is where a dying row looks.** The resolver's own case builds a record and a map in a temporary directory and asserts three things: an offset inside a function whose map is beside it resolves to that function and a delta, a module whose map is absent is named as unresolved, and a record with no pair says so. The case runs inside the row that already runs the lookup's cases, so no row count changes and the instrument cannot stop working without the gate saying so. `scripts/fault-record.sh`, the line every dying row prints, now resolves the whole record beneath it, so the function names appear in the record a reader already reads rather than in a second file nobody opens.
+
+**4. The maps the harness needs, written by the link that writes the images.** The Windows gate job sets `-C link-arg=/MAP -C link-arg=/MAPINFO:EXPORTS` in its job environment, with `MSYS2_ARG_CONV_EXCL` set so MSYS2 does not rewrite the flag into a path, the failure 781 lost a cut to. It is job-level rather than per-step because the rows run the builds: a flag on one step would miss whichever row built the example. The job now also uploads the two harness images and their two maps, in two steps rather than one, because `if-no-files-found` is satisfied by any one path of a step and a missing map beside a present image would otherwise read as success.
+
+**5. What this cut does not establish, and the pass it stands on.** No function is named here for the shim's offset or for the three return addresses: the harness maps do not exist until the next gate-windows run, and this entry does not name a site it has not read. Nothing here says which lock, which call site, or which argument, and the `-gnu` question is exactly as 831 left it. What is established is that the instrument which answers those questions now exists, runs on this host, and refuses by name when the artifact it needs is absent. The executable tree changed, so this cut owes a full pass rather than standing on the previous one: 220 rows over 7 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row` in the log.
+
+**6. The diff, as files and line counts.** The diff is taken against 90a90a26cc844a59aec77bfae56c8a214eae19cd: `.github/workflows/native-loader.yml` P1 added, P2 deleted, `docs/DECISIONS.md` P3 added, P4 deleted, `scripts/fault-functions.py` P5 added, P6 deleted, `scripts/fault-record.sh` P7 added, P8 deleted, `scripts/row-p0-control-stops.sh` P9 added, P10 deleted. That is all 5 file(s) the cut touches: the job that writes and ships the maps, the record that resolves them, the resolver itself, the line every dying row prints, and the row that runs its cases.
+
+**What this entry does not establish.** That the resolver resolves the real maps: it has been run against a map written by its own case and against the shape of the MSVC format 781 established, not against a map from a Windows link. That the job-level `RUSTFLAGS` reaches the rows that build the examples, which the next gate-windows run measures rather than this host. And that the three return addresses resolve to anything in particular, which is the next cut's question and not this one's answer.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `e003e8a31b267214` over 1180 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
