@@ -39772,3 +39772,48 @@ translator_accepted 2581600
 Executable tree: `fda67629adf9690b` over 1180 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 833. The record's numbers are corrected against the artifacts, and A3's Windows limit is stated
+
+**1. Why this entry exists.** Three things the artifacts say were not in the record, each corrected here, and none of them is a code change. The first is the set of harness offsets on the tree this record stands on, which arrived after 831 was cut. The second is that A3's fourth clause is measured on Linux and cannot be measured on Windows by the row that measures it, so a closure sentence that names only the released-application limit leaves a reader waiting for a run that will never answer. The third is that the global fix did not move the four Windows reds or the eight page lines, which is an observation about the split rather than a result about the fix, and stating it as the latter would credit the fix with something it did not do.
+
+**2. The fourth triple, on this record's own tree.** 831 §1 listed three sets of harness return addresses and ended by calling 74710e85's set, in its own words, `which is the newest complete set and the one this entry treats as current`. 831 stands as it shipped, and this entry supersedes that sentence rather than editing it: 90a90a26's gate-windows run has now reported, and on tree 3a328c4b4569456b it prints the set below, so the sentence a reader quoted at 13:30 is still there to be found and the correction is here. It has now reported: job 161694705040, on tree 3a328c4b4569456b, prints `luanti_value.exe + 0xc3a74`, `p0_control.exe + 0xb9264` and `p0_control.exe + 0xbdf1c`, each 0x10 below the set 57a207bd printed on 74710e85. That is the set a reader on this tree needs, so 831 §1 now names it as current and this entry carries it with its run and its tree, which is the rule 831 §4 states. The shape and the counts are unchanged again: one site in `luanti_value`, two in `p0_control`, three of `p0-control-stops`' four faults from one site.
+
+**3. A3's fourth clause is measured on Linux, and no run will change that.** The fixture row that measures the crossing, `scripts/row-jni-guest-fixture.sh`, is declared in the gate as a `step_linux`, so no Windows job runs it: on Windows the gate reports it skipped with the reason that it builds a guest of our own and drives its call back into Java, including both refusal paths, and needs Linux. The reason is mechanical rather than incidental: the row builds its guest as an ELF object with the host compiler, and no Windows host does that. So the clause is measured where it is measured, and 830's sentence that the Windows job's coverage is the next run's to report was false in the way that matters, because no run reports it. What would measure it is the same fixture building a PE guest on a Windows host, which is a cut of its own and is not attempted here; naming it is the difference between a limit and a gap, and this entry names it rather than leaving a reader to wait.
+
+**4. A3's closure carries both limits, and the plan says so.** The closure sentence in `docs/PLAN-M6.md` named one limit, the released-application one from 396, and no other. It now names the Windows limit beside it, with the row that does not run there and the PE guest as the instrument that would measure it, because the plan is what a reader uses instead of this conversation. Nothing else in the closure moved: the four clauses, the entries that measure them, and the released-application limit are as 829 stated them.
+
+**5. The eight page lines are unchanged, and that is the split's fifth observation.** On the fix's own tree the page lines read as they did before it: six destinations in load module 0 at offset `0xfbe00`, two in snapshot module 0 at `0x7800` and `0x5800`, all committed `PAGE_EXECUTE_READ`. So the fix did not move the destinations, and the split now has a fifth observation. It is stated as an observation about the split and not as a result about the fix: a fix to the naming layer was never going to move where a guest's lock word lands, and a sentence that presented the same numbers as a finding about the fix would credit it with a measurement it did not make.
+
+**6. The pass.** This cut changes the plan and the record and no executable code, but `docs/PLAN-M6.md` is inside the tree the recipe hashes, so the tree changed and this cut owes a full pass rather than standing on 832's: 220 rows over 8 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row` in the log. Two of those chunks were killed by this host's command limit part-way through and were removed whole from their `pass: run` marker before the range was run again, so the log holds one run per range and nothing partial.
+
+**7. The diff, as files and line counts.** The diff is taken against a8dfa6c97dfc5b3fcfce704af038c296f012d880, which is 832 as it shipped: `docs/DECISIONS.md` 46 added, 1 deleted, `docs/PLAN-M6.md` 5 added, 2 deleted. That is all 2 file(s) the cut touches: the plan whose A3 closure sentence now carries the Windows limit, and the record that carries the fourth triple, the skip and the fifth observation.
+
+**What this entry does not establish.** That the PE guest can be built here or soon: it is named as the instrument and not attempted, and until it exists A3's fourth clause has no Windows measurement at all. That the fourth triple is the last one: the offsets move with every build of the crate, as 831 §4 now says, so a reader should expect a fifth set and check the tree before using these. And that the fifth observation is evidence about the fix in either direction: it says the destinations did not move, which is consistent with a fix that never touched them and with one that could not have.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `5520dba41f46153f` over 1180 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
