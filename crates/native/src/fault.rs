@@ -140,14 +140,14 @@ mod tests {
                 state: 0x1000,
                 protect: 0x02,
                 region: 0x1000,
-                module: None,
+                place: load::Place::Neither,
             },
             4,
             load::MAX_LINES,
         );
         assert_eq!(
             out,
-            "loader fault: the destination 0x7ff6dc187800 is committed, PAGE_READONLY (0x2), in a region of 0x1000 byte(s), in no module of the process snapshot; line 4 of at most 24, continued to the next handler\n"
+            "loader fault: the destination 0x7ff6dc187800 is committed, PAGE_READONLY (0x2), in a region of 0x1000 byte(s), in neither table; line 4 of at most 24, continued to the next handler\n"
         );
         let mut out = String::new();
         load::load_page_line(
@@ -157,14 +157,32 @@ mod tests {
                 state: 0x10000,
                 protect: 0x01,
                 region: 0x1000,
-                module: Some((3, 0xbe00)),
+                place: load::Place::Load(0, 0xfbe00),
             },
             4,
             load::MAX_LINES,
         );
         assert_eq!(
             out,
-            "loader fault: the destination 0x7ff691cb5800 is free, PAGE_NOACCESS (0x1), in a region of 0x1000 byte(s), in snapshot module 3 at offset 0xbe00; line 4 of at most 24, continued to the next handler\n"
+            "loader fault: the destination 0x7ff691cb5800 is free, PAGE_NOACCESS (0x1), in a region of 0x1000 byte(s), in load module 0 at offset 0xfbe00; line 4 of at most 24, continued to the next handler\n"
+        );
+        // The third answer: the snapshot, when the load table does not hold the address.
+        let mut out = String::new();
+        load::load_page_line(
+            &mut out,
+            0x7ff691cb5800,
+            load::Page {
+                state: 0x1000,
+                protect: 0x20,
+                region: 0x4e000,
+                place: load::Place::Snapshot(0, 0x7800),
+            },
+            4,
+            load::MAX_LINES,
+        );
+        assert_eq!(
+            out,
+            "loader fault: the destination 0x7ff691cb5800 is committed, PAGE_EXECUTE_READ (0x20), in a region of 0x4e000 byte(s), in snapshot module 0 at offset 0x7800; line 4 of at most 24, continued to the next handler\n"
         );
     }
 
@@ -347,6 +365,24 @@ pub mod load {
             String::from_utf8_lossy(&slot.name[..len]).to_string(),
             offset,
         ))
+    }
+
+    /// The load-table module an address falls in, as (index, offset), with no name and no allocation.
+    ///
+    /// The page line asks which image a destination is in, and the load table is the half that holds what the load path mapped
+    /// itself: an image the loader mapped would be in this table and not in the process snapshot taken at install
+    /// (docs/DECISIONS.md entry 827). Same shape as the snapshot resolver, for the same reason.
+    pub fn table_of(addr: usize) -> Option<(usize, usize)> {
+        let count = COUNT.load(Ordering::Relaxed).min(SLOTS);
+        let mut ranges = [(0usize, 0usize); SLOTS];
+        for (index, range) in ranges.iter_mut().enumerate().take(count) {
+            let slot = unsafe { &(*core::ptr::addr_of!(TABLE))[index] };
+            *range = (
+                slot.base.load(Ordering::Relaxed),
+                slot.end.load(Ordering::Relaxed),
+            );
+        }
+        resolve(&ranges[..count], addr)
     }
 
     /// Which range an address falls in, as (index, offset). Pure over a table of (base, end) pairs, so the decision the
@@ -536,7 +572,15 @@ pub mod load {
         pub state: u32,
         pub protect: u32,
         pub region: usize,
-        pub module: Option<(usize, usize)>,
+        pub place: Place,
+    }
+
+    /// Which table answered for the destination, and where: the load table first, because it is the one that holds what the
+    /// load path mapped, then the process snapshot, and neither when both come back empty.
+    pub enum Place {
+        Load(usize, usize),
+        Snapshot(usize, usize),
+        Neither,
     }
 
     /// The line that says what the destination page is, from what `VirtualQuery` returned for it.
@@ -556,7 +600,7 @@ pub mod load {
             state,
             protect,
             region,
-            module,
+            place,
         } = page;
         // The module the destination falls in, from the snapshot taken at install: the first direct answer this record has
         // ever given to "which image is this address in", because until now the destination was never resolved at all and
@@ -570,12 +614,15 @@ pub mod load {
             memory_state(state),
             memory_protection(protect)
         );
-        match module {
-            Some((index, offset)) => {
+        match place {
+            Place::Load(index, offset) => {
+                let _ = write!(out, ", in load module {index} at offset 0x{offset:x}");
+            }
+            Place::Snapshot(index, offset) => {
                 let _ = write!(out, ", in snapshot module {index} at offset 0x{offset:x}");
             }
-            None => {
-                let _ = write!(out, ", in no module of the process snapshot");
+            Place::Neither => {
+                let _ = write!(out, ", in neither table");
             }
         }
         let _ = writeln!(
@@ -1227,6 +1274,21 @@ pub mod win {
         }
     }
 
+    /// Which table holds the destination, asked in order: the load table first, the snapshot second, neither last.
+    ///
+    /// The load table holds what the load path mapped itself and the snapshot holds what the process had loaded at install, so
+    /// the order is the question: an address in the first is an image this runtime mapped, and an address in neither is an image
+    /// no table of ours knows (docs/DECISIONS.md entry 827).
+    pub fn place_of(addr: usize) -> super::load::Place {
+        if let Some((index, offset)) = super::load::table_of(addr) {
+            return super::load::Place::Load(index, offset);
+        }
+        match snapshot_of(addr) {
+            Some((index, offset)) => super::load::Place::Snapshot(index, offset),
+            None => super::load::Place::Neither,
+        }
+    }
+
     /// The snapshot module a destination falls in, as (index, offset), with no name and no allocation.
     ///
     /// The page line asks which image the destination is in, and until this function nothing in the record could answer: the
@@ -1488,7 +1550,7 @@ pub mod win {
                         state,
                         protect,
                         region,
-                        module: snapshot_of(destination),
+                        place: place_of(destination),
                     },
                     next,
                     MAX_LINES,
