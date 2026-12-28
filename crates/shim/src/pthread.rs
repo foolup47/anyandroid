@@ -119,28 +119,38 @@ fn trace_mutex(what: &str, m: *mut Mutex) {
         return;
     }
     let address = m as usize;
-    match describe_address(address) {
-        Some((module, offset, protection)) => {
+    let described = describe_address(address);
+    // The not-writable line is outside the branch that names a module on purpose. It sat inside it once, which made it
+    // unreachable on every host whose lookup answered nothing - the line that says "this is not a mutex" could not fire
+    // on the host where the fault happens (docs/DECISIONS.md entry 849). The host spells a permission in its own case, so
+    // both cases are read rather than one being assumed (entry 848).
+    let writable = described
+        .as_ref()
+        .map(|(_, _, protection, _)| protection.contains('w') || protection.contains('W'))
+        .unwrap_or(false);
+    match described {
+        Some((module, offset, protection, digest)) => {
             eprintln!(
-                "shim mutex: {what}({address:#x}) is {module} + {offset:#x}, committed {protection}"
+                "shim mutex: {what}({address:#x}) is {module} + {offset:#x}, committed {protection}, sha256 {digest}"
             );
-            // The host spells the permission in its own case: `/proc/self/maps` writes `rw-p` and a Windows protection name
-            // would be upper case, so both are read rather than one being assumed (docs/DECISIONS.md entry 848).
-            if !protection.contains('w') && !protection.contains('W') {
-                eprintln!(
-                    "shim mutex: {what} was handed an address that is not writable, so it is not a mutex: the compare-exchange there faults on the page rather than on the guest's own request"
-                );
-            }
         }
         None => eprintln!(
             "shim mutex: {what}({address:#x}) is in no mapping this host can name, so this build cannot say which module owns it"
         ),
     }
+    if !writable {
+        eprintln!(
+            "shim mutex: {what} was handed an address that is not writable, so it is not a mutex: the compare-exchange there faults on the page rather than on the guest's own request"
+        );
+    }
 }
 
-/// The module, offset and protection for an address, from the host's own map of the process.
+/// The module, offset, protection and digest for an address, from the host's own map of the process.
+///
+/// The digest is of the file the mapping names, so a line that says `libc++_shared.so + 0xfbe00` can be checked against the
+/// copy the run actually loaded rather than against a copy the reader assumes (docs/DECISIONS.md entries 847 and 849).
 #[cfg(target_os = "linux")]
-fn describe_address(address: usize) -> Option<(String, usize, String)> {
+fn describe_address(address: usize) -> Option<(String, usize, String, String)> {
     let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
     for line in maps.lines() {
         let mut fields = line.split_whitespace();
@@ -150,24 +160,106 @@ fn describe_address(address: usize) -> Option<(String, usize, String)> {
         let start = usize::from_str_radix(ends.next()?, 16).ok()?;
         let end = usize::from_str_radix(ends.next()?, 16).ok()?;
         if start <= address && address < end {
-            let module = match fields.last() {
+            let (module, digest) = match fields.last() {
                 Some(path) if path.starts_with('/') => {
-                    std::path::Path::new(path).file_name().map_or_else(
+                    let name = std::path::Path::new(path).file_name().map_or_else(
                         || path.to_string(),
-                        |name| name.to_string_lossy().into_owned(),
-                    )
+                        |file| file.to_string_lossy().into_owned(),
+                    );
+                    let digest = crate::sha256::file(std::path::Path::new(path))
+                        .unwrap_or_else(|why| format!("unreadable ({why})"));
+                    (name, digest)
                 }
-                _ => "an anonymous mapping".to_string(),
+                _ => ("an anonymous mapping".to_string(), "not-a-file".to_string()),
             };
-            return Some((module, address - start, protection));
+            return Some((module, address - start, protection, digest));
         }
     }
     None
 }
 
-#[cfg(not(target_os = "linux"))]
-fn describe_address(_address: usize) -> Option<(String, usize, String)> {
-    None
+/// The same answer on Windows: the page's committed protection from `VirtualQuery`, and the owning image's path from
+/// `GetModuleFileNameW` with the digest of that file.
+///
+/// This branch cannot be compiled or run on the host this cut was written on, and the entry says so rather than implying it
+/// was tested: what is checked here is the Linux branch and the digest, and the Windows branch is checked by the Windows
+/// job compiling it and by the first run that prints a line.
+#[cfg(target_os = "windows")]
+fn describe_address(address: usize) -> Option<(String, usize, String, String)> {
+    #[repr(C)]
+    struct MemoryBasicInformation {
+        base_address: usize,
+        allocation_base: usize,
+        allocation_protect: u32,
+        partition_id: u16,
+        region_size: usize,
+        state: u32,
+        protect: u32,
+        ty: u32,
+    }
+    extern "system" {
+        fn VirtualQuery(
+            address: usize,
+            buffer: *mut MemoryBasicInformation,
+            length: usize,
+        ) -> usize;
+        fn GetModuleFileNameW(module: usize, filename: *mut u16, size: u32) -> u32;
+    }
+    let mut information = MemoryBasicInformation {
+        base_address: 0,
+        allocation_base: 0,
+        allocation_protect: 0,
+        partition_id: 0,
+        region_size: 0,
+        state: 0,
+        protect: 0,
+        ty: 0,
+    };
+    let written = unsafe {
+        VirtualQuery(
+            address,
+            &mut information,
+            std::mem::size_of::<MemoryBasicInformation>(),
+        )
+    };
+    if written == 0 {
+        return None;
+    }
+    let protection = match information.protect & 0xff {
+        0x01 => "PAGE_NOACCESS",
+        0x02 => "PAGE_READONLY",
+        0x04 => "PAGE_READWRITE",
+        0x08 => "PAGE_WRITECOPY",
+        0x10 => "PAGE_EXECUTE",
+        0x20 => "PAGE_EXECUTE_READ",
+        0x40 => "PAGE_EXECUTE_READWRITE",
+        0x80 => "PAGE_EXECUTE_WRITECOPY",
+        _ => "an unrecognised protection",
+    }
+    .to_string();
+    let mut buffer = vec![0u16; 32768];
+    let length =
+        unsafe { GetModuleFileNameW(information.allocation_base, buffer.as_mut_ptr(), 32768) };
+    if length == 0 {
+        return Some((
+            "a mapping with no module behind it".to_string(),
+            address - information.allocation_base,
+            protection,
+            "not-a-file".to_string(),
+        ));
+    }
+    let path = String::from_utf16_lossy(&buffer[..length as usize]);
+    let name = std::path::Path::new(&path)
+        .file_name()
+        .map_or_else(|| path.clone(), |file| file.to_string_lossy().into_owned());
+    let digest = crate::sha256::file(std::path::Path::new(&path))
+        .unwrap_or_else(|why| format!("unreadable ({why})"));
+    Some((
+        name,
+        address - information.allocation_base,
+        protection,
+        digest,
+    ))
 }
 
 #[no_mangle]

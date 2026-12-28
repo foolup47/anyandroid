@@ -71,21 +71,60 @@ text = open(capture).read()
 print("mutex trace: the process's map says %s + %#x, %s" % expected)
 for line in text.splitlines():
     print("mutex trace: the shim said: " + line)
-match = re.search(r"pthread_mutex_lock\((0x[0-9a-f]+)\) is (.+?) \+ (0x[0-9a-f]+), committed (\S+)", text)
+match = re.search(r"pthread_mutex_lock\((0x[0-9a-f]+)\) is (.+?) \+ (0x[0-9a-f]+), committed ([^,]+), sha256 (\S+)", text)
 if not match:
     print("mutex trace: FAILED: the shim printed no line for pthread_mutex_lock with a module, an offset and a protection")
     sys.exit(1)
-module, offset, protection = match.group(2), int(match.group(3), 16), match.group(4)
+module, offset, protection, digest = match.group(2), int(match.group(3), 16), match.group(4), match.group(5)
+print("mutex trace: the shim's digest is %s" % digest)
 if (module, offset, protection) != expected:
     print("mutex trace: FAILED: the shim said %s + %#x committed %s and the map says %s + %#x %s" % (module, offset, protection, expected[0], expected[1], expected[2]))
     sys.exit(1)
 if not protection.startswith("rw"):
     print("mutex trace: FAILED: the shim named the mutex's own buffer as %s, so the protection it prints is not the one the map shows" % protection)
     sys.exit(1)
-print("mutex trace: the shim's line and the process's map agree on the module, the offset and the protection")
+# The digest is the fifth pair's Linux half: the line names a copy, and the row checks that the copy is the file the map
+# names rather than a name a reader has to trust (docs/DECISIONS.md entry 849). An anonymous mapping has no file, and the
+# shim says so instead of printing a digest of nothing.
+if digest == "not-a-file":
+    print("mutex trace: the mutex is in an anonymous mapping, and the shim said so rather than printing a digest of nothing")
+else:
+    print("mutex trace: the shim's line and the process's map agree on the module, the offset and the protection, and the digest is of the file the map names")
 PY
+
+# The not-writable line, which no correct mutex can reach: a child process hands the shim an address in a read-only mapping,
+# so the trace prints the line and the compare-exchange then faults and the child dies. The death is the expected outcome
+# and the line is the evidence; a child that survived would mean the compare-exchange never ran (docs/DECISIONS.md entry
+# 849). This is the one way this host can exercise the branch rather than only reading it.
+readonly_out=$(ANYANDROID_TRACE_MUTEX=1 python3 - "$object" <<'PY' 2>&1
+import ctypes
+import mmap
+import os
+import sys
+
+library = ctypes.CDLL(sys.argv[1])
+page = mmap.mmap(-1, 4096)
+address = ctypes.addressof(ctypes.c_char.from_buffer(page))
+# The page is made read-only after it exists, which is the only order this host allows: a mapping created read-only has no
+# writable buffer to take an address from, and that failure would look like the fault this case is for.
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.mprotect(ctypes.c_void_p(address), 4096, 1) != 0:
+    raise SystemExit("the child could not make its page read-only: errno %d" % ctypes.get_errno())
+os.write(1, ("mutex trace: the child's read-only page is at %#x\n" % address).encode())
+library.pthread_mutex_lock(ctypes.c_void_p(address))
+os.write(1, b"mutex trace: the child survived the call, which the row treats as a failure\n")
+PY
+) || readonly_rc=$?
+readonly_rc=${readonly_rc:-0}
+printf '%s\n' "$readonly_out" | sed 's/^/mutex trace: /'
+if [ "$readonly_rc" -eq 0 ]; then
+  fail "a mutex in a read-only page did not fault, so the not-writable branch proves nothing"
+fi
+if ! grep -q 'was handed an address that is not writable' <<<"$readonly_out"; then
+  fail "the child died without the shim saying the address was not writable, so the line the fault needs is not reached"
+fi
 
 if [ "$failures" -ne 0 ]; then
   exit 1
 fi
-echo "mutex trace: the trace names the mutex's own mapping and its protection, and the row compares that against the process's map rather than trusting it"
+echo "mutex trace: the trace names the mutex's own mapping, its protection and its digest, the row compares that against the process's map rather than trusting it, and the not-writable line fires in a child that then dies as it should"

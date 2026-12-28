@@ -40485,3 +40485,58 @@ translator_accepted 2581600
 Executable tree: `b858f490eb58468d` over 1189 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 849. The trace can now name a module on the host that faults, and the line that says "this is not a mutex" can fire
+
+**1. What was wrong, in the trace and in the recorder.** The trace 848 shipped could not name a module on the host that faults, and the recorder beside it named stack words as fault functions. Both are fixed here, and the second is the one a reader of the earlier entries was misled by. `describe_address` was compiled only for Linux, with a stub returning `None` everywhere else, so on Windows the trace printed `is in no mapping this host can name` - on the one host where the fault happens. Worse, the not-writable line sat inside the `Some(...)` arm, so a host whose lookup answered nothing could never print it, and on Linux it could only print for an address that was already named. The instrument looked like it answered the question and could not: that is a plausible-but-wrong instrument by this project's own standard, and it was caught by reading rather than by a run.
+
+**2. The Windows branch.** `describe_address` now has a Windows arm: `VirtualQuery` for the page's committed protection, `GetModuleFileNameW` on the allocation base for the owning image's path, the protection named rather than numbered, and the digest of that file. This arm cannot be compiled or run on the host this cut was written on, and the entry says so rather than implying otherwise: what is checked here is the Linux arm and the digest, and the Windows arm is checked by the Windows job compiling it and by the first run that prints a line. That is a real gap and it is written down as one.
+
+**3. The digest, and why it is computed here.** The trace now prints `sha256 <digest>` of the file the mapping names, so a line that says `libc++_shared.so + 0xfbe00` can be checked against the copy the run actually loaded. `crates/shim/src/sha256.rs` is a plain FIPS 180-4 implementation with the published vectors as its tests - the empty string, `abc`, and the fifty-six byte message - so a wrong round is red on the host that builds this crate. It is here rather than behind a new dependency because sixty lines of arithmetic is a smaller change than a crate, and a digest a reader cannot check is the mistake entry 847 made with a path.
+
+**4. The line that could not fire.** The not-writable line is now outside the branch that names a module, and it is exercised rather than read: `scripts/row-mutex-trace.sh` hands a child process a page it has made read-only with `mprotect`, calls the shim's lock on it, and requires the child to print the shim's own sentence and then die. A child that survived would mean the compare-exchange never ran, and the row reds on that too. Making the page read-only after it exists is deliberate: a mapping created read-only has no writable buffer to take an address from, and that failure would look like the fault this case is for - which is exactly what the first version of the case did.
+
+**5. The fifth pair, half of it.** The row now compares the digest the shim prints against the file the process's own map names, so the module a reader sees and the module the trace resolved are checked against bytes rather than against a path. The other half - the module the fault table names against the module the instrument resolves - needs a Windows run, and stays owed with the Windows arm.
+
+**6. The artifacts for the disassembly question.** The harness executables and their maps are already published by the `harness-exes` and `harness-maps` steps of the `gate-windows` job, so `luanti_value.exe + 0xc3a74` can be read from the artifacts of any run that reached the gate. Nothing in this cut changes that; it is stated because the question it answers is still open, and an open question with no artifact is a question nobody can close.
+
+**7. The pass.** The tree changed: the shim's trace and its digest module, the row that exercises the branch, and this record. 224 rows over 6 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all six ranges it accepted, and no `last complete row` in the log.
+
+**8. The diff, as files and line counts.** The diff is taken against ec88a9d85aa3e246a0ae11470cc9aa66cabfc008: `crates/shim/src/lib.rs` 1 added, 0 deleted, `crates/shim/src/pthread.rs` 113 added, 21 deleted, `crates/shim/src/sha256.rs` 118 added, 0 deleted, `docs/DECISIONS.md` 55 added, 0 deleted, `scripts/fault-functions.py` 37 added, 8 deleted, `scripts/row-mutex-trace.sh` 43 added, 4 deleted. That is all 6 file(s) the cut touches: the record, the trace and its Windows arm, the digest it prints, the recorder that labels what it resolves, and the row that exercises the branch no correct mutex reaches.
+
+**9. What this entry supersedes, and why it is a supersession rather than an edit.** Entry 844 is pushed, so a reader could already have quoted it. Its fourth section says, and this is the whole sentence: "**4. What the two named sites are.** The Windows run's own map named `p0_control.exe + 0xb9264` as `std::sys::pal::windows::to_u16s::inner + 0xb4` and `p0_control.exe + 0xbdf1c` as `std::sys::stdio::windows::Stderr ... write_all + 0x7c`. A path conversion in std's Windows layer and a stderr write, both of which take a lock. That is consistent with a fault that is a lock acquisition on a word the caller supplied, and it narrows the question from four shim call sites to two std paths. It does not say which of them it is: a path conversion receiving a pointer into text and a stderr write doing it are different defects, and the record should say which before anyone changes code." That sentence is wrong and is replaced by this section.
+
+Those addresses are not fault sites and not call sites into the shim. `luanti_value.exe + 0xc3a74` is a `90 nop` after a `call` at 0xc3a6f into a `Vec<u16>` push loop in the harness's own executable; `p0_control.exe + 0xb9264` is the same shape on the return from `Vec<u16>::extend_desugared<EncodeWide>`; `p0_control.exe + 0xbdf1c` is `mov %rdx,%r15` on the return from std's Windows write. `luanti_value.exe`'s import table holds no `anyandroid_shim` entry at all, so no frame in that image can be the shim's caller. They are words on the stack that happen to fall inside a known module, which is what the UTF-16 path conversion every Windows program runs leaves there - and that is also why the same symbol appeared in two different images.
+
+What the record does now, in place of naming them: `scripts/fault-functions.py` tells the three kinds of address apart by the words the handler writes before each one. The exception's instruction pointer is printed as `the faulting instruction`; an address inside a `[in ...]` pair is printed as `a stack word`; anything the record does not label is printed as `an address whose kind the record does not say`. A stack word is never printed on the line a reader will quote as the fault site. The destination itself was never a heuristic - `crates/native/src/fault.rs` reads it from `information[1]`, the access violation's own operand address - so what was wrong was the attribution beside it, not the address.
+
+**10. The mutation that proves the row can fail for the reason it names.** The row's two conditions are that the child dies and that the shim printed the sentence, and a row with two conditions can pass for the wrong reason if one of them never fires. So the sentence was removed from `crates/shim/src/pthread.rs`, the shim rebuilt, and the row run: it failed with `the child died without the shim saying the address was not writable, so the line the fault needs is not reached`, exit 1. The sentence was then restored from the commit, the shim rebuilt, and the row passed again. The mutation was run on this host because the verifier's sandbox has no Rust toolchain, and nothing of it ships: the file is at its committed content and the worktree is clean.
+
+**What this entry does not establish.** That the Windows arm works: it is uncompiled here, and the entry says so. That the digest on Windows is of the right file: the arm reads the path `GetModuleFileNameW` returns and digests that file, and no run has printed it yet. And that the trace now explains the fault: it names where the pointer lands on the host that runs it, and the host that faults has still to print one line.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `8ad0f3169213cdb8` over 1190 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

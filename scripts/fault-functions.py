@@ -49,11 +49,33 @@ def load_lookup():
     return module
 
 
+# The three kinds of address a record can carry, told apart by the words the handler writes before them. The exception's
+# instruction pointer is where the fault happened; the operand address is what the instruction wrote; and a `[in ...]` pair
+# is a word on the stack. A stack word that happens to fall inside a module is not a fault function: printing it as one is
+# how `luanti_value.exe + 0xc3a74` came to be quoted as the site of a fault when it is a `90 nop` in std's own I/O path
+# (docs/DECISIONS.md entry 849).
+STACK = re.compile(r"\[in ")
+INSTRUCTION = re.compile(r"which is ")
+KIND_INSTRUCTION = "the faulting instruction"
+KIND_STACK = "a stack word"
+KIND_UNKNOWN = "an address whose kind the record does not say"
+
+
+def kind_of(text, start):
+    """Which of the three kinds the pair at `start` is, from the words the handler wrote before it."""
+    before = text[max(0, start - 64):start]
+    if STACK.search(before):
+        return KIND_STACK
+    if INSTRUCTION.search(before):
+        return KIND_INSTRUCTION
+    return KIND_UNKNOWN
+
+
 def pairs(text):
-    """[(module, offset)] in the order the record holds them, one entry per occurrence."""
+    """[(module, offset, kind)] in the order the record holds them, one entry per occurrence."""
     found = []
     for match in PAIR.finditer(text):
-        found.append((match.group(1), int(match.group(2), 16)))
+        found.append((match.group(1), int(match.group(2), 16), kind_of(text, match.start())))
     return found
 
 
@@ -78,8 +100,8 @@ def report(text, extra):
         return 0
     lookup = load_lookup()
     by_module = {}
-    for module, offset in found:
-        by_module.setdefault(module, []).append(offset)
+    for module, offset, kind in found:
+        by_module.setdefault(module, []).append((offset, kind))
     unresolved = 0
     for module in by_module:
         offsets = by_module[module]
@@ -89,13 +111,19 @@ def report(text, extra):
             unresolved += len(offsets)
             print(
                 "fault functions: the map for {} was not found at {}, so its {} offset(s) stay offsets: {}".format(
-                    name, module + ".map", len(offsets), ", ".join("0x{:x}".format(o) for o in offsets)
+                    name, module + ".map", len(offsets), ", ".join("0x{:x}".format(o) for o, _ in offsets)
                 )
             )
             continue
-        for offset in offsets:
+        for offset, kind in offsets:
             answer = lookup.lookup(path, offset)
-            print("fault functions: {} + 0x{:x} is {}, by the map at {}".format(name, offset, answer, path))
+            # The kind leads the line, so the line a reader quotes as the fault site is the one that says it is the faulting
+            # instruction, and a stack word says so in the same breath (docs/DECISIONS.md entry 849).
+            print(
+                "fault functions: {} {} + 0x{:x} is {}, by the map at {}".format(
+                    kind, name, offset, answer, path
+                )
+            )
     if unresolved:
         print("fault functions: {} offset(s) of {} are unresolved because no map was beside the module".format(
             unresolved, len(found)))
@@ -139,7 +167,8 @@ def self_test():
             report(record, [])
         lines = buffer.getvalue().splitlines()
         wanted = [
-            ("anyandroid_shim.dll + 0x2010 is shim_answer_public + 0x10", "an offset inside a function with a map beside it"),
+            ("the faulting instruction anyandroid_shim.dll + 0x2010 is shim_answer_public + 0x10", "the faulting instruction, labelled as the fault site"),
+            ("a stack word anyandroid_shim.dll + 0x2010 is shim_answer_public + 0x10", "a stack word inside a module with a map, labelled as a stack word and not as the fault site"),
             ("the map for luanti_value.exe was not found at", "a module whose map is absent, said by name"),
             ("the map for libc++_shared.so was not found at", "a shared object, whose map will never exist, named rather than dropped"),
             ("2 offset(s) of 4 are unresolved", "the count of offsets the absences leave unresolved"),

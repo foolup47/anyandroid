@@ -18,6 +18,7 @@ mod looper;
 #[allow(dead_code)]
 mod posixfile;
 mod pthread;
+mod sha256;
 mod stdio;
 mod window;
 mod zstd_trace;
