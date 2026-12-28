@@ -40391,3 +40391,50 @@ translator_accepted 2581600
 Executable tree: `e592e0101ed914a4` over 1185 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 847. The protection a page carries and the protection its own image asks for, printed together
+
+**1. What this cut does and does not do.** It puts the protection a page carries and the protection its own image asks for together, in one instrument, so a reader can see both sides of the question the four reds raise. It adds the instrument that answers the first question the four reds raise: for one address, what protection this loader commits and what the image's own headers ask for. It does not change the behaviour of any of the four rows. None of the four has changed behaviour in this cut, and saying that plainly is the point: the next reader must not take an instrument for a fix.
+
+**2. The instrument.** `scripts/section-protection.py` takes an image and one or more module-relative addresses and prints, for each, the program-header segment that covers it with the protection this loader commits for that segment, using the same rule as `prot_from_flags` in `crates/native/src/lib.rs`, and the section that covers it with its own flags. It reads ELF and PE, because the two snapshot-module destinations belong to the harness executables, which are PE and are built only on Windows. When a section is writable and the committed protection is not, it prints a disagreement and exits non-zero.
+
+**3. What it measured on the copy the run loaded.** The load module is `lib/x86_64/libc++_shared.so` from the pinned APK - the x86_64 copy, which is the one the run loaded, not the arm64 one this entry first read by mistake: gate-windows on 9331481c names that path at base 0x22914350000, and the record's destination 0x2291444be00 minus that base is 0xfbe00 exactly. The copy is 1,390,752 bytes with sha256 `39faf2d59346e65a18980f207794fab2f1faff8a8de3f087b8319a181fa16fbd`, which is the digest the run prints, so the file this entry read and the file the run mapped are the same file and that is checked by digest rather than by a path someone typed. In that copy the segment covering the address is the file's `PT_LOAD` with flags `0x5`, so this loader commits `RX`, the section covering it is `.text` with flags `0x6`, allocated and executable and not writable, and the bytes at the address are `1d498b764089dfe8`, which is not an instruction boundary: `1d 49 8b 76 40` decodes as `sbb eax, 0x76408b49` and the first `e8` call byte is at 0xfbe05, so the store landed inside an instruction rather than on one, and a reader who disassembles from 0xfbe00 reads a misaligned stream. The two sides agree, so for the load module this is not the first case - we did not assign read-only where the image asked writable - and the destination of the write is instruction bytes inside the library's text. That points at the address the shim's compare-exchange was given rather than at how the section was mapped, and it is a hypothesis, not a conclusion: the same instrument on the harness executables, run on the Windows host that has them, is what settles the two snapshot-module destinations. The arm64 copy of the same library, for a reader who wants the contrast, is 1,423,696 bytes, sha256 `b5d97c38a728afe28d341cda3369f512d35eaf9c680c1b0563cd6a63e395230f`, and its bytes at the same offset are `3f2303d5ffc301d1`, which is `paciasp; sub sp, sp, #0x70` - a different architecture's code at an offset this run never read, and the reason a digest belongs beside every module a reader names.
+
+**4. The row that keeps it honest.** `scripts/row-section-protection.sh` builds the shim object this host can build and reads two addresses in it: the middle of `.text`, which must come back not writable with an `RX` commit, and the middle of a writable data section, which must come back writable with an `RW` commit. An instrument that answered one way for every address would be red on the second, and an address no segment covers must exit non-zero rather than print nothing. The row says which of the two it printed, so a host that cannot build the object prints a skip with its reason instead of a pass on nothing.
+
+**5. The small thing folded in, and the two false answers it produced before it was right.** The placement's candidate list is now read with the destination skipped, so a second placement call no longer offers the copy back as its own source and prints a `cp` same-file error in front of the real line, which is what the Windows run of 2026-12-29 did. Skipping it alone was worse than the error: a caller whose only candidate is the destination was told no map had been placed while the map sat in place. Reporting that as placed was worse again, because a destination nobody named is not proof of anything - a restored build cache leaves a map from another build at exactly that path, and the fault record would then resolve an address against the wrong image and print a wrong function name as an answer. The rule now is that a destination is reported as placed only when the caller named that path as its own candidate, and the line carries the destination's sha256 and its size so a stale map is visible in the log even when it is accepted. A destination nobody named is refused with its digest, its size and the words `was not verified`, and the script says why: a false red is cheaper than a wrong symbol name. The self-test carries that case, and it took three tries to put it where it belongs: the first version sat at a temporary path outside `target`, so the script's own search never found it and the case exercised the branch that finds nothing rather than the branch a restored build cache leaves. It now creates `target/place-self-test-<pid>/stale.exe` with a stale `.map` beside it, runs the script with no candidate named, prints both the refusal and the sha256 the refusal carries into the log, and removes the directory afterwards. The difference between a candidate the caller named and one the search produced is now a flag rather than a coincidence of paths: a path the search found can be the destination itself, and reporting that as `the caller named that path as its own candidate` was a sentence false about its own run.
+
+**6. Two facts for the next reader.** `cold-windows` is still skipped, so 823's cold fix remains unexercised by the job it was written for. And the fixture row of entry 846 does not catch the ordering defect: the self-test case and the order row do, which the verifier established by mutation. Neither fact is changed by this cut, and both are written here so a later reader does not credit the wrong row.
+
+**7. The pass.** The tree changed: the instrument, its row, the gate's row list, the workflow step that runs the row, the placement's candidate list, and this record. 223 rows over 6 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all six ranges it accepted, and no `last complete row` in the log.
+
+**8. The diff, as files and line counts.** The diff is taken against 889b00e374cdc7a03b19c6f6ab1c24234b0a8c4f: `.github/workflows/ci.yml` 3 added, 0 deleted, `docs/DECISIONS.md` 47 added, 0 deleted, `scripts/gate.sh` 3 added, 0 deleted, `scripts/place-example-map.sh` 50 added, 1 deleted, `scripts/row-section-protection.sh` 107 added, 0 deleted, `scripts/section-protection.py` 172 added, 0 deleted. That is all 6 file(s) the cut touches: the record, the workflow step, the gate's row list, the placement's in-place rule and its self-test case, and the instrument with its row.
+
+**What this entry does not establish.** Which of the two cases the snapshot-module destinations are in: their image is a PE built on Windows, and no run has read it. That the disagreement check fires on a real image: it is exercised on the object this host builds, whose two sides agree, and the disagreement branch is proven only by reading it. And that the shim's compare-exchange is where the defect is: the load module's own headers say read-only and the bytes there are code, which narrows the question to the address the write was given and does not answer it.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `e6b0822ca37c25e9` over 1187 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

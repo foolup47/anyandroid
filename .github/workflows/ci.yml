@@ -844,6 +844,9 @@ jobs:
       # (docs/DECISIONS.md entry 846).
       - name: The placement decides an image from the file that exists
         run: bash scripts/ci-log.sh bash scripts/row-map-order-case.sh
+      # The protection a page carries against the protection the image asks for, side by side (docs/DECISIONS.md entry 847).
+      - name: A page's protection and the image's own header
+        run: bash scripts/ci-log.sh bash scripts/row-section-protection.sh
       # The names the shim aliases, asked of the Windows CRT in both forms (docs/DECISIONS.md entry 744).
       - name: The aliased names, asked of the host CRT and checked in the image
         run: bash scripts/ci-log.sh bash scripts/row-shim-host-names.sh

@@ -736,6 +736,9 @@ step bash scripts/row-map-name-agreement.sh
 # The placement's order - `.exe` before the bare name - is only tested by the case where both names exist, and a self-test
 # that passed under either order would leave it untested (entry 846).
 step bash scripts/row-map-order-case.sh
+# The protection a page carries and the protection the image's own headers ask for, printed side by side for one address
+# (entry 847).
+step bash scripts/row-section-protection.sh
 # The names the shim aliases, asked of the Windows CRT in both forms, and checked as exports of the built DLL (entry 744).
 step bash scripts/row-shim-host-names.sh
 # No row may discard a build's reason: the shapes that cost a Windows run are refused (entry 745).

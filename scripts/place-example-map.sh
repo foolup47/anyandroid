@@ -53,10 +53,31 @@ if [ "${1:-}" = "--self-test" ]; then
   if ! bash "$0" "$d/out/bare" - "$d/elsewhere/bare.map" > /dev/null || [ ! -f "$d/out/bare.exe.map" ]; then
     echo "place map: FAILED: an image named without .exe, with both names on disk, did not get its map at bare.exe.map"; exit 1
   fi
+  # The case a restored build cache leaves behind: a map already at the destination that nobody named as a candidate. It
+  # must not be reported as placed, because its bytes are from another build and the resolver would name a function from
+  # that build (docs/DECISIONS.md entry 847).
+  # The case a restored build cache leaves behind, and it has to be under `target` because that is where the script's own
+  # search looks: a stale map anywhere else takes the branch that finds nothing at all, which is a different case and the
+  # one that let this go untested (docs/DECISIONS.md entry 847).
+  stale_dir=target/place-self-test-$$
+  mkdir -p "$stale_dir"
+  printf 'stale map from another build\n' > "$stale_dir/stale.exe.map"
+  : > "$stale_dir/stale.exe"
+  stale_out=$(bash "$0" "$stale_dir/stale.exe" 2>&1) || true
+  printf '%s\n' "$stale_out" | sed 's/^/place map: self-test: /'
+  if bash "$0" "$stale_dir/stale.exe" > /dev/null 2>&1; then
+    rm -rf "$stale_dir"
+    echo "place map: FAILED: a map the search found at the destination, with no candidate named, was reported as placed"; exit 1
+  fi
+  if ! grep -q 'was not verified' <<<"$stale_out"; then
+    rm -rf "$stale_dir"
+    echo "place map: FAILED: the stale destination was refused without saying it was not verified"; exit 1
+  fi
+  rm -rf "$stale_dir"
   if [ -f "$d/out/bare.map" ]; then
     echo "place map: FAILED: the destination was bare.map, which is the name a reader of a .exe module never asks for"; exit 1
   fi
-  echo "place map: foo.map and foo.exe.map are both placed beside foo.exe, demo.map beside demo, another image's map is not, and an image named without .exe is decided by the file that exists"
+  echo "place map: foo.map and foo.exe.map are both placed beside foo.exe, demo.map beside demo, another image's map is not, an image named without .exe is decided by the file that exists, and a map already at the destination that nobody named is not reported as placed"
   exit 0
 fi
 
@@ -88,7 +109,12 @@ fi
 
 base=$(basename "$image")
 stripped=${base%.exe}
+# Whether the caller named the candidates or the search produced them. The two are not the same evidence: a path the search
+# found can be the destination itself, and reporting that as "the caller named it" is a sentence that is false about its
+# own run (docs/DECISIONS.md entry 847).
+named=0
 if [ $# -gt 0 ]; then
+  named=1
   candidates=$*
 else
   candidates=$(
@@ -99,7 +125,17 @@ else
   )
 fi
 
+already_there=0
 for candidate in $candidates; do
+  # The destination is one of the names a search finds, so a run that placed the map once and looked again offers the copy
+  # back as its own source: `cp` refuses that as the same file and prints an error in front of the real line, which is what
+  # the second placement call did on the Windows run of 2026-12-29. Skipping it is not the whole answer: a caller whose
+  # only candidate is the destination was then told no map was placed while the map sat in place, which is a false absence
+  # and worse than the error it replaced (docs/DECISIONS.md entry 847).
+  if [ "$candidate" = "$destination" ]; then
+    already_there=1
+    continue
+  fi
   case "$(basename "$candidate")" in
     "$base.map" | "$stripped.map")
       if cp -f "$candidate" "$destination"; then
@@ -109,5 +145,18 @@ for candidate in $candidates; do
       ;;
   esac
 done
+# A map already at the destination is only reported as placed when the caller named it as its own candidate: that is the
+# one case where the bytes there are known to be the bytes it asked for. A destination nobody named is not proof of
+# anything - a restored build cache leaves a map from another build at exactly that path, and accepting it would let the
+# fault record resolve an address against the wrong image and print a wrong function name as an answer. A false red is
+# cheaper than a wrong symbol name (docs/DECISIONS.md entry 847).
+if [ "$already_there" = 1 ] && [ "$named" = 1 ] && [ -f "$destination" ]; then
+  echo "place map: $destination is already in place: sha256 $(sha256sum "$destination" | cut -d' ' -f1), $(wc -c < "$destination" | tr -d ' ') byte(s), and the caller named that path as its own candidate"
+  exit 0
+fi
+if [ -f "$destination" ]; then
+  echo "place map: the map beside $image was not verified: $destination is sha256 $(sha256sum "$destination" | cut -d' ' -f1), $(wc -c < "$destination" | tr -d ' ') byte(s), and no candidate the caller named has those bytes, so a map from another build would be accepted as this image's"
+  exit 1
+fi
 echo "place map: none of the maps written is this image's ($base), so no map was placed beside $image"
 exit 1
