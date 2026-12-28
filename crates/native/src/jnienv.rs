@@ -67,6 +67,38 @@ pub fn shown(reference: u64) -> u64 {
     reference & INDEX_MASK
 }
 
+/// The process-wide table a global reference's name indexes: one entry per global name, holding the VM's own handle for
+/// the object. It is shared by every environment in the process, because a global reference belongs to the process rather
+/// than to the environment that issued it (docs/DECISIONS.md entries 790 and 830).
+fn global_names() -> &'static std::sync::Mutex<Vec<refs::Handle>> {
+    static NAMES: OnceLock<std::sync::Mutex<Vec<refs::Handle>>> = OnceLock::new();
+    NAMES.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+/// Name a global handle in the process-wide space.
+fn global_name(handle: refs::Handle) -> u64 {
+    let mut names = global_names()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    names.push(handle);
+    (Env::GLOBAL_SPACE << INDEX_BITS) | names.len() as u64
+}
+
+/// The handle a process-wide name stands for, refused when no environment in this process issued it.
+fn global_handle(reference: u64) -> Result<Option<refs::Handle>, String> {
+    let names = global_names()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match names.get(shown(reference).wrapping_sub(1) as usize) {
+        Some(handle) => Ok(Some(*handle)),
+        None => Err(format!(
+            "reference {} was never issued as a global reference in this process, which has issued {}",
+            shown(reference),
+            names.len()
+        )),
+    }
+}
+
 /// The interface version this environment reports: JNI 1.6, the one `GetVersion` answers with.
 pub const JNI_VERSION_1_6: i32 = 0x0001_0006;
 
@@ -679,7 +711,7 @@ entry is not one of them",
             .object(handle)
             .map_err(|e| unusable(reference, e))?;
         let handle = self.refs.issue_global(object);
-        Ok(Some(self.name(handle)))
+        Ok(Some(global_name(handle)))
     }
 
     /// `void DeleteGlobalRef(JNIEnv *env, jobject obj)`: free a global reference and take its object back to the heap
@@ -1225,6 +1257,12 @@ NoSuchFieldError"
         table()
     }
 
+    /// The id the process-wide reference space carries: environments are numbered from one, so zero is free, and a global
+    /// reference's name goes in this space rather than in the issuing environment's. Before this, a global's name carried
+    /// the id of the environment that issued it and every other environment refused it at the id check below, so the
+    /// process-wide space 790 built was reachable by a `Handle` and by no guest (docs/DECISIONS.md entry 830).
+    const GLOBAL_SPACE: u64 = 0;
+
     /// The name a reference is known by: one plus its index in `issued`.
     fn name(&mut self, handle: refs::Handle) -> u64 {
         self.issued.push(handle);
@@ -1235,6 +1273,12 @@ NoSuchFieldError"
     fn handle(&self, reference: u64) -> Result<Option<refs::Handle>, String> {
         if reference == 0 {
             return Ok(None);
+        }
+        if reference >> INDEX_BITS == Env::GLOBAL_SPACE {
+            // A global reference belongs to the process, so its name is resolved against the process's own table and not
+            // against this environment's. A local from another environment still fails the check below, which is 792's
+            // refusal and must keep refusing (docs/DECISIONS.md entries 790 and 830).
+            return global_handle(reference);
         }
         if reference >> INDEX_BITS != self.id {
             return Err(format!(
