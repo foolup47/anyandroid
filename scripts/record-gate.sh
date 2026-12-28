@@ -18,6 +18,20 @@ trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
+# One base for every record row that compares the record with an earlier state, computed here rather than by each row. A row
+# that picks its own fallback picks a wrong one in silence: `HEAD~1` cannot see an edit made across two commits, and
+# `origin/main` is HEAD in CI, so the row compares the record with itself and reports it unchanged. The order is the push's
+# own base first, then where the cut branched from the remote, then the previous commit, and each is named in the rows' own
+# output so a reader sees which was used (docs/DECISIONS.md entry 837).
+if [ -n "${GITHUB_EVENT_BEFORE:-}" ] && [ "$(printf '%s' "$GITHUB_EVENT_BEFORE" | tr -d '0')" != "" ]; then
+  ENTRY_BASE=$GITHUB_EVENT_BEFORE
+elif [ "$(git rev-parse HEAD)" != "$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD~1)" ]; then
+  ENTRY_BASE=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD~1)
+else
+  ENTRY_BASE=$(git rev-parse HEAD~1)
+fi
+export ENTRY_BASE
+
 ROWS=(
   "python3 scripts/row-entry-newest-block.py"
   "python3 scripts/entry-cold-gate.py"

@@ -20,11 +20,22 @@ row reported green on both while the edit sat one commit back (docs/DECISIONS.md
 usage: row-entry-history.py [--base SHA] [--self-test]
 """
 import difflib
+import importlib.util
+import os
 import re
 import subprocess
 import sys
 
 HEADING = re.compile(r"^## \d+\.")
+
+
+def entry_base_module():
+    """The one resolver of a record row's base, imported by path because its file name has a dash."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location("entry_base", os.path.join(here, "entry-base.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def newest_start(lines):
@@ -33,17 +44,6 @@ def newest_start(lines):
         if HEADING.match(line):
             start = i
     return start
-
-
-def base_sha(explicit):
-    """The commit the cut is pushed on: the caller's `--base`, else the remote's main."""
-    if explicit:
-        return explicit
-    try:
-        return subprocess.run(["git", "rev-parse", "--verify", "origin/main"],
-                              capture_output=True, text=True, check=True).stdout.strip()
-    except subprocess.CalledProcessError:
-        return None
 
 
 def compare(base, path="docs/DECISIONS.md"):
@@ -119,6 +119,15 @@ def self_test():
             else:
                 print("entry history: FAILED: the two-commit edit gave %d unquoted line(s), not 1" % len(unquoted))
                 failures += 1
+            # The third case: a base that is HEAD itself. That is what `origin/main` resolves to in CI, and the guard has
+            # to refuse it rather than let the row report the record unchanged.
+            head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=directory, capture_output=True, text=True, check=True).stdout.strip()
+            problem = entry_base_module().guard(head)
+            if problem and "is the commit being checked" in problem:
+                print("entry history: a base that is HEAD is refused, which is the case CI would otherwise report as unchanged")
+            else:
+                print("entry history: FAILED: a base that is HEAD was not refused: %r" % (problem,))
+                failures += 1
             unquoted_one, _ = compare(edit)
             if unquoted_one == []:
                 print("entry history: and it is invisible to a check whose base is the previous commit, which is the defect this row now refuses")
@@ -141,16 +150,21 @@ def main():
     explicit = None
     if "--base" in args:
         explicit = args[args.index("--base") + 1]
-    base = base_sha(explicit)
+    shared = entry_base_module()
+    base, how = shared.resolve(explicit)
     if not base:
-        print("entry history: FAILED: there is no origin/main and no --base in this clone, so this row cannot see what changed above the newest block and will not report on it")
+        print("entry history: FAILED: %s" % how)
+        return 1
+    problem = shared.guard(base)
+    if problem:
+        print("entry history: FAILED: %s" % problem)
         return 1
     unquoted, above = compare(base)
     if unquoted is None:
         print("entry history: FAILED: %s does not resolve to a commit holding docs/DECISIONS.md, so this row cannot see what changed above the newest block" % base)
         return 1
     if not unquoted and not above:
-        print("entry history: the entries are unchanged from %s, so nothing above the newest block moved" % base[:12])
+        print("entry history: the entries are unchanged from %s (%s, %s commit(s) before HEAD), so nothing above the newest block moved" % (base[:12], how, shared.distance(base)))
         return 0
     exempt_from = newest_start(old) + 1
     matcher = difflib.SequenceMatcher(a=old, b=new, autojunk=False)
@@ -176,7 +190,7 @@ def main():
         for n, text in unquoted[:10]:
             print("entry history:   line %d was: %s" % (n, text[:140]))
         return 1
-    print("entry history: %d line(s) above the newest entry block changed since %s, and every one is quoted by the new entries" % (above, base[:12]))
+    print("entry history: %d line(s) above the newest entry block changed since %s (%s, %s commit(s) before HEAD), and every one is quoted by the new entries" % (above, base[:12], how, shared.distance(base)))
     return 0
 
 

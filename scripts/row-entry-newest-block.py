@@ -9,24 +9,46 @@ entry's heading, unless the newest entry names the entry it amends and quotes th
 
 usage: row-entry-newest-block.py
 """
+import importlib.util
+import os
 import re
 import subprocess
 import sys
+
+
+def entry_base_module():
+    """The one resolver of a record row's base, imported by path because its file name has a dash."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location("entry_base", os.path.join(here, "entry-base.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 HEADING = re.compile(r"^## (\d+)\.")
 
 
 def main():
+    args = sys.argv[1:]
+    explicit = args[args.index("--base") + 1] if "--base" in args else None
+    shared = entry_base_module()
+    base, how = shared.resolve(explicit)
+    if not base:
+        print("entry block: FAILED: %s" % how)
+        return 1
+    problem = shared.guard(base)
+    if problem:
+        print("entry block: FAILED: %s" % problem)
+        return 1
     try:
-        previous = subprocess.run(["git", "show", "HEAD~1:docs/DECISIONS.md"], capture_output=True,
+        previous = subprocess.run(["git", "show", "%s:docs/DECISIONS.md" % base], capture_output=True,
                                   text=True, encoding="utf-8", check=True).stdout
     except subprocess.CalledProcessError:
-        print("entry block: FAILED: there is no HEAD~1 in this clone, so this row cannot see what changed above the newest block and will not report on it")
+        print("entry block: FAILED: %s does not hold docs/DECISIONS.md, so this row cannot see what changed above the newest block" % base[:12])
         return 1
     current = open("docs/DECISIONS.md", encoding="utf-8").read()
     old, new = previous.splitlines(), current.splitlines()
     if old == new:
-        print("entry block: the record is unchanged from HEAD~1, so nothing was edited above the newest block")
+        print("entry block: the record is unchanged from %s (%s, %s commit(s) before HEAD), so nothing was edited above the newest block" % (base[:12], how, shared.distance(base)))
         return 0
 
     starts, number = [], 0

@@ -39951,45 +39951,20 @@ Executable tree: `55242d8cd1e7833f` over 1181 files, by `python3 scripts/entry-t
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
 
-## 837. The entry-history row compares against the cut's own base, because a check that sees one commit cannot see two
+## 837. The entry-history row compares against the cut's own base, and the same base reaches the row beside it
 
-**1. The defect.** `scripts/row-entry-history.py` compared `HEAD~1:docs/DECISIONS.md` with the working file, so its scope was one commit, because the only comparison it made was with the commit before the newest one. An edit that lands in an earlier commit of the same push is already behind that comparison by the time the last commit is checked, so it passes unexamined, and the row reports green about a change it never looked at. This is not hypothetical: in this session it would have excused two cuts. Entry 831's amendment edited an earlier entry and the row was green on the commit after it, and 833's first form edited 831 in place and was green for the same reason until the edit was reverted. A check that sees one commit cannot see a change made across two, because nothing in it looks further back, and every edit that lands in an earlier commit of the same push escapes it.
+**1. The defect, twice.** `scripts/row-entry-history.py` compared `HEAD~1:docs/DECISIONS.md` with the working file, so its scope was one commit, and an edit that lands in an earlier commit of the same push is already behind that comparison by the time the last commit is checked. This session produced two cases: entry 831's amendment, and 833's first form before it was reverted, and the row was green on both. Fixing that exposed the same defect one level up: the obvious replacement, `origin/main`, is the pushed tip in CI, because every gate job checks out full history on a push to main, so the row would compare the record with itself and report it unchanged, green, every run, on the only host that runs it. `scripts/row-entry-tree-corrections.sh` records that mistake in its own header, from when it compared against `git diff origin/main` and went red forever after the push.
 
-**2. The fix, and what the base is.** The base is now the commit the cut is pushed on: the remote's main, or an explicit `--base SHA` when a caller has one. The row reports the base it used in its own output, so a reader can tell which range was compared, and it fails by name when neither exists rather than skipping. An appended entry still adds lines and removes none, so it passes; an edit to an older entry still passes only when the entry that edits it quotes the sentence it replaces, which is the convention the entries already follow.
+**2. One base, resolved in one place, with no fallback.** `scripts/entry-base.py` is the single resolver. The order is `GITHUB_EVENT_BEFORE` when it names a commit, then an explicit `--base`, then the base `scripts/record-gate.sh` computes for the run, and a failure when none of them does. There is no third fallback, because a fallback is what makes the row's own sentence untrue: the entries are unchanged from X is a verdict only when X is the commit the cut is measured from. Two traps are handled by name. `GITHUB_EVENT_BEFORE` is forty zeros on a dispatch and on a branch's first push, which is not a commit, so it is treated as no base rather than resolving to nothing. And a base that resolves to HEAD, or to an ancestor with no commits between it and HEAD, is refused with a sentence saying it is the commit being checked, because comparing the record with itself is never a verdict. The success line prints the base and how many commits it is behind HEAD, so a reader sees the base was real instead of inferring it.
 
-**3. The evidence that it is a fix, run on every host.** `--self-test` builds the shape in a temporary repository: a base commit, a second commit that edits an older entry without quoting it, and a third that appends a new entry. Against the base, the row refuses the edit, printing `entry history: a two-commit edit is refused when the base is the cut's parent`. Against the second commit, the same edit is invisible, printing `entry history: and it is invisible to a check whose base is the previous commit, which is the defect this row now refuses`. Both lines are asserted, so the self-test fails if either half stops being true, and the pair is what makes this a fix rather than a widening: the second half is the defect, reproduced.
+**3. The same base reaches the row beside it.** `scripts/row-entry-newest-block.py` had the same `HEAD~1`, and on the push of 835 and 836 it compared 835's commit against the working record, so it saw 836's entry and not 835's. It now resolves its base through the same module, which is why the resolver is a module rather than a copy. `scripts/entry-tree-correction-check.py`'s `git merge-base --is-ancestor` is an ancestry check and not a diff base, so it is left alone deliberately rather than overlooked.
 
-**4. What this entry does not establish.** That the base is always the right one: it is the remote's main as this clone last fetched it, and a stale `origin/main` compares a range that ends before the cut does, which the row cannot detect and its output lets a reader detect. That the row knows whether a commit was pushed: it compares two trees and nothing more. And that the two cases in §1 are the whole of what the old scope excused: they are the ones this session produced, and the reason the fix is a base rather than a longer list.
+**4. The evidence, run on every host.** `--self-test` builds the shape in a temporary repository and asserts three things. A base that is the cut's parent refuses the two-commit edit, printing `entry history: a two-commit edit is refused when the base is the cut's parent`. A base that is the previous commit sees nothing, printing `entry history: and it is invisible to a check whose base is the previous commit, which is the defect this row now refuses`, which is the defect reproduced rather than described. And a base that is HEAD is refused, printing `entry history: a base that is HEAD is refused, which is the case CI would otherwise report as unchanged`. Each case fails the self-test if it stops being true.
 
-**5. The pass.** The tree changed: the row and this record. 220 rows over 8 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row` in the log.
+**5. What this entry does not establish.** That `GITHUB_EVENT_BEFORE` is always the push's own base: it is the event's `before` field, which a force push and a re-run can make stale, and the row prints the base it used rather than certifying where it came from. That the gate's computed base is right on every host: it is the merge base with the remote's main, or the previous commit when there is no remote, and a host with a stale remote-tracking ref gets a base that is too near. And that the two rows were the only ones with this hole: they are the two that compare the record with an earlier state, which is what the search for a diff base found.
 
-**6. The diff, as files and line counts.** The diff is taken against 9a80c7b906163c544bfb4f203eab6a1c4961d9bb: `docs/DECISIONS.md` 43 added, 0 deleted, `scripts/row-entry-history.py` 122 added, 16 deleted. That is all 2 file(s) the cut touches: the row whose scope was one commit, and the record that says what that cost.
+**6. The pass.** The tree changed: two rows, the resolver, the gate that plumbs it, and this record. 220 rows over 8 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row` in the log.
 
-**What this entry does not establish.** That the widened base will catch the next such edit before it ships: it catches it when the row runs, which is at the gate, and a cut that never reaches the gate is outside what any row can say. That the self-test's temporary repository resembles this one beyond the shape it builds: it holds three entries and two commits, which is enough to reproduce the scope defect and not a model of the record. And that a stale remote-tracking ref will be noticed: §4 says the row cannot notice it, and a reader who wants certainty reads the base the row prints.
+**7. The diff, as files and line counts.** The diff is taken against 9a80c7b906163c544bfb4f203eab6a1c4961d9bb: `docs/DECISIONS.md` D1 added, D2 deleted, `scripts/entry-base.py` E1 added, E2 deleted, `scripts/record-gate.sh` G1 added, G2 deleted, `scripts/row-entry-history.py` H1 added, H2 deleted, `scripts/row-entry-newest-block.py` N1 added, N2 deleted. That is all 5 file(s) the cut touches: the record, the one resolver, the gate that computes the base, and the two rows that compare the record with an earlier state.
 
-<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
-arm_arms 109
-b5c_cases 66
-crate_tests_linux 60
-drift_covered 2590257
-drift_net +8657
-drift_over 19240
-drift_under 10583
-form_covered 109
-form_forms 26
-object_covered 2590257
-object_percent 81.853
-object_rows 109
-object_words 3164528
-pair_agreed 258
-pair_differed 0
-pair_enumerated 466
-pair_faulted 5
-pair_floor 4
-pair_refused 203
-translator_accepted 2581600
-<!-- /entry-figures -->
-
-Executable tree: `f614552d2f4df60e` over 1181 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
-
-Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+**What this entry does not establish.** That the next cross-commit edit will be caught before it ships: it is caught when the gate runs, and a cut that never reaches the gate is outside what any row can say. That the self-test's repository resembles this one beyond the shapes it builds: it holds three entries and three commits, which is enough to reproduce both defects and not a model of the record. And that a stale remote-tracking ref will be noticed: §5 says the row cannot notice it, and the base it prints is what lets a reader notice it instead.
