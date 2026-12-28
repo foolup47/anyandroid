@@ -39556,7 +39556,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **6. The pass this entry stands on.** This cut touches the record and nothing else, so the executable tree is unchanged at `74710e8596869d2d` and 827's seven-chunk pass on that tree is this entry's pass: 220 rows, four skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row`.
 
-**7. The diff, as files and line counts.** The diff is taken against 57a207bd244a0536a3b968ee257207dbb2417b40: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+**7. The diff, as files and line counts.** The diff is taken against 57a207bd244a0536a3b968ee257207dbb2417b40: `docs/DECISIONS.md` 49 added, 0 deleted. That is 1 file(s).
 
 **What this entry does not establish.** That the destination's value has a cause the record can name - §5 - and that the two snapshot answers are in the image a reader would guess: the snapshot's slot 0 is still an index. It also does not establish that these eight lines are all a run will print, only that this run printed eight.
 
