@@ -108,15 +108,24 @@ esac
 # Every map written under the target directory since the build started: a map somewhere else means the flag arrived and the
 # path is wrong, and no map anywhere means it did not arrive. cargo never prints the linker's own command line for a binary
 # link, so that line is not quoted and the linker's silence about `/MAP` is not read as an answer either way.
+# The placement looks for the image's own map by name and nothing else: a broad list truncated to ten would let the map fall
+# outside the window on a build that writes more than ten, and the instrument would then report the map missing while it sat
+# in the tree (docs/DECISIONS.md entry 841). The broad list stays, for the sentence that says what was written.
+exact=$(find target -name "$(basename "$image").map" -newer "$stamp" 2>/dev/null | head -5)
 found=$(find target -name '*.map' -newer "$stamp" 2>/dev/null | head -10)
 if [ -n "$found" ]; then
   echo "example map: maps written since this build started, under the target directory:"
   printf '%s\n' "$found" | sed 's/^/example map:   /'
-  if place_map "$image" "$map" $found; then
+  if place_map "$image" "$map" $exact; then
     echo "example map: the map the link wrote has been placed beside the image at $map, which is where the resolver and the artifact look"
     exit 0
   fi
   echo "example map: so the flag arrived and the map landed away from the image, and none of the maps written is this example's"
+elif [ -n "$exact" ]; then
+  # A map with the image's own name exists and the placement did not take it: that is a defect in this script rather than a
+  # fact about the build, and it says so instead of blaming the link (docs/DECISIONS.md entry 841).
+  echo "example map: the image's own map is in the tree at $exact and the placement did not take it, which is a defect in this instrument"
+  exit 1
 else
   echo "example map: no map was written anywhere under the target directory since this build started, so the flag produced no map at any path"
 fi
