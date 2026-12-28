@@ -39605,7 +39605,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **8. What this entry does not establish.** That a released application exercises any of the four: §6 says it does not, and that is the limit rather than a gap. It does not re-measure the clauses - it cites entries that do - and it does not establish the fifth thing a reader might want, that these four are all of JNI: they are all of what the plan's pass sentence names.
 
-**9. The pass.** The tree the stamped line below names was run in chunks over all 220 rows, with the four rows that skip on this host skipped by name, the merge's verdict line at the end naming every range it accepted, and no `last complete row`.
+**9. The pass.** The tree the stamped line below names was run in seven chunks - 1-33, 34-45, 46-58, 59-99, 100-150, 151-198 and 199-220 - with 220 row markers, four rows skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line at the end naming all seven ranges it accepted, and no `last complete row`. This cut moves the tree, so the pass is fresh: the plan and the row are both executable-tree files and the row runs as its own gate step.
 
 **10. The diff, as files and line counts.** The diff is taken against 2110ed9cf08967cdb4af48e99a47bec5054666d6: `docs/DECISIONS.md` 51 added, 0 deleted; `docs/PLAN-M6.md` 11 added, 16 deleted; `scripts/row-plan-closure.py` 36 added, 9 deleted. That is 3 file(s).
 
