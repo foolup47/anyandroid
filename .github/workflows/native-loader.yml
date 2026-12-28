@@ -801,9 +801,11 @@ jobs:
       # offsets nobody can place (docs/DECISIONS.md entry 832). It is job-level because the rows run the builds, not
       # this file: a flag set on one step would miss whichever row built the example.
       RUSTFLAGS: -C link-arg=/MAP -C link-arg=/MAPINFO:EXPORTS
-      # MSYS2 rewrites an argument that looks like a path, and `/MAP` is one: without this the linker is handed a
-      # Windows path where the flag should be. 781 lost a cut to exactly that (docs/DECISIONS.md entry 781).
-      MSYS2_ARG_CONV_EXCL: "*"
+      # No MSYS2_ARG_CONV_EXCL beside it, and that is deliberate: the conversion happens when an MSYS program spawns a
+      # native one, which is what 781 hit when the flag travelled as a bash-expanded argument list. Here the flag rides an
+      # environment variable that cargo reads and rustc hands to the linker itself, so there is no shell and no MSYS layer
+      # to convert it, and excluding conversion for the whole job turned every other native program's paths into literals
+      # (docs/DECISIONS.md entry 834).
     steps:
       # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
       # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die

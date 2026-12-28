@@ -39817,3 +39817,46 @@ translator_accepted 2581600
 Executable tree: `5520dba41f46153f` over 1180 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 834. The MSYS2 exclusion is deleted, because the flag it guarded never passes through MSYS2
+
+**1. What 832 broke, and the mechanism.** 832 set two variables in the Windows gate job: `RUSTFLAGS` carrying `/MAP`, and `MSYS2_ARG_CONV_EXCL` set to `*`. The second one broke the job before row 6 of run 161712065397, and the three symptoms are one cause. MSYS2 converts arguments that look like paths when an MSYS program spawns a native one, so `python scripts/windows-pe.py` was handed a literal `/tmp/...` that Windows cannot open and raised `FileNotFoundError`, and clang's target probe was handed a literal `/dev/null`, fell back to the native target, and refused `-fPIC`, which is why three thunk rows and the guest build died behind it. The exclusion did not protect `/MAP` and disabled path translation for every other native program in the job.
+
+**2. Why the exclusion was right where 781 used it and wrong here.** 781 lost a cut to exactly this conversion, because there the flag travelled as `$link_args` expanded by bash into a `cargo rustc` command line: a shell, an MSYS layer, and a native child at the end of it. Here the flag is an environment variable that cargo reads and passes to rustc internally, and rustc hands `/MAP` to the linker itself, so no shell and no MSYS layer ever sees it. A guard copied from a context where it was necessary into one where the thing it guards does not travel that way is the same defect class as the checks this session has been fixing, one layer down: it costs the job and buys nothing. If `/MAP` does turn out to be mangled without the exclusion, the failure is a link error, which is loud and immediate, and that is the next run's answer rather than something to pre-empt with a variable that breaks everything else.
+
+**3. What is now untested, and what will test it.** The maps were never produced: the job died before it built an example, so `scripts/fault-functions.py` has not been run against a map from a Windows link and the three harness return addresses still do not resolve here. The next gate-windows run is that instrument's first test, and until it reports, the maps and the resolution are owed rather than established.
+
+**4. A job that dies early is not a job that fails where it did before.** This failure came before row 6, so it masked the four known Windows reds instead of joining them: the four rows this record already tracks did not run, and a reader comparing this run with the last one would see a different set of reds and conclude the fix had moved them. It did not. The run died early, which is a different fact from a run that reaches the same rows and fails in the same places, and the report of the next run should say which of the two it is.
+
+**5. The pass.** This cut changes the Windows job's environment and the record, and `docs/DECISIONS.md` is excluded from the tree hash while `.github/workflows/native-loader.yml` is not, so the tree changed and this cut owes a full pass rather than standing on 833's: 220 rows over 8 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row` in the log. One chunk was killed by this host's command limit part-way through and was removed whole from its `pass: run` marker before the range was run again, so the log holds one run per range. The Linux gate cannot exercise the Windows job's environment, so what this pass establishes is that nothing else moved, not that the Windows job now runs.
+
+**6. The diff, as files and line counts.** The diff is taken against 9e32af0c5386a9f6262cbb86de441434a71edcb9, which is 833: `.github/workflows/native-loader.yml` 5 added, 3 deleted, `docs/DECISIONS.md` 43 added, 0 deleted. That is all 2 file(s) the cut touches: the job whose exclusion is deleted, and the record that says why.
+
+**What this entry does not establish.** That the Windows job now runs: nothing here was executed on Windows, and the first evidence is the next gate-windows run. That `/MAP` reaches the linker unmangled: that is the same run's to say, and if it does not, the answer is a link error rather than a quieter exclusion. And that the three symptoms in §1 are the whole of what the exclusion broke: they are what the log showed before the job stopped, and a job that dies early cannot report what it would have done next.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `867681d739639a12` over 1180 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
