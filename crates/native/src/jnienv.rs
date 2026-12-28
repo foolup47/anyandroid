@@ -2409,6 +2409,10 @@ mod tests {
 
     #[test]
     fn a_deleted_global_is_refused_and_not_answered_with_the_slot_that_took_it() {
+        // This test issues a global, and the space it lands in is process-wide, so it takes the same lock the other two
+        // tests that issue one take. Without it a count another test asserts moves while it runs: CI read two live globals
+        // where this crate's own test expected one (docs/DECISIONS.md entry 843).
+        let _guard = refs::test_lock();
         let (mut env, _released) = recording_env(object(0x2000));
         let class = string_class(&mut env);
         let global = env
