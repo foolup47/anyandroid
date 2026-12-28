@@ -21,17 +21,9 @@ name=${1:-p0_control}
 place_map() {
   local image=$1 map=$2
   shift 2
-  local base stripped candidate
-  base=$(basename "$image")
-  stripped=${base%.exe}
-  for candidate in "$@"; do
-    case "$(basename "$candidate")" in
-      "$base.map"|"$stripped.map")
-        cp -f "$candidate" "$map" && return 0
-        ;;
-    esac
-  done
-  return 1
+  # The naming rule lives in scripts/place-example-map.sh, so the instrument and the rows that build an image cannot
+  # disagree about which map belongs to it (docs/DECISIONS.md entry 844).
+  bash scripts/place-example-map.sh "$image" "$map" "$@" > /dev/null
 }
 
 if [ "$name" = "--self-test" ]; then

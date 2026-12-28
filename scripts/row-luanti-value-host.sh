@@ -392,6 +392,12 @@ run_example() {
   else
     out=$(cargo run -q -p anyandroid-native --example luanti_value -- "$luanti" "$text_vaddr" "$text_size" 2>&1) || rc=$?
   fi
+  # The image this row runs is built here, so its map is placed here rather than by another row's instrument: a fault
+  # record's `luanti_value.exe + 0x...` has to resolve whether or not the row that places a map for its own image ran in
+  # this job (docs/DECISIONS.md entry 844).
+  # A host whose link writes no map is not a failure of this row: the placement says which image it looked for and the
+  # fault-record rows are the ones that need the map (docs/DECISIONS.md entry 844).
+  bash scripts/place-example-map.sh target/debug/examples/luanti_value 2>&1 | sed 's/^/luanti value: /' || true
   echo "luanti value: the $label run exited $rc"
   printf '%s\n' "$out" | sed 's/^/  /'
   got=$(sed -n 's/^luanti-value: host [a-z]* computed \([0-9a-f]\{40\}\)$/\1/p' <<<"$out" | tail -1)
