@@ -39905,3 +39905,48 @@ translator_accepted 2581600
 Executable tree: `0590d494801b4acc` over 1181 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 836. The row that measures the word counter now builds the binary it measures, and cannot pass without measuring
+
+**1. The defect.** `scripts/row-b1-words.sh` guarded its own subject with `[ -x target/release/anyandroid ]` and exited 0 with "this row measured nothing" when it was absent. The CI gate-linux job never built that binary, so the row skipped on every Linux pass, every time, while the job reported green. A skip that is permanent on the only host that runs it is a check that cannot fail, which is the class this session has spent its cuts removing. The guard looked like a host capability and was not one: the row can build the binary, and only the pinned APK is something it cannot produce.
+
+**2. What the row asserts, so a reader knows what the measurement buys.** Two runs of `anyandroid run-activity --apk ... --package net.minetest.minetest` over the app's own `classes.dex`, one with `--words` and one without. Exactly one `words:` line in the first and none in the second, which is what proves the counter is off by default rather than merely unused. Both counts present on that line. The distinct count not larger than the dynamic one, which is a counter wired to the wrong loop if it is. The dynamic count not zero, because a zero is the absence of a workload and not a measurement. And the distinct count within the 65536 words the counters can hold. The numbers go on a tagged `record:` line that no entry quotes, so the row cannot go red on a clock or a host. What the counts in this cut came from is a partial launch: 297 executions before the path stopped at `vm error: unresolved field Landroid/os/Build;->DEVICE:Ljava/lang/String;`, so the row asserts the shape of the measurement and not a throughput, and a reader should not take 297 for what a real launch executes.
+
+**3. The line between the two guards, drawn explicitly.** The binary is built inside the row, with `cargo build -q --release -p anyandroid-cli`, and a build failure is a red: a row that cannot measure should say so as a failure rather than as a skip. The APK stays a skip, because this row cannot build a pinned third-party application and its absence is a host capability the row does not have. That is the distinction the old guard erased: a guard that skips on something the row could build is indistinguishable from a guard that skips on a host that cannot, and this row was quietly green for exactly that reason.
+
+**4. The cost, and why the build sits in the row.** gate-linux on 13a11288 took 10m29s, and the release profile is already built there by the example rows, so the marginal cost should be the CLI crate and its link. The row builds only when the binary is absent, so a pass whose earlier rows already built it pays nothing. If the next Linux run shows more than a couple of minutes added, the alternative is one build in the gate step before the chunks, with the row failing hard when the binary is still missing; that is the same coverage with one build instead of one per chunk that contains the row, and it is a change to make when there is a measurement rather than a guess. The cost is not gate-linux's alone: `b1 words` skips on Windows today for the same reason, on 13a11288, and the APK is present there, so after this cut the Windows job builds the CLI in release and then measures. That is coverage rather than waste, and it lands on the twenty-minute job where the four known reds live, so a reader watching that job's timings should expect it rather than find it.
+
+**5. A correction to 834 §5, by supersession rather than by editing it.** 834's fifth section says its pass had `4 skipped (guard-null-repro, shim windows census, windows guest, shim host names)`, and that was the local pass, where the binary existed. The CI pass on the same tree skipped five, `b1 words` among them, both times. The sentence is right about the pass it describes and wrong if read as the CI pass, so it is corrected here rather than rewritten: a reader who quoted it at 15:46 still finds it, and the count that belongs to CI is five.
+
+**6. The pass.** The tree changed: the row and this record. 220 rows over 8 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row` in the log. The local pass still skips four, because this host has the binary and the APK; what changed is that no host can now pass this row without measuring.
+
+**7. The diff, as files and line counts.** The diff is taken against 13a11288a695b49466102385ec3013410c27517f, which is what this bundle requires, and it carries 835 and this entry together because neither has been pushed: `.github/workflows/native-loader.yml` 10 added, 3 deleted, `docs/DECISIONS.md` 90 added, 0 deleted, `scripts/example-map-check.sh` 90 added, 0 deleted, `scripts/row-b1-words.sh` 19 added, 2 deleted, `scripts/row-p0-control-stops.sh` 12 added, 0 deleted. That is all 5 file(s) the two cuts touch: the job whose map paths were wrong, the two records, the instrument that asks the build, and the two rows that changed.
+
+**What this entry does not establish.** That the row measures anything in CI yet: the next gate-linux run is the first one where it cannot skip, and until it reports, what this cut establishes is the guard, not the measurement. That the added build costs what §4 expects: that is the same run's to say. And that the APK is available on the CI host, which it has been, since a missing APK still skips the row and that skip is the one this entry deliberately keeps.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `55242d8cd1e7833f` over 1181 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

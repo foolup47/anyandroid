@@ -13,9 +13,26 @@ failures=0
 fail() { echo "b1 words: FAILED: $*" >&2; failures=$((failures + 1)); }
 
 BIN=${BIN:-target/release/anyandroid}
-[ -x "$BIN" ] || { echo "b1 words: skipped: $BIN is not built, so this row measured nothing"; exit 0; }
+# The binary is built here rather than skipped when it is absent. A guard that skips on something this row could build is
+# indistinguishable from a guard that skips on a host that cannot, and this one has been quietly green in CI for that
+# reason: gate-linux never built `target/release/anyandroid`, so the row reported "this row measured nothing" on every
+# Linux pass while the job reported success. A build failure is a red, which is the honest outcome for a row that cannot
+# measure (docs/DECISIONS.md entry 836).
+if [ ! -x "$BIN" ]; then
+  cargo build -q --release -p anyandroid-cli || {
+    echo "b1 words: FAILED: the release binary this row measures did not build, and cargo's own words are above"
+    exit 1
+  }
+  if [ ! -x "$BIN" ]; then
+    echo "b1 words: FAILED: the build reported success and $BIN is still absent, so this row cannot measure anything"
+    exit 1
+  fi
+fi
 APK=${LUANTI_APK:-$HOME/.cache/a5/net.minetest.minetest_5180001.apk}
-[ -f "$APK" ] || { echo "b1 words: skipped: no pinned APK at $APK, so this row measured nothing"; exit 0; }
+# The APK stays a skip, and the difference is the point: this row cannot build a pinned third-party app, so its absence is
+# a host capability it does not have, while the binary above is a build it does. A guard that skips on what it could build
+# is how this row stayed green without measuring (docs/DECISIONS.md entry 836).
+[ -f "$APK" ] || { echo "b1 words: skipped: no pinned APK at $APK, and this row cannot build one, so it measured nothing"; exit 0; }
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 python3 - "$APK" "$WORK/classes.dex" <<'PY'
