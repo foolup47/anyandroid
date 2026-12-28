@@ -49,11 +49,15 @@ fi
 
 image=${1:?usage: place-example-map.sh <image> [<destination>] [<candidate>...]}
 shift
-# A row names the example target rather than the file, because the file's name is the host's business: on Windows the
-# image is `<target>.exe` and everywhere else it is `<target>`.
-if [ ! -f "$image" ] && [ -f "$image.exe" ]; then
+# A row names the example target rather than the file, because the file's name is the host's business: on Windows the image
+# is `<target>.exe` and everywhere else it is `<target>`. The `.exe` name is tested first, and that order is the whole
+# point: on an MSYS host `[ -f luanti_value ]` answers yes for a file named `luanti_value.exe`, so testing the bare name
+# first leaves the image named `luanti_value` and the destination comes out `luanti_value.map`, which is not the name the
+# resolver reads for that module (docs/DECISIONS.md entry 845).
+if [ -f "$image.exe" ]; then
   image=$image.exe
 fi
+# The destination is always the image's own name with `.map` appended, which is what `scripts/fault-functions.py` reads.
 destination=${1:-$image.map}
 if [ $# -gt 0 ]; then
   shift

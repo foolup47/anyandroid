@@ -395,9 +395,14 @@ run_example() {
   # The image this row runs is built here, so its map is placed here rather than by another row's instrument: a fault
   # record's `luanti_value.exe + 0x...` has to resolve whether or not the row that places a map for its own image ran in
   # this job (docs/DECISIONS.md entry 844).
-  # A host whose link writes no map is not a failure of this row: the placement says which image it looked for and the
-  # fault-record rows are the ones that need the map (docs/DECISIONS.md entry 844).
-  bash scripts/place-example-map.sh target/debug/examples/luanti_value 2>&1 | sed 's/^/luanti value: /' || true
+  # A host whose link writes no map is not a failure of this row, and the line says which of the two happened: a placement
+  # that stops working shows as a named absence rather than as offsets with nothing beside them (docs/DECISIONS.md entries
+  # 844 and 845).
+  if placement=$(bash scripts/place-example-map.sh target/debug/examples/luanti_value 2>&1); then
+    echo "luanti value: the map was placed: $placement"
+  else
+    echo "luanti value: no map was placed: $placement"
+  fi
   echo "luanti value: the $label run exited $rc"
   printf '%s\n' "$out" | sed 's/^/  /'
   got=$(sed -n 's/^luanti-value: host [a-z]* computed \([0-9a-f]\{40\}\)$/\1/p' <<<"$out" | tail -1)

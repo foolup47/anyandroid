@@ -40303,3 +40303,48 @@ translator_accepted 2581600
 Executable tree: `3dab032c882b448f` over 1183 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 845. The placement decides the image from the file that exists, so the destination is the name the resolver reads
+
+**1. What the run proved.** The placement itself worked: the luanti row placed a map, the map left the runner, and the artifact carries both files. What failed is a name. The placement wrote `luanti_value.map` and the resolver looked for `luanti_value.exe.map`, because the resolver appends `.map` to the module path it is given, and the module path is the image, which on that host carries `.exe`. So the run printed a reader that looked for a name nothing had written, and the third address stayed an offset with the map sitting beside it.
+
+**2. Why the fallback never fired on the host that needed it.** The row passes the image as `target/debug/examples/luanti_value`, with no extension, because the extension is the host's business. The script then asked whether that file exists and, if not, whether `luanti_value.exe` does. On MSYS `[ -f luanti_value ]` answers yes for a file named `luanti_value.exe`, so the first test passed, the image kept the bare name, and the branch that would have added `.exe` never ran - on exactly the host where it was needed. The destination was then computed from a name no file on that host carries.
+
+**3. The fix, without a second test in the same place.** The script decides the image by testing `$image.exe` first and takes it when it exists, so on MSYS the image resolves to the file that is really there; the bare name is what remains when no `.exe` exists. The destination is always `$image.map`, which is the image's own name with `.map` appended, so a `.exe` image gets `luanti_value.exe.map` and the resolver's own rule and the placement's rule are the same rule. That is the whole change: the order of one test, and a comment saying why the order is not cosmetic.
+
+**4. The pattern, named.** This is the third name disagreement in a row on this project. The build script names the map after the example target and the linker names the image with `.exe` (entry 842). The placement writes a destination and the resolver reads the module path (this entry). Each disagreement was invisible to a green run, because each side was individually right about its own name, and each was found by a run that printed what it looked for rather than by a check that asked whether a map existed. The lesson is not "add a test"; it is that a producer and a reader must be made to agree on a name in one place, and that the place has to be exercised on the host where the names differ.
+
+**5. Two small things that go with it.** The shared script's `--self-test` is now run by the row that runs the instrument's case, because a rule that lives in one file and is exercised by nobody is the same as no rule. And the luanti row's placement line now says which of the two happened - `the map was placed:` with the script's own line, or `no map was placed:` with the reason - so a regression shows as a named absence rather than as offsets with nothing beside them.
+
+**6. The pass.** The tree changed: the script, the two rows that call it, and this record. 220 rows over 6 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all six ranges it accepted, and no `last complete row` in the log.
+
+**7. The diff, as files and line counts.** The diff is taken against fef8ecfd64df02313222f430a66c971d714a47c7: `docs/DECISIONS.md` 45 added, 0 deleted, `scripts/place-example-map.sh` 7 added, 3 deleted, `scripts/row-luanti-value-host.sh` 8 added, 3 deleted, `scripts/row-p0-control-stops.sh` 8 added, 0 deleted. That is all 4 file(s) the cut touches: the record, the script whose test order this fixes, the row that places its image's map, and the row that now runs the rule's own case.
+
+**What this entry does not establish.** That the third address is now named: no Windows run has happened since this cut, and the ordering this entry fixes can only be exercised on a host whose `-f` test resolves an extension, so the self-tests on this host pass under either order and the proof is the next run's map. That the luanti row's placement and the resolver agree for every module the job records: they agree for `luanti_value.exe`, which is the one the record names. And that no fourth name disagreement waits: three have been found by reading what a run printed, and reading is how the fourth would be found too.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `1863a4e64b0428c1` over 1183 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

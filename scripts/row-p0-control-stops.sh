@@ -221,6 +221,14 @@ if grep -q 'foo.map and foo.exe.map are both placed beside foo.exe' <<<"$place_o
 else
   fail "the map placement's own case did not pass: $place_out"
 fi
+# The shared script's own case runs here as well as the instrument's: the naming rule lives in one file, and a row that ran
+# only the instrument would leave that file's cases to nobody (docs/DECISIONS.md entry 845).
+place_rule_out=$(bash scripts/place-example-map.sh --self-test 2>&1) || true
+if grep -q 'foo.map and foo.exe.map are both placed beside foo.exe' <<<"$place_rule_out"; then
+  echo "p0 control stops: the placement's own rule: $place_rule_out"
+else
+  fail "the shared placement's own case did not pass: $place_rule_out"
+fi
 example_rc=0
 example_out=$(bash scripts/example-map-check.sh p0_control 2>&1) || example_rc=$?
 printf '%s\n' "$example_out" | sed 's/^/p0 control stops: /'
