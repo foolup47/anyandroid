@@ -66,6 +66,14 @@ if ! grep -qF 'the guest made 2 static call(s)' <<<"$cleared"; then
   echo "jni guest fixture: a guest that cleared its own exception did not go on to make its call"
   fail=1
 fi
+# A global issued on the loading thread and used on the guest's own thread, and one issued there and used here
+# (docs/DECISIONS.md entry 829): the clause a global reference surviving its thread has to be measured by.
+crossed=$(run --global-across)
+printf '%s\n' "$crossed" | grep -E 'jni-guest: the global|the exported call answered' | sed 's/^/  /'
+if ! grep -qF 'the global references crossed' <<<"$crossed"; then
+  echo "jni guest fixture: a global reference did not cross between the loading thread and the guest thread"
+  fail=1
+fi
 # The local reference a guest frees itself, and the use of it afterwards (docs/DECISIONS.md entry 791). The positive run
 # issues two locals and deletes both, so the environment holds what it held; the negative run deletes one and promotes it,
 # which must be refused by name. The refusal is what proves the delete reached the table: an equal count alone would also

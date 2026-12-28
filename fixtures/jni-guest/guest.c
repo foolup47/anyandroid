@@ -183,6 +183,52 @@ int Java_anyandroid_fixture_Guest_thread(JNIEnv *env, jclass ignored) {
   return (int)(long)retval;
 }
 
+/* The global reference across threads (docs/DECISIONS.md entry 829): a global issued on the loading thread and used on
+ * the thread the guest creates, and a global issued on that thread and used back here. Each use resolves the handle
+ * against a class the using thread looked up itself, so a handle the environment had not kept would be refused rather
+ * than silently accepted. The answer is 0 only when both uses resolved. */
+static jobject loading_global = 0;
+static jobject guest_global = 0;
+
+static void *global_body(void *arg) {
+  (void)arg;
+  void *env = 0;
+  if (saved_vm == 0) return (void *)9;
+  int (*attach)(JavaVM *, void **, void *) =
+      (int (*)(JavaVM *, void **, void *))ENTRY_VM(saved_vm, ATTACH_CURRENT_THREAD);
+  if (attach(saved_vm, &env, 0) != 0 || env == 0) return (void *)1;
+  find_class_t find_class = (find_class_t)ENTRY((JNIEnv *)env, FIND_CLASS);
+  new_global_ref_t new_global = (new_global_ref_t)ENTRY((JNIEnv *)env, NEW_GLOBAL_REF);
+  is_same_object_t same = (is_same_object_t)ENTRY((JNIEnv *)env, IS_SAME_OBJECT);
+  jclass mine = find_class((JNIEnv *)env, "anyandroid/Fixture");
+  if (mine == 0) return (void *)2;
+  /* The loading thread's global, resolved on this thread. */
+  if (!same((JNIEnv *)env, loading_global, mine)) return (void *)3;
+  /* A global this thread issues, for the loading thread to resolve. */
+  guest_global = new_global((JNIEnv *)env, mine);
+  if (guest_global == 0) return (void *)4;
+  return (void *)0;
+}
+
+int Java_anyandroid_fixture_Guest_global_across(JNIEnv *env, jclass ignored) {
+  (void)ignored;
+  find_class_t find_class = (find_class_t)ENTRY(env, FIND_CLASS);
+  new_global_ref_t new_global = (new_global_ref_t)ENTRY(env, NEW_GLOBAL_REF);
+  is_same_object_t same = (is_same_object_t)ENTRY(env, IS_SAME_OBJECT);
+  jclass cls = find_class(env, "anyandroid/Fixture");
+  if (cls == 0) return 1;
+  loading_global = new_global(env, cls);
+  if (loading_global == 0) return 2;
+  void *thread = 0;
+  void *retval = 0;
+  if (pthread_create(&thread, 0, global_body, 0) != 0) return 5;
+  if (pthread_join(thread, &retval) != 0) return 6;
+  if ((long)retval != 0) return 7;
+  /* The guest thread's global, resolved here. */
+  if (!same(env, guest_global, cls)) return 8;
+  return 0;
+}
+
 /* The negative case: a local reference this thread issued, used on the thread the guest created. The argument is the
  * reference itself, so the thread's environment is handed a name from another environment and must refuse it rather
  * than resolve whatever it holds at that index. */

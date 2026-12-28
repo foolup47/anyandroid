@@ -163,6 +163,7 @@ fn main() {
         "--free" => "Java_anyandroid_fixture_Guest_free",
         "--freed-use" => "Java_anyandroid_fixture_Guest_freed_use",
         "--thread" => "Java_anyandroid_fixture_Guest_thread",
+        "--global-across" => "Java_anyandroid_fixture_Guest_global_across",
         "--foreign-local" => "Java_anyandroid_fixture_Guest_foreign_local",
         _ => "Java_anyandroid_fixture_Guest_call",
     };
@@ -179,6 +180,18 @@ fn main() {
     };
     let answered = unsafe { exported(env as i64, 0) };
     println!("jni-guest: the exported call answered {answered}");
+    if mode == "--global-across" {
+        // The two directions of the global reference across threads (docs/DECISIONS.md entry 829): the guest answers a
+        // step number, and 0 means the loading thread's global resolved on the guest thread and the guest thread's
+        // resolved back here.
+        if answered == 0 {
+            println!(
+                "jni-guest: the global references crossed: the loading thread's resolved on the guest thread, and the guest thread's resolved on the loading thread"
+            );
+        } else {
+            println!("jni-guest: the global references did not cross, at step {answered}");
+        }
+    }
     if mode == "--free" {
         let after = anyandroid_native::threads::with_env(|env| env.live()).unwrap_or(0);
         println!("jni-guest: references live before the call: {before}");
