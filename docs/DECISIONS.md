@@ -39699,7 +39699,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **7. The pass this entry stands on.** This cut touches the record and nothing else, so the executable tree is unchanged at `3a328c4b4569456b` and 830's eight-chunk pass on that tree is this entry's pass: 220 rows, four skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all eight ranges it accepted, and no `last complete row`.
 
-**8. The diff, as files and line counts.** The diff is taken against 90a90a26cc844a59aec77bfae56c8a214eae19cd: `docs/DECISIONS.md` 1 added, 0 deleted. That is 1 file(s).
+**8. The diff, as files and line counts.** The diff is taken against 90a90a26cc844a59aec77bfae56c8a214eae19cd: `docs/DECISIONS.md` 47 added, 0 deleted. That is 1 file(s). This section first stated 1 added and 0 deleted, which was the count of the entry's body rather than of the cut; the numstat row refused it, and this commit carries the count the diff actually is.
 
 **What this entry does not establish.** That a lock is what the guest was doing at that instruction - the four sites make it the reading the registers support, and a fifth path inside `core` that reaches the same instruction would not appear in the shim's own sources. It also does not establish that the two PE-module destinations are lock words at all, and it reads no byte of any binary.
 
