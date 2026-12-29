@@ -61,25 +61,37 @@ fi
 # `/tmp` now, whose first component is longer than one character, so the inline rewrite does not match it and the refusal is
 # the answer on both hosts; the case asserts that premise first, so a host that could convert it says so by name instead of
 # reporting the composition's success (docs/DECISIONS.md entry 874).
-# A top-level directory MSYS does not map, with a first component longer than one character: /tmp was not enough, because
-# MSYS maps /tmp itself and the runner converted it, so the premise held and the refusal could not (docs/DECISIONS.md entry
-# 875). The list is driven straight into scripts/shim-cl-include.sh, which needs no directory to exist, so the case measures
-# the conversion and nothing about the filesystem.
+# The refusal case asserts agreement rather than a premise about the host, because two premises in a row turned out to be
+# wrong about the runner: /tmp is mapped by MSYS, and /zz-no-drive came back as `C:\Program Files\Git\zz-no-drive`, since the
+# MSYS root sits under Program Files there and every POSIX path converts through it (docs/DECISIONS.md entry 876). What is
+# true on every host is that the composition and the primitive must give the same answer for the same list: refuse when
+# `shim_win_path_list` refuses, and print exactly the bytes it prints when it converts. A host that converts the list is
+# then measured rather than excused, and a host that refuses it is measured the same way.
 posix_list="/zz-no-drive/kits/10.0.22621/um;/zz-no-drive/kits/10.0.22621/shared"
-# The premise: this host cannot put the fabricated list in Windows form. Without this, a host that can convert it fails the
-# case below with the composition's success as the only clue, which is exactly what the runner reported.
-if PATH="$shell_path" bash -c '. scripts/shim-path.sh; shim_win_path_list "$1"' _ "$posix_list" >/dev/null 2>&1; then
-  echo "windows cc discovery: FAILED: this host converts $posix_list to Windows form with no cygpath, so the refusal case cannot hold here" >&2
-  failures=$((failures + 1))
+trap - ERR
+set +e
+primitive=$(PATH="$shell_path" bash -c '. scripts/shim-path.sh; shim_win_path_list "$1"' _ "$posix_list" 2>/dev/null)
+primitive_rc=$?
+PATH="$shell_path" bash scripts/shim-cl-include.sh "$posix_list" > "$scratch/inc.out" 2> "$scratch/inc.err"
+composition_rc=$?
+set -e
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+if [ "$primitive_rc" -eq 0 ]; then
+  if [ "$composition_rc" -ne 0 ]; then
+    echo "windows cc discovery: FAILED: the conversion prints '$primitive' and the composition refused it: $(cat "$scratch/inc.err")" >&2
+    failures=$((failures + 1))
+  elif [ "$(cat "$scratch/inc.out")" = "$primitive" ]; then
+    echo "windows cc discovery: this host converts the fabricated list, and the composition prints exactly the conversion's bytes: $primitive"
+  else
+    echo "windows cc discovery: FAILED: the composition printed '$(cat "$scratch/inc.out")' and the conversion prints '$primitive'" >&2
+    failures=$((failures + 1))
+  fi
 else
-  echo "windows cc discovery: the fabricated include list names no drive and no mapped directory, so no host here can convert it"
-fi
-if PATH="$shell_path" bash scripts/shim-cl-include.sh "$posix_list" > "$scratch/inc.out" 2> "$scratch/inc.err"; then
-  echo "windows cc discovery: FAILED: a POSIX include path was accepted where cl needs Windows form: $(cat "$scratch/inc.out")" >&2
-  failures=$((failures + 1))
-else
-  if grep -q 'cannot be converted\|refusing' "$scratch/inc.err"; then
-    echo "windows cc discovery: an include path that cannot be put in Windows form is refused, and the refusal says why"
+  if [ "$composition_rc" -eq 0 ]; then
+    echo "windows cc discovery: FAILED: the conversion refuses the list and the composition accepted it: $(cat "$scratch/inc.out")" >&2
+    failures=$((failures + 1))
+  elif grep -q 'cannot be converted' "$scratch/inc.err"; then
+    echo "windows cc discovery: this host cannot convert the fabricated list, and the composition refuses it with that reason"
   else
     echo "windows cc discovery: FAILED: the refusal does not say why: $(cat "$scratch/inc.err")" >&2
     failures=$((failures + 1))
@@ -157,4 +169,4 @@ if [ "$failures" -ne 0 ]; then
   echo "windows cc discovery: $failures case(s) failed"
   exit 1
 fi
-echo "windows cc discovery: the newest toolset wins, an include path that cannot be put in Windows form is refused with its reason, the script form prints the compiler and an include line, and a host with no Visual Studio answers nothing"
+echo "windows cc discovery: the newest toolset wins, the include composition gives the same answer as the conversion primitive for the same list - the same refusal or the same bytes - so the case measures the code rather than this host, the script form prints the compiler and an include line, and a host with no Visual Studio answers nothing"

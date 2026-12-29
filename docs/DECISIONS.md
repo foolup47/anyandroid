@@ -41629,3 +41629,47 @@ translator_accepted 2581600
 Executable tree: `0409d97089c40d6b` over 1214 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 876. call trace: the words the probe writes carry an alignment, and the discovery case asserts agreement instead of a premise.
+
+**1. The failure this entry answers.** gate-windows on be62a1d7 failed two rows that passed on e2ff633d - `cargo test --all` and `row-export-call-trace` - with the same panic at the same address: `misaligned pointer dereference: address must be a multiple of 0x8 but is 0x7ff73950dcd4`, inside `the_thunk_forwards_every_argument_and_the_return_address_is_the_instruction_after_the_call`, aborting with `0xc0000409`. The diff between the two commits touches `fault.rs`, this record and four scripts; `call_trace.rs` is not in it.
+
+**2. What the reading found.** The probe writes its words into `anyandroid_trace_probe_seen`, a symbol the assembly declares in `.bss` with `.zero 64` and no alignment. The test reads it as an `[i64; 8]`, and Rust's own check aborts when the address is not a multiple of eight - which is what `...cdc4` is: four-aligned, not eight. The symbol's alignment is not a property of the host but of the section's default, and the address's low bits are fixed for a given binary, which is why two rows of one binary died at the same address. What moved between e2ff633d and be62a1d7 is the layout: two cases were added to fault.rs, a different module of the same test binary, the symbol moved four bytes off, and a defect that had been latent since the probe was written became a panic. The alignment is declared now - `.p2align 3` before the label - and the case asserts `addr_of!(anyandroid_trace_probe_seen) % 8 == 0` by name before it reads a word, so the next layout that moves it says which symbol carries no alignment instead of aborting with a generic message.
+
+**3. What the local runs do and do not establish.** Both rows pass twice on this host with the fix and passed twice before it, so this host cannot reproduce the failure: ELF aligns `.bss` and COFF did not. The evidence for the cause is the address in the runner's message and the section in the source, not a local red. Whether the panic is gone is the next gate-windows run's fact.
+
+**4. The discovery case, asserting agreement rather than a premise.** `scripts/row-windows-cc-discovery.sh` had been given two premises about the host in two cuts and both were wrong on the runner: `/tmp` is mapped by MSYS, and `/zz-no-drive` came back as `C:\Program Files\Git\zz-no-drive`, because the MSYS root sits under Program Files there and every POSIX path converts through it. The case no longer asks whether this host can convert the list. It computes the conversion's own answer with `shim_win_path_list` and requires the composition to give the same answer: the same refusal, with the reason in it, or exactly the same bytes. A host that converts is measured rather than excused, a host that refuses is measured the same way, and neither has to be true for the case to hold.
+
+**5. Two sentences the last cut owed.** The gate markers on be62a1d7 name record `d6a6b37a` while the shipped document hashes `b450aa8d`, because the code gate ran before two docs-only edits and docs/DECISIONS.md is excluded from the executable tree: a code gate's record hash can predate a docs-only recut, and the record gate's marker is the one that names the shipped record. And a report that says an edit landed quotes the line it landed on - the report before last said the case count was fixed while the file still said seven, which cost two turns on both sides and is the same defect as a sha typed from memory.
+
+**6. The gate.** 234 rows, 8 chunks, no failure, four skips - `guard-null-repro`, `shim windows census`, `windows guest`, `shim host names` - and no `last complete row`; the eight markers name one tree and one record, and that tree is written once, at the foot of this entry. The record's hash is not written in the body: the record is this document, so a sentence carrying its hash would change it. The code gate ran before this paragraph was added, and docs/DECISIONS.md is excluded from the executable tree, so the markers name the same tree the commit ships. The foot states 1214 files, which is the recipe's count of the commit's blobs without docs/DECISIONS.md; `git ls-tree -r` on the same commit prints one more, and the difference is that exclusion.
+
+**7. The diff, as files and line counts.** The diff is taken against be62a1d76a67c920c8ac59aa1fbbf43a4aac0cda: `crates/native/src/call_trace.rs` 14 added, 0 deleted, `docs/DECISIONS.md` 44 added, 0 deleted, `scripts/row-windows-cc-discovery.sh` 30 added, 18 deleted. That is all 3 file(s) the cut touches: the symbol's alignment and the case that holds it, the discovery case that asserts agreement, and this record.
+
+**What this entry does not establish.** That the panic is gone: the address in the runner's message and the section in the source are the evidence, and the next gate-windows run is the measurement. That the layout cannot move it again: the alignment is declared, so the symbol is aligned whatever the layout does, and that is a property of the declaration rather than a measurement of the binary. And that the discovery case now holds on every host: it holds on both this one and the runner by construction, and a third host that converts differently would be measured by the same agreement rather than excused.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Executable tree: `c1994c4a7f130d52` over 1214 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

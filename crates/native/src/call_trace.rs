@@ -458,6 +458,12 @@ mod tests {
         "  ret",
         ".bss",
         ".globl anyandroid_trace_probe_seen",
+        // The alignment is declared, because nothing else declares it. Without this line the symbol lands wherever the
+        // section's default puts it, and on the Windows runner it landed four bytes off: the case then read an [i64; 8]
+        // through a pointer that was not a multiple of eight, and Rust's own check aborted the binary with
+        // `misaligned pointer dereference: address must be a multiple of 0x8 but is 0x7ff73950dcd4` - which reads as a
+        // pointer bug in the test rather than a symbol with no alignment (docs/DECISIONS.md entry 876).
+        ".p2align 3",
         "anyandroid_trace_probe_seen:",
         "  .zero 64",
         ".text",
@@ -540,6 +546,14 @@ mod tests {
                 returned,
                 11 + 22 + 33 + 44 + 55 + 66,
                 "an argument did not arrive through the thunk"
+            );
+            // The symbol the words are read from has to be aligned for an [i64; 8], and this says so by name rather than
+            // letting the read abort with Rust's generic misaligned-pointer message (docs/DECISIONS.md entry 876).
+            let seen_at = core::ptr::addr_of!(anyandroid_trace_probe_seen) as usize;
+            assert_eq!(
+                seen_at % 8,
+                0,
+                "the words live at {seen_at:#x}, which is not a multiple of eight, so the symbol carries no alignment"
             );
             let marker = anyandroid_trace_probe_marker as *const () as usize;
             let seen = unsafe { anyandroid_trace_probe_seen };
