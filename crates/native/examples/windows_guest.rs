@@ -16,6 +16,7 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let subject = std::env::args().nth(2);
     println!("windows-guest: host {}", std::env::consts::OS);
     let data = match std::fs::read(&object) {
         Ok(data) => data,
@@ -61,9 +62,35 @@ fn main() {
     };
     let read = unsafe { deref(&value as *const i32) };
     println!("windows-guest: guest_deref(&7) returned {read}");
+    let c_calls: unsafe extern "sysv64" fn(*const i8) -> i32 = unsafe {
+        std::mem::transmute::<usize, unsafe extern "sysv64" fn(*const i8) -> i32>(
+            image.symbol("guest_c_calls").expect("guest_c_calls").0,
+        )
+    };
+    let path = match subject {
+        Some(ref path) => std::ffi::CString::new(path.clone()).expect("a path without a NUL"),
+        None => std::ffi::CString::new("/nonexistent").expect("a path without a NUL"),
+    };
+    let bytes = unsafe { c_calls(path.as_ptr()) };
+    println!("windows-guest: guest_c_calls({:?}) returned {bytes}", path);
+    // The answer has a length it must equal: the file's own. Without that the call could return anything and this probe
+    // would still print a line, which is the shape a body reading the wrong registers survives.
+    if let Some(ref path) = subject {
+        let want = std::fs::metadata(path)
+            .map(|m| m.len() as i32)
+            .unwrap_or(-1);
+        if bytes != want {
+            println!(
+                "windows-guest: the guest's fopen/fread/fclose answered {bytes} byte(s) for a {want}-byte file, so the \
+                 body behind the export did not read the arguments the guest passed"
+            );
+            std::process::exit(1);
+        }
+    }
     if returned == 42 && read == 7 {
         println!(
-            "windows-guest: both calls crossed the boundary and returned what the guest computed"
+            "windows-guest: every call crossed the boundary and returned what the guest computed, and the guest's \
+             `fopen`/`fread`/`fclose` on the row's file answered {bytes} byte(s)"
         );
     } else {
         println!(

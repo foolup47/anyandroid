@@ -6,9 +6,11 @@
 # each of those three things, because that sentence is what a reader needs before believing a Windows claim
 # (docs/DECISIONS.md entries 422 and 423).
 #
-# The guest is an ELF object with no imports (fixtures/thunk/windows-guest.c): the loader maps ELF on either host, and the
-# fixture is deliberately two integers and a pointer so that what fails, if anything fails, is the boundary rather than the
-# guest.
+# The guest is an ELF object (fixtures/thunk/windows-guest.c): the loader maps ELF on either host, and the fixture is
+# deliberately two integers and a pointer so that what fails, if anything fails, is the boundary rather than the guest.
+# It imports `fopen`, `fread` and `fclose` as well, resolved from the shim's own table, because the boundary is not the
+# only thing that can be wrong across it: a name the shim implements in C reads the host's registers unless a forward
+# carries the guest's, and that defect answers plausibly instead of trapping (docs/DECISIONS.md entries 859 and 860).
 #
 # The build is two steps because on Windows one is not enough: clang there drives mingw's ld, which emits only PE, so the
 # object is compiled by the host's compiler and then linked by a linker that can emit ELF - rust-lld, which ships inside
@@ -35,6 +37,7 @@ so="$out/windows-guest.so"
 claims="$out/windows-guest-claims.txt"
 built_with=""
 build_error=""
+subject="$out/windows-guest-subject.txt"
 selftest_failures=0
 
 : > "$claims"
@@ -99,7 +102,7 @@ build_guest() {
 
 probe() {
   local object=$1 rc
-  cargo run -q -p anyandroid-native --example windows_guest -- "$object" 2>&1 && rc=0 || rc=$?
+  cargo run -q -p anyandroid-native --example windows_guest -- "$object" "$subject" 2>&1 && rc=0 || rc=$?
   return "$rc"
 }
 
@@ -131,6 +134,7 @@ STUB
     esac
   fi
   # Case 2: the build this row does on this host, and the probe's answer to it.
+  printf 'abcde' > "$subject"
   : > "$claims"
   if ! build_guest "$guest_src" "$so"; then
     echo "windows guest selftest: FAILED: the guest did not build on this host: $build_error"
@@ -162,14 +166,34 @@ STUB
   else
     echo "windows guest selftest: a mutated guest made the probe fail"
   fi
+  # Case 4: the import call's own guard. A guest whose fopen asks for a file that is not there returns -1, which is not the
+  # length of the row's file, so the probe must refuse it - and on a host where the body reads the wrong registers that is
+  # exactly the answer it gets.
+  sed 's/fopen(path, "rb")/fopen("no-such-file-here", "rb")/' "$guest_src" > "$out/windows-guest-import-mutated.c"
+  if ! grep -q 'no-such-file-here' "$out/windows-guest-import-mutated.c"; then
+    echo "windows guest selftest: FAILED: the import mutation did not apply, so the guard was not tested"
+    selftest_failures=$((selftest_failures + 1))
+    return 1
+  fi
+  if ! build_guest "$out/windows-guest-import-mutated.c" "$out/windows-guest-import-mutated.so"; then
+    echo "windows guest selftest: FAILED: the import-mutated guest did not build: $build_error"
+    selftest_failures=$((selftest_failures + 1))
+    return 1
+  fi
+  if probe "$out/windows-guest-import-mutated.so" >/dev/null 2>&1; then
+    echo "windows guest selftest: FAILED: the probe accepted a guest whose fopen cannot open anything"
+    selftest_failures=$((selftest_failures + 1))
+  else
+    echo "windows guest selftest: a guest whose fopen opens nothing made the probe fail"
+  fi
   : > "$claims"
   if [ "$selftest_failures" -ne 0 ]; then
-    claim "the row's selftest failed $selftest_failures of 3 cases on $host, so the Windows claim was not attempted"
+    claim "the row's selftest failed $selftest_failures of 4 cases on $host, so the Windows claim was not attempted"
     echo "windows guest selftest: $selftest_failures case(s) did not behave"
     return 1
   fi
-  claim "this host ran the row's selftest and the guest was built and called here: both returns were what the guest computes, a refused build reached the frontier with the linker's message, and a mutated guest made the probe fail; the Windows measurement has not run on this host"
-  echo "windows guest selftest: 3 of 3 cases behaved"
+  claim "this host ran the row's selftest and the guest was built and called here: both returns were what the guest computes, a refused build reached the frontier with the linker's message, a mutated guest made the probe fail, and a guest whose fopen opens nothing did too; the Windows measurement has not run on this host"
+  echo "windows guest selftest: 4 of 4 cases behaved"
   return 0
 }
 
@@ -211,4 +235,8 @@ case "$output" in
   *"guest_deref(&7) returned 7"*) claim "guest_deref returned 7 on $host" ;;
   *) fail "guest_deref did not return 7 on $host, so a pointer did not survive the boundary"; exit 1 ;;
 esac
-echo "windows guest: the guest was built on $host, loaded on $host, and both calls returned what the guest computes"
+case "$output" in
+  *"guest_c_calls("*") returned 5"*) claim "the guest's fopen/fread/fclose on the row's 5-byte file answered 5 on $host" ;;
+  *) fail "the guest's import call did not answer the file's length on $host, so a C body behind an export read the wrong registers or the file"; exit 1 ;;
+esac
+echo "windows guest: the guest was built on $host, loaded on $host, both calls returned what the guest computes, and the guest's fopen/fread/fclose answered the row's file"
