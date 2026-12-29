@@ -15,7 +15,26 @@ set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
-out=$(cargo test -q -p anyandroid-native --lib call_trace 2>&1) || { printf '%s\n' "$out"; exit 1; }
+# A row that can die silently costs a whole run to learn one fact. `--quiet` is gone so libtest prints each case as it starts
+# and finishes, and a run that dies writes the fault record the gate looks for: the last case started, the exit code and the
+# log the output is in (docs/DECISIONS.md entry 870).
+test_log=target/call-trace/tests.log
+mkdir -p target/call-trace
+set +e
+cargo test -p anyandroid-native --lib call_trace 2>&1 | tee "$test_log"
+status=${PIPESTATUS[0]}
+set -e
+out=$(cat "$test_log")
+if [ "$status" -ne 0 ]; then
+  last=$(grep -o '^test [a-zA-Z0-9_:]* \.\.\.' "$test_log" | tail -1)
+  {
+    printf 'the export-call trace died with exit %s\n' "$status"
+    printf 'last case started: %s\n' "${last:-none printed before the death}"
+    printf 'log: %s\n' "$test_log"
+  } > "${ANYANDROID_FAULT_LOG:-target/call-trace/fault.log}"
+  echo "export call trace: the test run died with exit $status, and its fault record names the last case started and the log"
+  exit 1
+fi
 grep -q 'test result: ok. 9 passed; 0 failed' <<< "$out" || { printf '%s\n' "$out"; echo "export call trace: the nine tests did not all pass"; exit 1; }
 echo "export call trace: the thunk forwards six integer arguments and their return value, reports the instruction after the guest's call as the caller, leaves the caller's frame words unchanged, and a thunk in front of a bare ret returns"
 # And a guest that actually calls exports through the thunk, on this host: the three names it imports are printed with the

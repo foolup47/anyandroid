@@ -322,9 +322,14 @@ fn compile_the_c_bodies(root: &Path) {
             &|p| p.exists(),
         )
         .unwrap_or_else(|e| panic!("{e}"));
+        // Relative to the crate root, which is the shell's working directory: an absolute Windows path is text MSYS cannot
+        // open, and the discovery script then reads as missing on the one host that needs it (docs/DECISIONS.md entry 870).
+        // The repository root, not the crate's: `SCRIPT_ARG` is relative to the working directory, and the working directory
+        // is where that relative path has to resolve (docs/DECISIONS.md entry 870).
+        let repo_root = root.join("..").join("..");
         let found = Command::new(&bash)
-            .arg(root.join("scripts/windows-cc.sh"))
-            .current_dir(root)
+            .arg(msys::SCRIPT_ARG)
+            .current_dir(&repo_root)
             .output()
             .unwrap_or_else(|e| panic!("scripts/windows-cc.sh could not be run: {e}"));
         let text = String::from_utf8_lossy(&found.stdout).to_string();

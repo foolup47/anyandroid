@@ -53,7 +53,10 @@ fi
 # The include composition refuses here, and that is the answer on this host: the fabricated directories are POSIX paths, no
 # cygpath is on PATH and they name no drive, so a Windows tool would be handed something it cannot open. The refusal is the
 # point - the alternative is a POSIX list in cl's INCLUDE, which is C1083 on the runner (docs/DECISIONS.md entry 731).
-if PATH="$isolated_path" SHIM_VS_ROOTS="$scratch/vs" SHIM_SDK_INCLUDE_ROOT="$scratch/kits" bash -c '. scripts/windows-cc.sh; win_cc_include "$1"' _ "$new/bin/HostX64/x64/cl.exe" > "$scratch/inc.out" 2> "$scratch/inc.err"; then
+# The refusal case runs with no cygpath on PATH at all: on a host where the fabricated path already converts, the refusal it
+# asserts cannot happen, and a case that only holds on one host is measuring that host. Without cygpath the path names no
+# drive on either host, so the refusal is the answer on both (docs/DECISIONS.md entry 870).
+if PATH="$shell_path" SHIM_VS_ROOTS="$scratch/vs" SHIM_SDK_INCLUDE_ROOT="$scratch/kits" bash -c '. scripts/windows-cc.sh; win_cc_include "$1"' _ "$new/bin/HostX64/x64/cl.exe" > "$scratch/inc.out" 2> "$scratch/inc.err"; then
   echo "windows cc discovery: FAILED: a POSIX include path was accepted where cl needs Windows form: $(cat "$scratch/inc.out")" >&2
   failures=$((failures + 1))
 else

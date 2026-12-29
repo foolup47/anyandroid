@@ -11,8 +11,8 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 out=$(cargo test -q -p anyandroid-shim --lib msys -- --nocapture 2>&1) || {
   printf '%s\n' "$out"; echo "msys bash: the resolver's tests did not all pass"; exit 1; }
-grep -q 'test result: ok. 4 passed' <<< "$out" || {
-  printf '%s\n' "$out"; echo "msys bash: the resolver's four tests did not all pass"; exit 1; }
+grep -q 'test result: ok. 5 passed' <<< "$out" || {
+  printf '%s\n' "$out"; echo "msys bash: the resolver's five tests did not all pass"; exit 1; }
 grep -q 'msys bash: the refusal reads: no MSYS bash was found' <<< "$out" || {
   printf '%s\n' "$out"; echo "msys bash: the refusal the resolver prints does not name the search, so a builder gets no paths"; exit 1; }
 grep -q 'WSL launcher' <<< "$out" || {

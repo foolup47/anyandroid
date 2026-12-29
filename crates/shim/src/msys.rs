@@ -15,6 +15,15 @@ use std::path::{Path, PathBuf};
 /// The variable that names the shell outright.
 pub const ENV_VAR: &str = "ANYANDROID_BASH";
 
+/// The path this build hands the shell, relative to the crate root and with no drive letter in it.
+///
+/// Why a constant: build.rs runs the shell with the crate root as its working directory, and an absolute Windows path is a
+/// path MSYS cannot open - `D:\a\anyandroid\anyandroid\scripts\windows-cc.sh` reaches bash as text it does not resolve,
+/// so the discovery script is reported missing on the one host that needs it. Relative to the working directory is a path
+/// both hosts can open, and it is checked here rather than in build.rs because a test can read a constant and cannot read a
+/// `Command` (docs/DECISIONS.md entry 870).
+pub const SCRIPT_ARG: &str = "scripts/windows-cc.sh";
+
 /// Whether a path is the WSL launcher, which is never the shell this build wants.
 pub fn is_wsl_launcher(path: &Path) -> bool {
     let text = path.to_string_lossy().to_lowercase().replace('/', "\\");
@@ -172,5 +181,35 @@ mod tests {
         assert!(err.contains("Git\\bin\\bash.exe"), "{err}");
         assert!(err.contains("C:\\Tools"), "{err}");
         assert!(err.contains(ENV_VAR), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn the_script_argument_carries_no_drive_letter_and_no_backslash() {
+        assert!(
+            !SCRIPT_ARG.contains(':'),
+            "the argument names a drive: {SCRIPT_ARG}"
+        );
+        assert!(
+            !SCRIPT_ARG.contains('\\'),
+            "the argument carries a backslash: {SCRIPT_ARG}"
+        );
+        assert!(
+            !SCRIPT_ARG.starts_with('/'),
+            "the argument is absolute: {SCRIPT_ARG}"
+        );
+        // The shell runs with the repository root as its working directory, so that is where the path must resolve.
+        let on_disk = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join(SCRIPT_ARG);
+        assert!(
+            on_disk.exists(),
+            "the argument does not name a file beside the crate: {on_disk:?}"
+        );
     }
 }

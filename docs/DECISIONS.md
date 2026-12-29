@@ -41346,3 +41346,44 @@ translator_accepted 2581600
 Executable tree: `cb0a271a99760ca5` over 1207 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 870. trace: a row that dies names the case, and the shell is handed a path it can open.
+
+**1. A row that can die silently costs a run to learn one fact.** The Windows run after entry 869 got past the allocation and died of an access violation inside the export-call trace, and the log could not say which case: `scripts/row-export-call-trace.sh` ran `cargo test --quiet`, so libtest printed nothing as it went, and the row's own fault bookkeeping then looked for a record at a path nothing had written and printed that there was no file. That is the same defect as everything else this week - a failure reported without the one fact the failure is about. `--quiet` is gone, so each case prints as it starts and finishes, the output is kept in `target/call-trace/tests.log`, and a run that dies writes the fault record the gate already looks for: the exit code, the last case started, and the path the log is at. Driven here by breaking one assertion: the record reads `the export-call trace died with exit 101`, `last case started: test call_trace::tests::the_thunk_forwards_every_argument_and_the_return_address_is_the_instruction_after_the_call ...`, and the log path, which is the fact the next Windows run needs.
+
+**2. The path the shell is handed, and why it was unopenable.** `crates/shim/build.rs` ran the resolved shell with `root` - the crate directory - as its working directory and passed `root.join("scripts/windows-cc.sh")`, an absolute Windows path. MSYS cannot open `D:\a\anyandroid\...\scripts\windows-cc.sh`: it receives text it does not resolve, and the discovery script reads as missing on the one host that needs it. The path is now `msys::SCRIPT_ARG`, a constant holding `scripts/windows-cc.sh` with no drive letter, no backslash and no leading slash, and the shell runs with the repository root as its working directory so the relative path resolves there. The constant carries a test that refuses a drive letter, a backslash or an absolute form and that requires the file to exist beside the crate, so an edit back to a native path reds it without anyone reading the code. The defect surfaced twice on the runner because `scripts/row-msys-bash.sh` runs `cargo test -p anyandroid-shim --lib msys`, which builds the crate the resolver lives in: the row that tests the resolver cannot pass on Windows until the path works, and it reported "the resolver's tests did not all pass" while the real reason was the script path.
+
+**3. A row that only holds on one host is measuring that host.** `scripts/row-windows-cc-discovery.sh` had one case left that was host-dependent by construction: it fabricates POSIX include paths and asserts the composition refuses them, and on Windows those paths are already Windows paths, so the composition succeeds and the refusal cannot happen. It now runs with no `cygpath` on PATH at all, so the fabricated path names no drive on either host and the refusal is the answer on both. That is the rule the whole cut is about: a row must measure the code on every host it runs on, a row that only holds on one host is measuring that host, and a row that dies must name the case it died in or the run costs another full cycle to learn one fact.
+
+**4. The gate.** 231 rows, 7 chunks, no failure, four skips - `guard-null-repro`, `shim windows census`, `windows guest`, `shim host names` - and no `last complete row`; the seven markers name one tree and one record, and the record gate's line gives its rows and headings at the executable tree. That tree is written once, at the foot of this entry, and the record's hash is not written in the body: the record is this document, so a sentence carrying its hash would change it. The two logs differ in the record hash they name for that reason - the code gate ran before these last edits to the entry, and docs/DECISIONS.md is excluded from the executable tree - so the markers name an earlier record than the commit ships, and that is the design rather than a defect.
+
+**5. The diff, as files and line counts.** The diff is taken against d2b81b5e30126db20fca75eca67cb54b2ab29449: `crates/shim/build.rs` 7 added, 2 deleted, `crates/shim/src/msys.rs` 39 added, 0 deleted, `docs/DECISIONS.md` 41 added, 0 deleted, `scripts/row-export-call-trace.sh` 20 added, 1 deleted, `scripts/row-msys-bash.sh` 2 added, 2 deleted, `scripts/row-windows-cc-discovery.sh` 4 added, 1 deleted. That is all 6 file(s) the cut touches: the shell's argument and working directory, the constant and its test, the row that names the case it died in, the row that counts the resolver's tests, the discovery row's last host-dependent case, and this record.
+
+**What this entry does not establish.** That the access violation on Windows is in the commit, the thunk write or the call: this cut makes the next run able to say which case died, and the case is that run's to report. That the relative path is what makes the discovery work on the runner: the constant and the working directory are checked here, and whether MSYS opens the file is the runner's measurement. And that the discovery row's other cases now hold on both hosts: the isolation and the fabricated layouts are still exercised only on this one.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `fc906736d4a5be97` over 1207 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
