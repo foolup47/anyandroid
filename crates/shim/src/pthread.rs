@@ -7,7 +7,7 @@
 //! What this does not claim: real concurrency, and any memory ordering beyond what the atomics themselves provide.
 //! Nothing on the path measured so far creates a thread, so `pthread_create` stays trapped.
 
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
 const UNLOCKED: i32 = 0;
 const LOCKED: i32 = 1;
@@ -103,6 +103,84 @@ pub unsafe extern "C" fn pthread_mutex_destroy(_m: *mut Mutex) -> i32 {
     0
 }
 
+/// The caller's return address and the argument registers, as the call that reached this shim left them.
+///
+/// A stack walk answers a different question: it names the frames a walker can see, not the call that was made. These are
+/// captured by the stub in front of `pthread_mutex_lock` before any prologue moves the stack, and printed by the trace
+/// (docs/DECISIONS.md entry 852).
+///
+/// The four registers the stub captures are rcx, rdx, r8 and r9. They are the argument registers on the Windows x64 ABI,
+/// which is the ABI the four reds fault under, and they are printed on every host because a stub that captured one set on
+/// one host and another set on another would be two instruments. On a SysV host they are not the arguments - the object's
+/// arguments arrive in rdi and rsi there - and the line says what they held rather than calling them arguments
+/// (docs/DECISIONS.md entry 852).
+pub static ENTRY_RETURN: AtomicU64 = AtomicU64::new(0);
+pub static ENTRY_ARG0: AtomicU64 = AtomicU64::new(0);
+pub static ENTRY_ARG1: AtomicU64 = AtomicU64::new(0);
+pub static ENTRY_ARG2: AtomicU64 = AtomicU64::new(0);
+pub static ENTRY_ARG3: AtomicU64 = AtomicU64::new(0);
+
+/// The captured entry values, for the trace to print.
+pub fn entry_capture() -> (usize, [usize; 4]) {
+    (
+        ENTRY_RETURN.load(Ordering::Relaxed) as usize,
+        [
+            ENTRY_ARG0.load(Ordering::Relaxed) as usize,
+            ENTRY_ARG1.load(Ordering::Relaxed) as usize,
+            ENTRY_ARG2.load(Ordering::Relaxed) as usize,
+            ENTRY_ARG3.load(Ordering::Relaxed) as usize,
+        ],
+    )
+}
+
+// The stub in front of `pthread_mutex_lock`, which writes the return address and the four argument registers and then
+// jumps to the body. It clobbers only rax, so the call it forwards is the call that arrived. `.type` and `.size` are ELF
+// directives and the COFF assembler refuses them, so this stub is emitted only for the format that takes them and the
+// Windows build reaches the body directly (docs/DECISIONS.md entries 100 and 852).
+#[cfg(all(target_arch = "x86_64", not(target_os = "windows")))]
+core::arch::global_asm!(
+    ".globl pthread_mutex_lock",
+    ".type pthread_mutex_lock, @function",
+    "pthread_mutex_lock:",
+    "  mov (%rsp), %rax",
+    "  mov %rax, {ret}(%rip)",
+    "  mov %rcx, {a0}(%rip)",
+    "  mov %rdx, {a1}(%rip)",
+    "  mov %r8,  {a2}(%rip)",
+    "  mov %r9,  {a3}(%rip)",
+    "  jmp {body}",
+    ".size pthread_mutex_lock, .-pthread_mutex_lock",
+    ret = sym ENTRY_RETURN,
+    a0 = sym ENTRY_ARG0,
+    a1 = sym ENTRY_ARG1,
+    a2 = sym ENTRY_ARG2,
+    a3 = sym ENTRY_ARG3,
+    body = sym pthread_mutex_lock_body,
+    options(att_syntax)
+);
+
+// The same stub on COFF, which has no `.type` or `.size` and refuses them: the instructions are the same, and the symbol is
+// still global so the object's call reaches it (docs/DECISIONS.md entry 100).
+#[cfg(all(target_arch = "x86_64", target_os = "windows"))]
+core::arch::global_asm!(
+    ".globl pthread_mutex_lock",
+    "pthread_mutex_lock:",
+    "  mov (%rsp), %rax",
+    "  mov %rax, {ret}(%rip)",
+    "  mov %rcx, {a0}(%rip)",
+    "  mov %rdx, {a1}(%rip)",
+    "  mov %r8,  {a2}(%rip)",
+    "  mov %r9,  {a3}(%rip)",
+    "  jmp {body}",
+    ret = sym ENTRY_RETURN,
+    a0 = sym ENTRY_ARG0,
+    a1 = sym ENTRY_ARG1,
+    a2 = sym ENTRY_ARG2,
+    a3 = sym ENTRY_ARG3,
+    body = sym pthread_mutex_lock_body,
+    options(att_syntax)
+);
+
 /// Where a mutex pointer came from, printed when `ANYANDROID_TRACE_MUTEX` is set.
 ///
 /// The four Windows reds fault inside the shim's compare-exchange writing to `libc++_shared.so + 0xfbe00`, which is that
@@ -111,9 +189,11 @@ pub unsafe extern "C" fn pthread_mutex_destroy(_m: *mut Mutex) -> i32 {
 /// here, with the address resolved to the module that owns it and the protection committed there
 /// (docs/DECISIONS.md entry 848).
 ///
-/// What it does not do: name the module on a host whose maps it cannot read. The Linux branch reads `/proc/self/maps`; a
-/// host without that prints the address and says so rather than inventing a module name, and the Windows branch that
-/// queries the page with `VirtualQuery` and the owning image with `GetModuleFileNameW` is owed, not written.
+/// What it does not do: name the module on a host whose maps it cannot read. The Linux branch reads `/proc/self/maps`; the
+/// Windows branch queries the page with `VirtualQuery` and the owning image with `GetModuleFileNameW`, and that branch is
+/// written and printed on 850's run, which is what named `libc++_shared.so + 0xfbe00` and its `PAGE_EXECUTE_READ`
+/// protection. A host that can answer neither prints the address and says so rather than inventing a module name
+/// (docs/DECISIONS.md entries 849, 850 and 852).
 fn trace_mutex(what: &str, m: *mut Mutex) {
     if std::env::var_os("ANYANDROID_TRACE_MUTEX").is_none() {
         return;
@@ -156,6 +236,39 @@ fn trace_mutex(what: &str, m: *mut Mutex) {
     if !writable {
         eprintln!(
             "shim mutex: {what} was handed an address that is not writable, so it is not a mutex: the compare-exchange there faults on the page rather than on the guest's own request"
+        );
+    }
+    // The caller, and the argument registers as the call arrived. Printed on every call that reaches the trace, not only
+    // on the not-writable ones: the comparison that matters is between a run whose destination is a data address and one
+    // whose destination is code, and that comparison only exists if the runs that pass are in the log too
+    // (docs/DECISIONS.md entry 852).
+    let (return_address, args) = entry_capture();
+    if return_address != 0 {
+        let caller = match describe_address(return_address) {
+            Some((module, offset, protection, _)) => {
+                format!("{module} + {offset:#x}, committed {protection}")
+            }
+            None => "no mapping this host can name".to_string(),
+        };
+        // The bytes are read only where the address resolves to a mapping, so the trace cannot fault on a return address a
+        // host cannot place: an unreadable page is a worse outcome than a line that says where the call came from.
+        let bytes = if describe_address(return_address).is_some() {
+            let mut out = String::new();
+            for index in 0..32 {
+                let byte =
+                    unsafe { std::ptr::read_volatile((return_address as *const u8).add(index)) };
+                out.push_str(&format!("{byte:02x}"));
+            }
+            out
+        } else {
+            "not readable here".to_string()
+        };
+        eprintln!(
+            "shim mutex: {what} was called from {caller}, and the 32 bytes there are {bytes}"
+        );
+        eprintln!(
+            "shim mutex: the call arrived with rcx {:#x}, rdx {:#x}, r8 {:#x}, r9 {:#x} (the argument registers on the Windows x64 ABI this fault is on; on a SysV host the object's arguments arrive in rdi and rsi)",
+            args[0], args[1], args[2], args[3]
         );
     }
 }
@@ -277,8 +390,23 @@ fn describe_address(address: usize) -> Option<(String, usize, String, String)> {
     ))
 }
 
+/// The name the object imports, on a host whose architecture has no stub: the body itself, so the export exists and the
+/// trace prints its lines without the caller's return address, which that build cannot capture.
+#[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
 pub unsafe extern "C" fn pthread_mutex_lock(m: *mut Mutex) -> i32 {
+    pthread_mutex_lock_body(m)
+}
+
+/// `int pthread_mutex_lock(pthread_mutex_t *)`, the body the stub forwards to.
+///
+/// # Safety
+/// `m` is the object's mutex word: it must point to at least 40 readable and writable bytes, or be null, which is answered
+/// with EINVAL rather than dereferenced. The word is written only at this module's own offsets inside those 40 bytes, and a
+/// pointer to a page that is not writable is reported by the trace and then faults at the compare-exchange, which is the
+/// defect the trace exists to name.
+#[export_name = "pthread_mutex_lock_body"]
+pub unsafe extern "C" fn pthread_mutex_lock_body(m: *mut Mutex) -> i32 {
     if m.is_null() {
         return 22;
     }
@@ -358,7 +486,7 @@ pub unsafe extern "C" fn pthread_cond_wait(c: *mut Cond, m: *mut Mutex) -> i32 {
     let seq = (*c).seq.load(Ordering::Relaxed);
     pthread_mutex_unlock(m);
     futex_wait((*c).seq.as_ptr(), seq);
-    pthread_mutex_lock(m);
+    pthread_mutex_lock_body(m);
     0
 }
 

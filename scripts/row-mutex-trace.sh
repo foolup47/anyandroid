@@ -78,6 +78,52 @@ if len(named) != 1:
     print("mutex trace: FAILED: %d line(s) name %#x, and the trace must print one line per distinct address rather than one per call" % (len(named), address))
     sys.exit(1)
 print("mutex trace: two locks on the same address printed one line, so the trace is per distinct address and not per call")
+# The caller, which is the whole point of the stub: the address the shim printed must be the instruction after the call
+# that reached it, and the 32 bytes it printed must be the bytes at that address. Both are checked here, in the process
+# that made the call, because the parent cannot read this process's memory (docs/DECISIONS.md entry 852).
+caller = re.search(r"was called from (.+?) \+ (0x[0-9a-f]+), committed (\S+), and the 32 bytes there are ([0-9a-f]{64})", text)
+if not caller:
+    print("mutex trace: FAILED: the shim printed no caller line with a module, an offset, a protection and 32 bytes")
+    sys.exit(1)
+caller_module, caller_offset, caller_protection = caller.group(1), int(caller.group(2), 16), caller.group(3)
+printed_bytes = caller.group(4)
+# The module and offset are resolved against this process's own map, the same way the mutex's were: a shim that printed a
+# plausible constant would be red here.
+caller_address = None
+for line in open("/proc/self/maps"):
+    fields = line.split()
+    start, end = (int(part, 16) for part in fields[0].split("-"))
+    name = os.path.basename(fields[-1]) if fields[-1].startswith("/") else "an anonymous mapping"
+    if name == caller_module and fields[1] == caller_protection:
+        candidate = start + caller_offset
+        if start <= candidate < end:
+            caller_address = candidate
+            break
+if caller_address is None:
+    print("mutex trace: FAILED: no mapping here is %s at %#x with protection %s, so the caller line names a place this process does not have" % (caller_module, caller_offset, caller_protection))
+    sys.exit(1)
+actual = ctypes.string_at(caller_address, 32).hex()
+if actual != printed_bytes:
+    print("mutex trace: FAILED: the shim printed %s at %#x and the bytes there are %s" % (printed_bytes, caller_address, actual))
+    sys.exit(1)
+# A return address is the byte after a call. The call is within the eight bytes before it, and the encodings that reach a
+# shim from a foreign caller are the relative call (e8) and the indirect calls through a register or a memory slot
+# (ff /2 and ff /3), so the row looks for one of those rather than for a fixed shape.
+window = ctypes.string_at(caller_address - 8, 8)
+found = None
+for back in range(1, 9):
+    index = 8 - back
+    byte = window[index]
+    if byte == 0xE8 and back == 5:
+        found = "a relative call e8"
+    elif byte == 0xFF and index + 1 < 8 and (window[index + 1] & 0x38) == 0x10:
+        found = "an indirect call through a register"
+    elif byte == 0xFF and index + 1 < 8 and (window[index + 1] & 0x38) == 0x18:
+        found = "an indirect call through memory"
+if found is None:
+    print("mutex trace: FAILED: the eight bytes before the printed caller address hold no call, so the address is not the instruction after a call: %s" % window.hex())
+    sys.exit(1)
+print("mutex trace: the caller address is %s + %#x, the instruction after %s, and the 32 bytes printed are the bytes there" % (caller_module, caller_offset, found))
 print("mutex trace: the process's map says %s + %#x, %s" % expected)
 for line in text.splitlines():
     print("mutex trace: the shim said: " + line)

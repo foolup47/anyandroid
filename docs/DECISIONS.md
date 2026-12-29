@@ -40632,3 +40632,48 @@ translator_accepted 2581600
 Executable tree: `01c6ae19e3177513` over 1196 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 852. The stub in front of the mutex lock captures the call, and two sentences this record had wrong
+
+**1. The stub, and what it captures.** The caller of `pthread_mutex_lock` is the one thing the four reds still do not name, and it cannot be read inside the function: by the time the body runs, the prologue has moved the stack. So a stub now runs in front of it, before any prologue. It writes the return address from `[rsp]` and the four registers rcx, rdx, r8 and r9 into statics, clobbers only rax, and jumps to the body, which is the same function renamed `pthread_mutex_lock_body`; the export the object imports is the stub, so the loader binds the address it bound before and a build without the stub is the same call without the capture. The stub is emitted for both object formats the way `crates/native/src/shim/variadic.rs` emits its own - `.type` and `.size` for ELF, neither for COFF, which refuses them - and on an architecture with no stub the export is a plain function that calls the body, so the name exists everywhere and the capture is the only thing missing.
+
+**2. What the trace prints, and on which calls.** The caller's line gives the address with the module and offset `describe_address` resolves, the protection committed there, and the 32 bytes at the address, read through the same mapping - so the instruction that made the call is in the log rather than in a disassembly a reader has to fetch. A second line gives the four registers as the call arrived. That line says what it is: rcx, rdx, r8 and r9 are the argument registers on the Windows x64 ABI, which is the ABI the reds fault under, and on a SysV host they are not the arguments - the object's arguments arrive in rdi and rsi there - so the line reports what they held rather than calling them arguments. Both lines print on every call that reaches the trace, not only on the not-writable ones, because the comparison that matters is between a run whose destination is a data address and one whose destination is code, and that comparison only exists if the passing runs are in the log too. Volume is gated where it was already gated: one line per distinct address.
+
+**3. The row proves the address rather than the intention.** `scripts/row-mutex-trace.sh` now resolves the printed caller address against its own process map, reads 32 bytes at that address with `string_at` and requires them to be the bytes the shim printed, and requires the eight bytes before the address to hold a call - a relative `e8` or an indirect call through a register or a memory slot. On this host the row prints `libffi.so.8.1.0 + 0x5e2e`, the instruction after an indirect call through a register, with the bytes matching. It can fail in both places it checks: shifting the shim's byte read by one makes the row red on the byte comparison.
+
+**4. Two sentences this record had wrong, and the correction.** The first is entry 851's, and it is pushed, so this is a supersession rather than an edit. 851 §1 opens: "The trace named the caller." That is not what happened and it is the opposite of what the entry's own closing section says: the destination is `libc++_shared` base + 0xfbe00, the loader calls `DT_INIT_ARRAY` entry 0 of 1 at base + 0xfbef0, the trace fires on the next line, and the caller's return address is unknown - the disassembly found nothing in the module that computes that address, which is why the stub in section 1 exists. The second is in `crates/shim/src/pthread.rs`, whose doc block said the Windows branch of `describe_address` was "owed, not written". It is written and it printed on 850's run: it named `libc++_shared.so + 0xfbe00` and `PAGE_EXECUTE_READ`, and the block now says that.
+
+**5. What this entry does not establish.** That the caller is known: no run has printed a caller line on Windows, and the row that proves the line is honest runs on Linux where the caller is libffi rather than the object. That the three slots are printed: the GOT slot for `_ZNSt6__ndk18ios_base4InitC1Ev`, the slot for `_ZNSt6__ndk18ios_base4initEPv` and the vtable slot at 0x1522b8 are named in the record and are not in this cut, because reading them needs the module's own base and `describe_address` returns an offset into the mapping that holds the address rather than the module's base. That is the next line, and it is named here so it is not mistaken for done.
+
+**6. The pass.** The tree changed in three files: the shim's trace and its stub, the row that proves the caller line, and this record. 226 rows over 7 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row` in the log.
+
+**7. The diff, as files and line counts.** The diff is taken against 72957c53108465101159f6fe411c4bfb950a3420: `crates/shim/src/pthread.rs` 133 added, 5 deleted, `docs/DECISIONS.md` 45 added, 0 deleted, `scripts/row-mutex-trace.sh` 46 added, 0 deleted. That is all 3 file(s) the cut touches: the record, the shim, and the row that checks it.
+
+**What this entry does not establish.** That the caller is known: no Windows run has printed a caller line, and the Linux row proves the line is honest rather than that it names the object's caller. That the three GOT and vtable slots are printed: they need the module's base, which `describe_address` does not return, and they are the next cut's first line. And that the stub is safe on every host: it is emitted for x86_64 on both object formats and the fallback for other architectures is untested here because this host cannot build one.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `c40b48f4ff6084bd` over 1196 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
