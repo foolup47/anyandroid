@@ -16,7 +16,7 @@ trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 out=$(cargo test -q -p anyandroid-native --lib call_trace 2>&1) || { printf '%s\n' "$out"; exit 1; }
-grep -q 'test result: ok. 8 passed; 0 failed' <<< "$out" || { printf '%s\n' "$out"; echo "export call trace: the eight tests did not all pass"; exit 1; }
+grep -q 'test result: ok. 9 passed; 0 failed' <<< "$out" || { printf '%s\n' "$out"; echo "export call trace: the nine tests did not all pass"; exit 1; }
 echo "export call trace: the thunk forwards six integer arguments and their return value, reports the instruction after the guest's call as the caller, leaves the caller's frame words unchanged, and a thunk in front of a bare ret returns"
 # And a guest that actually calls exports through the thunk, on this host: the three names it imports are printed with the
 # address each call returns to, and the guest still gets the answer it computed. A thunk that forwarded wrongly would print
@@ -72,3 +72,18 @@ thread_local=$(grep -c 'thread_local' crates/native/src/call_trace.rs || true)
 [ "$thread_local" = 0 ] || {
   echo "export call trace: call_trace.rs declares thread-local state, which would change what the instrument measures to make a test pass"; exit 1; }
 echo "export call trace: the state lives in a module the cases cannot name, every case runs inside one serial::run, every public accessor in that module takes the token, and none of the state was moved per-thread"
+
+# And the pair the trace needs is reserve-then-commit, not reserve-then-protect: on Windows `reserve` commits nothing and
+# `VirtualProtect` on an uncommitted page fails with ERROR_INVALID_ADDRESS (487), which is why the trace could not execute
+# there at all (docs/DECISIONS.md entry 869). The Windows half cannot be run here, so what this row checks is the call sites
+# and that `sys` defines a commit for each platform; the case above is the measurement the Windows run supplies.
+commit_calls=$(grep -c 'crate::sys::commit(' crates/native/src/call_trace.rs || true)
+[ "$commit_calls" -ge 4 ] || {
+  echo "export call trace: call_trace.rs commits $commit_calls time(s) and the page and its names need four"; exit 1; }
+protect_calls=$(grep -c 'crate::sys::protect(' crates/native/src/call_trace.rs || true)
+[ "$protect_calls" = 0 ] || {
+  echo "export call trace: call_trace.rs still calls sys::protect $protect_calls time(s) on a reservation, which fails on Windows with ERROR_INVALID_ADDRESS"; exit 1; }
+commit_defs=$(grep -c 'pub fn commit(' crates/native/src/sys.rs || true)
+[ "$commit_defs" = 2 ] || {
+  echo "export call trace: crates/native/src/sys.rs defines commit $commit_defs time(s) and it needs one per platform"; exit 1; }
+echo "export call trace: the page and its names are committed rather than protected, with a commit defined for each platform, and a reservation that is committed can be written and executed"

@@ -41303,3 +41303,46 @@ translator_accepted 2581600
 Executable tree: `03a2ca384182ca75` over 1207 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 869. sys: the thunk page is committed before it is protected, and the trace can run on Windows.
+
+**1. The cause, in the order it was checked.** The export-call trace could not execute on Windows at all: the first Windows run of it after entry 865 landed died at the allocation with ERROR_INVALID_ADDRESS (487) before any case ran. The three candidates were whether the address was committed, whether the protect range crossed out of one allocation, and whether the page was never given execute rights when it was allocated. It was the first. `crates/native/src/sys.rs` reserves on Windows with `VirtualAlloc(0, size, MEM_RESERVE, PAGE_NOACCESS)`, which reserves address space and commits none of it, and `call_trace::Thunks::new` then called `sys::protect`, which on Windows is `VirtualProtect` - a call that only acts on committed pages and answers 487 for anything else. So the trace asked Windows to protect memory it had never been given. The range was one allocation and the rights were the ones asked for; neither of those was the fault. The page is not a libc `mmap` shim either: the allocation is `VirtualAlloc`, and the defect was in what was asked of it afterwards.
+
+**2. The fix.** `sys::commit` is the call that means "give me these bytes with these rights", defined for both platforms: on Windows it is `VirtualAlloc(addr, size, MEM_COMMIT, page)` with the page the protection asks for, and it refuses a mapping that moved; on Linux the reservation is already mapped, so it is `mprotect`. `Thunks::new` and the sixty-four bytes kept for each export's name now reserve and then commit, and nothing in `call_trace.rs` calls `sys::protect` any more.
+
+**3. The case, and what it does not prove.** `a_reservation_that_is_committed_can_be_written_and_run` reserves, commits with read, write and execute, writes a `ret` and calls it. It is the same case on every host, and it cannot tell `commit` from `protect` on this one: `mmap` commits as it reserves and `mprotect` succeeds on a `PROT_NONE` mapping, so putting `sys::protect` back - at one site or at all five - leaves the case passing, which the verifier drove. What the case proves is the sequence: reserve, then rights, then write, then execute. What it cannot prove is the fix, and the next `gate-windows` run is the only thing that can, because Windows is the host that refuses to protect memory it has not committed and Linux is not. A test that faked Windows semantics here would be testing the fake.
+
+**4. What this says about the row that shipped it.** The row entry 865 added passed on the builder's host and on the Linux gate and failed on the first Windows run it ever had, at the allocation rather than at any assertion. A row that has never executed on the host it is meant to measure has not been tested; it has only been written. That is the same lesson as the unverified half of entry 864, one layer down: there the claim was about a compiler the builder's host did not have, here it is about an allocator the builder's host does not have, and in both cases the part that could only run on the runner is the part that broke.
+
+**5. The gate.** 231 rows, 7 chunks, no failure, four skips - `guard-null-repro`, `shim windows census`, `windows guest`, `shim host names` - and no `last complete row`; the seven markers name one tree and one record, and the record gate's line gives its rows and headings at the executable tree. That tree is written once, at the foot of this entry, and the record's hash is not written anywhere in the body: the record is this document, so a sentence carrying its hash would change it. The two logs differ in the record hash they name because the code gate ran before these last edits and docs/DECISIONS.md is excluded from the executable tree.
+
+**6. The diff, as files and line counts.** The diff is taken against d9ae792053df20bba87d179bceb40e4c055446a6: `crates/native/src/call_trace.rs` 28 added, 4 deleted, `docs/DECISIONS.md` 43 added, 0 deleted, `crates/native/src/sys.rs` 31 added, 0 deleted, `scripts/row-export-call-trace.sh` 16 added, 1 deleted. That is all 4 file(s) the cut touches: the commit call and its two call sites, the case that exercises it, the row that checks the call sites and the per-platform definitions, and this record.
+
+**What this entry does not establish.** That the trace now runs on Windows, and that `commit` is what makes it: this host cannot commit a Windows page, and it cannot distinguish `commit` from `protect` either, since the verifier put `protect` back at one site and then at all five and the case passed both times. The next run of the job is the measurement. That the other allocations in this tree are committed before they are protected: this cut changed the thunk page and its names, and a reservation elsewhere that is protected without a commit would fail the same way and is not covered here. And that 487 was the only reason the trace did not execute there: it is the reason the allocation reported, and what the next Windows run does after the allocation is that run's to say.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `cb0a271a99760ca5` over 1207 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

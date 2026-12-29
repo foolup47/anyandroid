@@ -365,7 +365,7 @@ impl Thunks {
     pub fn new(count: usize) -> Result<Thunks, String> {
         let size = (count * THUNK_BYTES).next_multiple_of(4096).max(4096);
         let base = crate::sys::reserve(size)?;
-        crate::sys::protect(
+        crate::sys::commit(
             base,
             size,
             crate::sys::PROT_READ | crate::sys::PROT_WRITE | crate::sys::PROT_EXEC,
@@ -386,7 +386,7 @@ impl Thunks {
             ));
         }
         let name_at = crate::sys::reserve(64)?;
-        crate::sys::protect(name_at, 64, crate::sys::PROT_READ | crate::sys::PROT_WRITE)?;
+        crate::sys::commit(name_at, 64, crate::sys::PROT_READ | crate::sys::PROT_WRITE)?;
         let bytes: Vec<u8> = name
             .as_bytes()
             .iter()
@@ -536,7 +536,7 @@ mod probe {
     fn the_page_is_executable_and_the_bytes_are_what_we_think() {
         crate::call_trace::serial::run(|_s| {
             let base = crate::sys::reserve(4096).expect("reserve");
-            crate::sys::protect(
+            crate::sys::commit(
                 base,
                 4096,
                 crate::sys::PROT_READ | crate::sys::PROT_WRITE | crate::sys::PROT_EXEC,
@@ -565,7 +565,7 @@ mod bisect {
     fn a_thunk_in_front_of_a_ret_returns() {
         crate::call_trace::serial::run(|_s| {
             let base = crate::sys::reserve(4096).expect("reserve");
-            crate::sys::protect(
+            crate::sys::commit(
                 base,
                 4096,
                 crate::sys::PROT_READ | crate::sys::PROT_WRITE | crate::sys::PROT_EXEC,
@@ -766,6 +766,30 @@ mod ring {
                     "the descent did not alternate in the ring: {names:?}"
                 );
             }
+        });
+    }
+}
+
+#[cfg(test)]
+mod commit {
+    #[test]
+    fn a_reservation_that_is_committed_can_be_written_and_run() {
+        // The pair the trace needs and the pair it used: reserve, then commit, then write, then execute. On Windows `reserve`
+        // is VirtualAlloc(MEM_RESERVE) and commits nothing, and `VirtualProtect` on uncommitted memory fails with
+        // ERROR_INVALID_ADDRESS (487) - so the trace asked Windows to protect memory it had never been given and could not
+        // execute there at all. This case is the same on every host, which is why the Windows run of it is the measurement
+        // that was missing (docs/DECISIONS.md entry 869).
+        crate::call_trace::serial::run(|_s| {
+            let base = crate::sys::reserve(4096).expect("a reservation");
+            crate::sys::commit(
+                base,
+                4096,
+                crate::sys::PROT_READ | crate::sys::PROT_WRITE | crate::sys::PROT_EXEC,
+            )
+            .expect("the reservation is committed with the rights the trace needs");
+            unsafe { std::ptr::write(base as *mut u8, 0xC3) };
+            let f: unsafe extern "sysv64" fn() = unsafe { std::mem::transmute(base) };
+            unsafe { f() };
         });
     }
 }

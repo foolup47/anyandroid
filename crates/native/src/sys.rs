@@ -36,6 +36,18 @@ pub fn map_at(addr: usize, size: usize, prot: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// Give `addr` `size` bytes of the address space `prot`, committing them if this platform needs that.
+///
+/// Why this is not `protect`: on Windows `reserve` is `VirtualAlloc(MEM_RESERVE)`, which reserves address space and commits
+/// nothing, and `VirtualProtect` on a page that is not committed fails with ERROR_INVALID_ADDRESS (487). A caller that
+/// reserved and then changed protection was asking Windows to protect memory it had not been given, which is the defect
+/// that stopped the export-call trace from running on Windows at all (docs/DECISIONS.md entry 869). On Linux the mapping
+/// `reserve` made is already there, so committing is changing its protection.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn commit(addr: usize, size: usize, prot: u32) -> Result<(), String> {
+    protect(addr, size, prot)
+}
+
 /// Change the protection of an existing mapping.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn protect(addr: usize, size: usize, prot: u32) -> Result<(), String> {
@@ -136,6 +148,25 @@ pub fn reserve(size: usize) -> Result<usize, String> {
 
 #[cfg(target_os = "windows")]
 pub fn map_at(addr: usize, size: usize, prot: u32) -> Result<(), String> {
+    let page = win_page(prot, true);
+    let p = unsafe { win::VirtualAlloc(addr, size, win::MEM_COMMIT, page) };
+    if p == 0 {
+        return Err(format!(
+            "VirtualAlloc(commit {size} at {addr:#x}) failed: {}",
+            unsafe { win::GetLastError() }
+        ));
+    }
+    if p != addr {
+        return Err(format!(
+            "VirtualAlloc moved the mapping: asked {addr:#x}, got {p:#x}"
+        ));
+    }
+    Ok(())
+}
+
+/// Commit `addr` `size` bytes with `prot`, for a reservation this process already holds.
+#[cfg(target_os = "windows")]
+pub fn commit(addr: usize, size: usize, prot: u32) -> Result<(), String> {
     let page = win_page(prot, true);
     let p = unsafe { win::VirtualAlloc(addr, size, win::MEM_COMMIT, page) };
     if p == 0 {
