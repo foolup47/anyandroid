@@ -40812,3 +40812,50 @@ translator_accepted 2581600
 Executable tree: `bb35ce85ee46a889` over 1196 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 858. One declaration of VirtualQuery, a row that compiles the Windows cfg here, and the ZSTD hooks are the guest's calls
+
+**1. The defect no row here could see.** The shim compiled for `x86_64-pc-windows-msvc` failed clippy with "VirtualQuery redeclared with a different signature": one declaration took the address as a pointer and the other as a `usize`, both behind the same cfg. On this host the cfg is off, so every Linux row built the other branch and was structurally blind to it - the second such defect in one night, after `module_base_for`'s Windows branch that did not compile. `MEMORY_BASIC_INFORMATION`, `VirtualQuery` and `GetModuleFileNameW` are now declared once in `crates/shim/src/pthread.rs`, with the address typed as a pointer, and both callers go through them.
+
+**2. The row that would have caught both.** `scripts/row-shim-windows-check.sh` type-checks the shim for the Windows target on this host with warnings as errors, and counts the declarations of `VirtualQuery` in the crate's sources for the case where a host cannot have that target - one symbol has one signature, and a second declaration is refused by name. The target is installed through the shared `scripts/windows-target.sh` helper every other row that compiles for it already sources, so the row follows one convention rather than adding a second: it installs idempotently, names the path it took, and a host that genuinely cannot have the target prints NOT RUN with that reason instead of a red saying the shim does not compile. Clippy rather than check, because `cargo check` does not fail on lints and the redeclaration this row exists for is a lint: the check-only version would have passed it. It is registered in the gate and in the Windows job, which takes the gate to 227 rows. Its first run proved itself before it was ever committed: the shared declarations had left `GetModuleFileNameW` undeclared in the function that used it, `cargo check --target x86_64-pc-windows-msvc` named it in one line, and the fix went in before the row was added. Both halves are proved able to fail on this host: a second declaration injected into a copy of the source is caught by the count, and a warning added to the Windows cfg - a `let` nothing reads - reds the clippy half with the lint's own words.
+
+**3. The ZSTD hooks are the guest's calls, and the record said otherwise.** 856 §2 said the five `zstd_trace.rs` entry points are the host's callbacks. The module's own doc says the opposite and is right: the four `ZSTD_trace_*` names "are declared by libzstd and *defined by the application*" - a guest whose libzstd expects the application to provide them is calling into this shim, which is the application side of that ABI. So they are guest calls like every other export and they are now `extern "sysv64"`. 856 §2's sentence is superseded here rather than edited, because 856 is pushed.
+
+**4. The count, corrected.** 856 §2 claimed all 75 implemented exports were `sysv64` and then itemized 64. The tree's own numbers: 43 Rust exports declared `sysv64`, 26 implemented in C, 4 ZSTD hooks, and 1 data symbol. This cut makes the Rust half and the ZSTD hooks `sysv64`; the 26 in C are section 5.
+
+**5. The 26 C exports are still the platform's convention, and they fail silently.** `crates/shim/c/windows.c` and `strings.c` are compiled into the PE with no `sysv_abi` anywhere, so `fopen`, `fread`, `fclose`, `__errno`, `__cxa_atexit`, the `__android_log_*` family, the `__*_chk` family, `arc4random*`, `strlcpy`/`strlcat`, `wcslcpy`/`wcslcat`, `__system_property_get` and `android_set_abort_message` still read the platform's registers while the guest writes SysV. They are worse than the mutex was, because they fail quietly: `fopen` returns NULL, `fread` returns 0, the log writes nothing, and a green row cannot refute it. They are not fixed here. The fix is a Rust `extern "sysv64"` wrapper per name in front of the C implementation, with the C left compiled for the host ABI - MSVC's `cl` has no `sysv_abi`, so an attribute would either not compile or not be honoured, and a fix that depends on an unverified compiler flag is the same class of defect. That is the next cut, and the row it needs is a guest that calls `fopen` and `__android_log_print` before it ever reaches a mutex.
+
+**6. The prediction, restated with its scope.** The four Windows rows should go green on the next run that carries this cut, because the mutex body and its stub are the part of the path they exercise. That is not a claim about the 26 C exports: a run in which `fopen` quietly returns NULL is green, and section 5 is why.
+
+**7. The pass.** The tree changed in seven files: the shim's Windows declarations, its ZSTD hooks, the new row, the gate's row list, the Windows job's step list, the checker that pins the hooks' prototypes, and this record. 227 rows over 7 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row` in the log.
+
+**8. The diff, as files and line counts.** The diff is taken against ca65ebf23dd522ece659fc7106be5c52d730429f: `.github/workflows/ci.yml` 2 added, 0 deleted, `crates/shim/src/pthread.rs` 79 added, 83 deleted, `crates/shim/src/zstd_trace.rs` 4 added, 4 deleted, `docs/DECISIONS.md` 47 added, 0 deleted, `scripts/gate.sh` 4 added, 0 deleted, `scripts/row-shim-windows-check.sh` 78 added, 0 deleted, `scripts/zstd-prototypes.py` 4 added, 1 deleted. That is all 7 file(s) the cut touches: the shim's Windows declarations and its ZSTD hooks, the new row and the gate's list, the Windows job's steps, the checker that pins the hooks' prototypes, and this record.
+
+**What this entry does not establish.** That the four rows are green: that is section 6 and the next run's to answer. That the 26 C exports are fixed: they are not, and section 5 says what they do instead. And that the Windows check runs on every host: where the target cannot be installed it prints NOT RUN with its reason and checks only the declaration count, which is the half that does not need a toolchain. The row is cheap here - a cached clippy run of the shim crate takes under a second - but a host that installs the target on its first run pays for that once.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `8c7a832ed56497f9` over 1197 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

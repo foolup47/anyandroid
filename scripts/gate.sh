@@ -519,6 +519,10 @@ step python3 scripts/row-workflow-uploads.py
 # the whole cold-windows job as collateral and both gates stayed green, because no row read the job set at all
 # (docs/DECISIONS.md entry 850).
 step python3 scripts/row-workflow-jobs.py
+# Two defects in one night lived behind cfg(windows) where no row on this host could see them: the crate now compiles for
+# the Windows target here, and VirtualQuery's single declaration is counted even where that target is missing
+# (docs/DECISIONS.md entry 858).
+step bash scripts/row-shim-windows-check.sh
 # Every chunk summary must have a marker above it naming a tree, and every marker must name the same tree: the markers were
 # written outside the gate and one chunk's was destroyed by the truncation (docs/DECISIONS.md entry 799).
 step python3 scripts/row-gate-markers.py

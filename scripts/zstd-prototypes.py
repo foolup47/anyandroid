@@ -46,7 +46,10 @@ def shim_declarations(text):
     """{name: (return type, argument count)} from the Rust side."""
     found = {}
     for name in NAMES:
-        pattern = re.compile(r"pub extern \"C\" fn " + name + r"\s*\((.*?)\)\s*(->\s*[^{]+)?\{", re.S)
+        # The ABI string is read rather than assumed: these hooks are the guest's calls and were changed to the guest's
+        # convention, and a pattern that pinned one spelling reported all four as undeclared when they were declared
+        # (docs/DECISIONS.md entry 858).
+        pattern = re.compile(r'pub extern "[a-z0-9]+" fn ' + name + r"\s*\((.*?)\)\s*(->\s*[^{]+)?\{", re.S)
         match = pattern.search(text)
         if not match:
             continue

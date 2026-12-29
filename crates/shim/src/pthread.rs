@@ -323,45 +323,83 @@ fn module_base_for(address: usize) -> Option<usize> {
 
 /// The base of the module that owns an address, from the page's own allocation base: an image mapping's allocation base
 /// is the module's base, which is where a slot's offset is measured from (docs/DECISIONS.md entry 853).
+/// The `MEMORY_BASIC_INFORMATION` both Windows callers fill, and the one declaration of `VirtualQuery` they share.
+///
+/// Two declarations of one symbol behind the same cfg is a defect no row on this host can see: the crate compiled for Windows
+/// failed clippy with "VirtualQuery redeclared with a different signature", because one declaration took the address as a
+/// pointer and the other as a `usize`. It is declared once here, with the pointer typed as a pointer, and both callers use it
+/// (docs/DECISIONS.md entry 858).
+#[cfg(target_os = "windows")]
+#[repr(C)]
+struct MemoryBasicInformation {
+    base_address: usize,
+    allocation_base: usize,
+    allocation_protect: u32,
+    partition_id: u16,
+    region_size: usize,
+    state: u32,
+    protect: u32,
+    ty: u32,
+}
+
+#[cfg(target_os = "windows")]
+impl MemoryBasicInformation {
+    fn zeroed() -> Self {
+        MemoryBasicInformation {
+            base_address: 0,
+            allocation_base: 0,
+            allocation_protect: 0,
+            partition_id: 0,
+            region_size: 0,
+            state: 0,
+            protect: 0,
+            ty: 0,
+        }
+    }
+
+    /// The image's path, as `GetModuleFileNameW` gives it for the allocation base of a page.
+    fn image_path(allocation_base: usize) -> Option<String> {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetModuleFileNameW(module: usize, buffer: *mut u16, length: u32) -> u32;
+        }
+        let mut buffer = vec![0u16; 32768];
+        let length = unsafe { GetModuleFileNameW(allocation_base, buffer.as_mut_ptr(), 32768) };
+        if length == 0 {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&buffer[..length as usize]))
+    }
+
+    /// The page that holds an address, or `None` when the query answers nothing.
+    fn for_address(address: usize) -> Option<Self> {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn VirtualQuery(
+                address: *const core::ffi::c_void,
+                buffer: *mut MemoryBasicInformation,
+                length: usize,
+            ) -> usize;
+        }
+        let mut information = Self::zeroed();
+        let written = unsafe {
+            VirtualQuery(
+                address as *const core::ffi::c_void,
+                &mut information,
+                core::mem::size_of::<MemoryBasicInformation>(),
+            )
+        };
+        if written == 0 {
+            return None;
+        }
+        Some(information)
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn module_base_for(address: usize) -> Option<usize> {
-    #[repr(C)]
-    struct MemoryBasicInformation {
-        base_address: usize,
-        allocation_base: usize,
-        allocation_protect: u32,
-        partition_id: u16,
-        region_size: usize,
-        state: u32,
-        protect: u32,
-        ty: u32,
-    }
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn VirtualQuery(
-            address: *const core::ffi::c_void,
-            buffer: *mut MemoryBasicInformation,
-            length: usize,
-        ) -> usize;
-    }
-    let mut information = MemoryBasicInformation {
-        base_address: 0,
-        allocation_base: 0,
-        allocation_protect: 0,
-        partition_id: 0,
-        region_size: 0,
-        state: 0,
-        protect: 0,
-        ty: 0,
-    };
-    let written = unsafe {
-        VirtualQuery(
-            address as *const core::ffi::c_void,
-            &mut information,
-            core::mem::size_of::<MemoryBasicInformation>(),
-        )
-    };
-    if written == 0 || information.allocation_base == 0 {
+    let information = MemoryBasicInformation::for_address(address)?;
+    if information.allocation_base == 0 {
         return None;
     }
     Some(information.allocation_base)
@@ -408,46 +446,8 @@ fn describe_address(address: usize) -> Option<(String, usize, String, String)> {
 /// job compiling it and by the first run that prints a line.
 #[cfg(target_os = "windows")]
 fn describe_address(address: usize) -> Option<(String, usize, String, String)> {
-    #[repr(C)]
-    struct MemoryBasicInformation {
-        base_address: usize,
-        allocation_base: usize,
-        allocation_protect: u32,
-        partition_id: u16,
-        region_size: usize,
-        state: u32,
-        protect: u32,
-        ty: u32,
-    }
-    extern "system" {
-        fn VirtualQuery(
-            address: usize,
-            buffer: *mut MemoryBasicInformation,
-            length: usize,
-        ) -> usize;
-        fn GetModuleFileNameW(module: usize, filename: *mut u16, size: u32) -> u32;
-    }
-    let mut information = MemoryBasicInformation {
-        base_address: 0,
-        allocation_base: 0,
-        allocation_protect: 0,
-        partition_id: 0,
-        region_size: 0,
-        state: 0,
-        protect: 0,
-        ty: 0,
-    };
-    let written = unsafe {
-        VirtualQuery(
-            address,
-            &mut information,
-            std::mem::size_of::<MemoryBasicInformation>(),
-        )
-    };
-    if written == 0 {
-        return None;
-    }
-    let protection = match information.protect & 0xff {
+    let information = MemoryBasicInformation::for_address(address)?;
+    let protection = match information.protect {
         0x01 => "PAGE_NOACCESS",
         0x02 => "PAGE_READONLY",
         0x04 => "PAGE_READWRITE",
@@ -459,18 +459,14 @@ fn describe_address(address: usize) -> Option<(String, usize, String, String)> {
         _ => "an unrecognised protection",
     }
     .to_string();
-    let mut buffer = vec![0u16; 32768];
-    let length =
-        unsafe { GetModuleFileNameW(information.allocation_base, buffer.as_mut_ptr(), 32768) };
-    if length == 0 {
+    let Some(path) = MemoryBasicInformation::image_path(information.allocation_base) else {
         return Some((
             "a mapping with no module behind it".to_string(),
             address - information.allocation_base,
             protection,
             "not-a-file".to_string(),
         ));
-    }
-    let path = String::from_utf16_lossy(&buffer[..length as usize]);
+    };
     let name = std::path::Path::new(&path)
         .file_name()
         .map_or_else(|| path.clone(), |file| file.to_string_lossy().into_owned());
