@@ -16,7 +16,7 @@ trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 out=$(cargo test -q -p anyandroid-native --lib call_trace 2>&1) || { printf '%s\n' "$out"; exit 1; }
-grep -q 'test result: ok. 7 passed; 0 failed' <<< "$out" || { printf '%s\n' "$out"; echo "export call trace: the seven tests did not all pass"; exit 1; }
+grep -q 'test result: ok. 8 passed; 0 failed' <<< "$out" || { printf '%s\n' "$out"; echo "export call trace: the eight tests did not all pass"; exit 1; }
 echo "export call trace: the thunk forwards six integer arguments and their return value, reports the instruction after the guest's call as the caller, leaves the caller's frame words unchanged, and a thunk in front of a bare ret returns"
 # And a guest that actually calls exports through the thunk, on this host: the three names it imports are printed with the
 # address each call returns to, and the guest still gets the answer it computed. A thunk that forwarded wrongly would print

@@ -93,10 +93,20 @@ pub static RING_TRIPS: AtomicUsize = AtomicUsize::new(0);
 
 /// The ring as it stands: `(name, caller, rsp)` for each entry written, oldest first, for a test to read instead of parsing
 /// stderr.
+///
+/// Oldest first means the order the calls happened in, which is not the order of the slots once the buffer has wrapped: the
+/// ring is circular, so slot 0 stops being the oldest entry the moment `RING_AT` passes sixteen, and a snapshot that read the
+/// slots in index order was a rotation of the sequence while calling itself chronological. A rotation of an odd-length
+/// alternating sequence always contains exactly one equal adjacent pair, which is how a reader would have met this - as an
+/// alternating sequence that is not alternating, in the printed block, for any cycle longer than the buffer
+/// (docs/DECISIONS.md entry 866).
 pub fn ring_snapshot() -> Vec<(String, usize, usize)> {
-    let written = RING_AT.load(Ordering::Relaxed).min(RING);
+    let at = RING_AT.load(Ordering::Relaxed);
+    let written = at.min(RING);
+    let first = if at >= RING { at % RING } else { 0 };
     let mut out = Vec::with_capacity(written);
-    for i in 0..written {
+    for k in 0..written {
+        let i = (first + k) % RING;
         let name = RING_NAMES[i].load(Ordering::Relaxed);
         let text = if name == 0 {
             String::new()
@@ -114,6 +124,17 @@ pub fn ring_snapshot() -> Vec<(String, usize, usize)> {
         ));
     }
     out
+}
+
+/// Empty the ring and its floor, so a test asserts the sequence it made rather than whatever ran before it in this process.
+pub fn ring_reset() {
+    RING_AT.store(0, Ordering::Relaxed);
+    FLOOR.store(0, Ordering::Relaxed);
+    for i in 0..RING {
+        RING_NAMES[i].store(0, Ordering::Relaxed);
+        RING_CALLERS[i].store(0, Ordering::Relaxed);
+        RING_RSPS[i].store(0, Ordering::Relaxed);
+    }
 }
 
 /// Print the ring in full: the sequence, oldest first, which is the shape an alternating cycle has and a counter cannot see.
@@ -557,6 +578,7 @@ mod ring {
 
     #[test]
     fn the_ring_keeps_the_order_an_alternating_cycle_makes() {
+        ring_reset();
         let mut thunks = Thunks::new(4).expect("a page of thunks");
         let a = thunks
             .add("ring-a", one as *const () as usize)
@@ -601,6 +623,43 @@ mod ring {
     }
 
     #[test]
+    fn the_ring_reads_chronologically_past_the_end_of_the_buffer() {
+        // The case the rotation survived: twenty entries through a sixteen-slot ring, each a different export called once, in
+        // a known order. Reading the slots in index order returns a rotation of that order once the buffer has wrapped, and a
+        // rotation is not the sequence - which is what the printed block would have shown to a reader as an alternating
+        // sequence that is not alternating (docs/DECISIONS.md entry 866).
+        ring_reset();
+        let mut thunks = Thunks::new(24).expect("a page of thunks");
+        let mut calls: Vec<unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64> =
+            Vec::new();
+        for i in 0..20 {
+            let thunk = thunks
+                .add(&format!("ring-seq-{i}"), one as *const () as usize)
+                .expect("a thunk");
+            calls.push(unsafe {
+                std::mem::transmute::<
+                    usize,
+                    unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64,
+                >(thunk)
+            });
+        }
+        for call in &calls {
+            assert_eq!(unsafe { call(1, 0, 0, 0, 0, 0) }, 1);
+        }
+        let names: Vec<String> = ring_snapshot()
+            .into_iter()
+            .map(|(name, _, _)| name)
+            .filter(|name| name.starts_with("ring-seq-"))
+            .collect();
+        // Sixteen slots, twenty calls: the window holds the last sixteen, in the order they were made.
+        let want: Vec<String> = (4..20).map(|i| format!("ring-seq-{i}")).collect();
+        assert_eq!(
+            names, want,
+            "the ring did not read chronologically past the end of the buffer"
+        );
+    }
+
+    #[test]
     fn a_descent_below_the_chain_floor_prints_the_ring() {
         let mut thunks = Thunks::new(4).expect("a page of thunks");
         let a = thunks
@@ -609,7 +668,9 @@ mod ring {
         let b = thunks
             .add("ring-b", one as *const () as usize)
             .expect("a thunk");
-        FLOOR.store(0, Ordering::Relaxed);
+        // The ring this case asserts on is the one this case makes: a shared buffer with whatever ran before it in
+        // this process is not a sequence, and asserting on it is asserting about the order the tests were scheduled in.
+        ring_reset();
         let before = RING_TRIPS.load(Ordering::Relaxed);
         let sum = descend(a, b, 8);
         assert_eq!(sum, 0);
