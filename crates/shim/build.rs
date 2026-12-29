@@ -59,6 +59,7 @@ const RUNTIME_SYMBOLS: &[&str] = &[
 
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    compile_the_c_bodies(root);
     // The census is per guest: it is the undefined symbol set of the object in front of you, not a union of every
     // object the shim has ever been built for. A union would export names for a guest that is not running, which is
     // an interposition risk and a claim about a guest that never asked (docs/DECISIONS.md entry 282).
@@ -272,4 +273,99 @@ fn futex_number() -> Option<u32> {
         }
     }
     None
+}
+
+/// Compile the C bodies this crate forwards to, into the crate itself.
+///
+/// Why here: `src/c_exports.rs` binds to `anyandroid_c_*` definitions, and a definition that lives only in the objects the
+/// shared object is linked from leaves a Rust-only link - a test binary, a staticlib - with nothing to bind. Compiling
+/// them here gives one definition and one owner: the rlib carries the C, and `c/versions.c` neither includes `strings.c`
+/// nor aliases anything it defines in its own object (docs/DECISIONS.md entry 862).
+///
+/// The two files are not the same case. `strings.c` is portable C and is compiled for whatever target is being built.
+/// `windows.c` is Windows C and is compiled only when the *host* is Windows: a Linux host building for a Windows target
+/// has no compiler that can read it, and nothing links it in a check-only build either.
+fn compile_the_c_bodies(root: &Path) {
+    use std::process::Command;
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    let host = std::env::var("HOST").unwrap_or_default();
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let windows_host = host.contains("windows");
+    println!("cargo:rerun-if-changed=c/strings.c");
+    println!("cargo:rerun-if-changed=c/windows.c");
+    if target_os == "windows" && !windows_host {
+        println!(
+            "cargo:warning=the C bodies are not compiled for a {target_os} target on a {host} host: no compiler here can \
+             read windows.c, and a check-only build links nothing"
+        );
+        return;
+    }
+    let mut sources: Vec<&str> = vec!["c/strings.c"];
+    if windows_host {
+        sources.push("c/windows.c");
+    }
+    let cc = std::env::var("CC").unwrap_or_else(|_| {
+        if windows_host {
+            "cl".to_string()
+        } else {
+            "cc".to_string()
+        }
+    });
+    let mut objects: Vec<std::path::PathBuf> = Vec::new();
+    for src in sources {
+        let object = out.join(format!("{}.o", src.replace('/', "_")));
+        let mut cmd = Command::new(&cc);
+        if windows_host {
+            cmd.arg("/nologo")
+                .arg("/O2")
+                .arg("/c")
+                .arg(format!("/Fo{}", object.display()));
+        } else {
+            cmd.arg("-O2").arg("-fPIC").arg("-c").arg("-o").arg(&object);
+        }
+        cmd.arg(root.join(src));
+        let run = cmd
+            .output()
+            .unwrap_or_else(|e| panic!("the C compiler {cc} could not be run: {e}"));
+        if !run.status.success() {
+            panic!(
+                "the C compiler {cc} refused {}:\n{}{}",
+                src,
+                String::from_utf8_lossy(&run.stdout),
+                String::from_utf8_lossy(&run.stderr)
+            );
+        }
+        objects.push(object);
+    }
+    let archive = out.join(if windows_host {
+        "anyandroid_shim_c.lib"
+    } else {
+        "libanyandroid_shim_c.a"
+    });
+    let _ = std::fs::remove_file(&archive);
+    let mut ar = if windows_host {
+        let mut c = Command::new("lib");
+        c.arg("/nologo").arg(format!("/OUT:{}", archive.display()));
+        c
+    } else {
+        let mut c = Command::new("ar");
+        c.arg("crs").arg(&archive);
+        c
+    };
+    for object in &objects {
+        ar.arg(object);
+    }
+    let run = ar
+        .output()
+        .unwrap_or_else(|e| panic!("the archiver could not be run: {e}"));
+    if !run.status.success() {
+        panic!(
+            "the archiver refused {}:\n{}{}",
+            archive.display(),
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+    }
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=anyandroid_shim_c");
 }

@@ -40984,3 +40984,50 @@ translator_accepted 2581600
 Executable tree: `38f38047ee60c00a` over 1199 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states).
 
 Cold gate: owed - the next runs of the `ci` and `native-loader` jobs on the pushed sha are CI's to report, by the run that lands this entry.
+
+## 862. The crate compiles the C, and the six names are at LIBC.
+
+**1. What was broken and why the first fix was not enough.** Entry 861 renamed the C bodies and left a Rust-only link with nothing to bind: the `anyandroid_c_*` definitions lived in the objects the shared object was linked from, so a test binary built from the crate alone had no definition for the six forwards that were not Windows-gated. The obvious repair - compile `strings.c` into the crate as well - collides with `versions.c`, which includes `strings.c` for the `@LIBC` aliases, and the .so link then dies on `multiple definition of anyandroid_c_wcslcpy`.
+
+**2. The shape that was tried and does not work.** Dropping the include and keeping the six `.symver` lines compiles and links, and it is wrong: `nm -D` on the resulting object shows `U strlcpy` and `U wcslcpy`, undefined, with only the `anyandroid_c_*` definitions present. A `.symver` directive aliases a symbol defined in its own object; a definition in another object leaves a versioned undefined reference. The .so would have loaded with six of bionic's names missing and nothing in the gate would have said so, because the version row printed counts and the counts were unchanged.
+
+**3. The ownership, settled.** One definition, one owner: `build.rs` compiles `strings.c` into an archive the crate links, so the rlib carries it for every link that includes the crate - the shared object, the DLL, a test binary. `versions.c` drops both the include and the six `.symver` lines. The six forwards are ungated again, so on the ELF path the crate's `strlcpy` and `wcslcpy` exports are the guest's names, and `LIBC { global: ... }` in `crates/shim/c/libc.map` stamps them with bionic's node beside `malloc` and `memcpy` - the linker's own mechanism, already in the tree, rather than a second one invented for these six. `nm -D` now shows `strlcpy@@LIBC`, `strlcat@@LIBC`, `wcslcpy@@LIBC`, `wcslcat@@LIBC`, `__strlen_chk@@LIBC` and `__strlcpy_chk@@LIBC` all defined `T`.
+
+**4. The fourth call site.** The row that pairs definitions with forwards could not see a C body calling its own file's guest name, and the check added here found one that had survived entry 861: in `crates/shim/c/windows.c`, `__android_log_print` still called `__android_log_vprint` after the rename. The three sites the pushed commit fixed were found by a compiler; this one was found by a rule, which is the argument for the rule. `row-c-export-abi.py` now refuses a C body that calls a guest name its own file defines, and it also refuses the two cfg mistakes in both directions: a `windows.c` forward without `#[cfg(windows)]`, and a `strings.c` forward with it, because that one takes the guest's name out of the shared object while every count stays the same.
+
+**5. The version row now asks by name.** `row-shim-versions-numbers.sh` keeps its counts and adds six questions: for each of the six names it prints what `nm -D` found, as `strlcpy is T at LIBC in target/debug/libanyandroid_shim.so`, and fails by name when one is missing. That is the check that would have caught section 2's silent version.
+
+**6. The gate.** 228 rows in 7 chunks, 0 failed, 4 skipped (`guard-null-repro`, `shim windows census`, `windows guest`, `shim host names`), no `last complete row`, and all 7 markers name `a8c69d1690d94083`.
+
+**7. The diff, as files and line counts.** The diff is taken against b38ee28154850e749d53ae98f9a04fc6c4bc241d: `crates/shim/build.rs` 96 added, 0 deleted, `crates/shim/c/libc.map` 1 added, 0 deleted, `crates/shim/c/versions.c` 3 added, 7 deleted, `crates/shim/c/windows.c` 1 added, 1 deleted, `crates/shim/src/c_exports.rs` 10 added, 8 deleted, `docs/DECISIONS.md` 47 added, 0 deleted, `scripts/row-c-export-abi.py` 35 added, 6 deleted, `scripts/row-shim-versions-numbers.sh` 22 added, 0 deleted. That is all 8 file(s) the cut touches: the build script that compiles the C, the version map that stamps it, the two C files and the forward module whose cfg moved, the pairing row and the version row, and this record.
+
+**8. The edits that cost more than the code.** This entry's text was corrected four times after it was written, and two of those corrections used a replace on a phrase that appears in many entries: it changed a line in entry 722 and another in entry 833, both of which were restored by comparing against the pushed commit line by line. The rule that would have caught it is mechanical rather than a re-read: `git diff <pushed commit> -- docs/DECISIONS.md` must show every hunk inside the entry being written, and a hunk anywhere else is collateral whether or not the sentence still reads correctly. The same class as everything else tonight, committed by hand instead of by code.
+
+**What this entry does not establish.** That the Windows half of the `build.rs` compile works: a Linux host building for a Windows target skips it with a cargo warning, so `cl` and `lib` are exercised only by the Windows job, and this host has not run them. That a guest resolves the versioned names: the object defines them, and no guest that imports one has been run against it. And that the `anyandroid_c_*` names the object also exports are harmless: they are extra exports this cut left in place, and what a guest would do with one is not established here.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `a8c69d1690d94083` over 1199 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

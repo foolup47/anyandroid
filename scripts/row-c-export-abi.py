@@ -94,16 +94,41 @@ def check(sources, wrapper_text):
     # forward to it must be Windows-gated; `strings.c` is compiled on the ELF path too (`versions.c` includes it and
     # aliases these names to `@LIBC`), so gating its forwards removes the definitions those aliases need - the ELF link
     # failed on `wcslcpy@LIBC` both when nothing here was gated and when everything was.
+    # The cfg on each forward says where its C body's convention needs carrying. `windows.c` is compiled into the DLL on
+    # Windows alone, so its forwards are Windows-only and an ungated one leaves undefined `anyandroid_c_*` at a Rust-only
+    # link. `strings.c` is compiled into the crate itself (`build.rs`), and on the ELF path its forwards ARE the guest's
+    # names - `libc.map` stamps them with bionic's node - so gating them would take `strlcpy` and the other five out of
+    # the shared object while the counts stayed the same (docs/DECISIONS.md entry 862).
     for guest, path in sorted((g, p) for g, p in ((n[len(PREFIX):], f) for n, f in defs.items() if n.startswith(PREFIX))):
-        head = wrapper_head(wrapper_text, guest)
-        gated = "#[cfg(windows)]" in head
+        gated = "#[cfg(windows)]" in wrapper_head(wrapper_text, guest)
         if path.name == "windows.c" and not gated:
-            problems.append(f"{WRAPPERS.name} forwards {guest}, whose C body is in windows.c, without #[cfg(windows)]")
+            problems.append(
+                f"{WRAPPERS.name} forwards {guest}, whose C body is in windows.c, without #[cfg(windows)]: that file is "
+                f"compiled into the DLL on Windows alone, and an ungated forward leaves undefined symbols at a Rust-only link"
+            )
         if path.name == "strings.c" and gated:
             problems.append(
-                f"{WRAPPERS.name} gates {guest} off Windows, but strings.c is compiled on the ELF path too and "
-                f"versions.c aliases {guest} to @LIBC against it"
+                f"{WRAPPERS.name} gates {guest} off Windows, but strings.c is compiled into the crate on every host and "
+                f"libc.map stamps this name at LIBC: gating it takes the guest's name out of the shared object"
             )
+    # A C body that calls a guest name the same file defines is the same disagreement as a forward that names the wrong
+    # function: after the rename, `anyandroid_c_strlcat` still called `strlcpy` and gcc refused the implicit declaration
+    # (docs/DECISIONS.md entry 861). The pairing above cannot see it, because both names exist and pair correctly.
+    for path, text in sources.items():
+        defined = {n[len(PREFIX):] for n in defs if n.startswith(PREFIX) and defs[n] == path}
+        body = text
+        for guest in sorted(defined):
+            for m in re.finditer(r"(?<![A-Za-z0-9_])" + re.escape(guest) + r"\s*\(", body):
+                line_start = body.rfind("\n", 0, m.start()) + 1
+                line = body[line_start : m.start()]
+                if "anyandroid_c_" in line or line.lstrip().startswith(("*", "//", "/*")):
+                    continue
+                if re.search(re.escape(PREFIX + guest) + r"\s*\($", body[line_start : m.start() + len(guest) + 1]):
+                    continue
+                problems.append(
+                    f"{path.name} calls {guest} inside its own body, and the file defines {PREFIX}{guest}: a C call "
+                    f"site left on the guest name reaches the Rust forward, or nothing, and gcc refuses the declaration"
+                )
     for guest in sorted(VARIADIC):
         if guest in wraps:
             problems.append(
@@ -128,6 +153,10 @@ def mutations(sources, wrapper_text):
     out.append(("a variadic name claimed as forwarded", sources, variadic_forwarded))
     ungated = wrapper_text.replace("#[cfg(windows)]\n#[no_mangle]\n", "#[no_mangle]\n", 1)
     out.append(("a windows.c forward left ungated", sources, ungated))
+    gated_six = wrapper_text.replace('#[no_mangle]\npub unsafe extern "sysv64" fn strlcpy(', '#[cfg(windows)]\n#[no_mangle]\npub unsafe extern "sysv64" fn strlcpy(', 1)
+    out.append(("a strings.c forward gated off Windows", sources, gated_six))
+    stale = {p: t.replace("anyandroid_c_strlcpy(", "strlcpy(", 1) for p, t in sources.items()}
+    out.append(("a C body calling its own file's guest name", stale, wrapper_text))
     return out
 
 
@@ -149,7 +178,7 @@ def main():
         f"({', '.join(sorted(forwarded)[:4])}, ...), and the {len(VARIADIC)} variadic names stay in C at the host's "
         f"convention, which is the defect this row does not close"
     )
-    print("c export abi: the check refused all four mutations (a C definition back under its guest name, a forward deleted, a variadic name claimed as forwarded, a windows.c forward left ungated)")
+    print("c export abi: the check refused all five mutations (a C definition back under its guest name, a forward deleted, a variadic name claimed as forwarded, a windows.c forward left ungated, a strings.c forward gated off Windows, a C body calling its own file's guest name)")
     return 0
 
 

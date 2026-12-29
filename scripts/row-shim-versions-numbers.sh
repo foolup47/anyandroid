@@ -44,3 +44,25 @@ if [ -z "$required" ] || [ "$#" -ne 3 ]; then
   exit 1
 fi
 echo "shim versions numbers: required $required, implemented $1, forwarded $2, trapped $3, printed here so the entry's quote is row output"
+
+# The counts above say how many names landed at bionic's node and nothing about which. A name can leave the shared object
+# and the counts stay the same, which is what happened when the six C bodies moved into the crate: the .so linked, the
+# numbers read the same, and `strlcpy` and `wcslcpy` were undefined in it. So the six names that moved are asked for by
+# name here, and the row prints what it found for each rather than that it found something (docs/DECISIONS.md entry 862).
+so=${SHIM_SO:-target/debug/libanyandroid_shim.so}
+[ -f "$so" ] || { echo "shim versions numbers: there is no $so to read the six names from"; exit 1; }
+missing=0
+for name in strlcpy strlcat wcslcpy wcslcat __strlen_chk __strlcpy_chk; do
+  found=$(nm -D --defined-only "$so" | awk -v n="$name" '$3 == n"@@LIBC" { print $2 }' | head -1)
+  if [ -z "$found" ]; then
+    echo "shim versions numbers: $name is not defined at LIBC in $so, so a guest importing it would not find it"
+    missing=$((missing + 1))
+  else
+    echo "shim versions numbers: $name is $found at LIBC in $so"
+  fi
+done
+if [ "$missing" -ne 0 ]; then
+  echo "shim versions numbers: $missing of the six names the crate carries are not at LIBC in $so"
+  exit 1
+fi
+echo "shim versions numbers: the six names the crate carries are each defined at LIBC in $so, read by name from nm"

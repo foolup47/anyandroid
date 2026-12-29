@@ -299,7 +299,7 @@ int __android_log_print(int prio, const char *tag, const char *fmt, ...) {
     va_list ap;
     int written;
     va_start(ap, fmt);
-    written = __android_log_vprint(prio, tag, fmt, ap);
+    written = anyandroid_c___android_log_vprint(prio, tag, fmt, ap);
     va_end(ap);
     return written;
 }

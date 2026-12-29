@@ -14,7 +14,9 @@
 /* The portable half, in its own file so the Windows link can carry it: it is included here rather than compiled
  * separately, because a symbol defined in another object changes which version node it lands on and moved six of the
  * guest's answers from the object to a host image (docs/DECISIONS.md entry 515). */
-#include "strings.c"
+/* `strings.c` is not included here. Its bodies are compiled into the crate by `build.rs`, the crate's forwards are the
+ * guest's names, and the six names are stamped with bionic's node by `libc.map`: one definition, one owner, no second copy
+ * for the two to disagree about (docs/DECISIONS.md entry 862). */
 
 /* __errno is the thread's errno pointer, and the host already has exactly that behind __errno_location(). It is the
  * cheapest high-value implementation in the set: nearly every failure path in the guest asks for it. */
@@ -68,10 +70,6 @@ __asm__(".symver __cxa_atexit,__cxa_atexit@LIBC");
 __asm__(".symver __cxa_finalize,__cxa_finalize@LIBC");
 __asm__(".symver __memcpy_chk,__memcpy_chk@LIBC");
 __asm__(".symver __strchr_chk,__strchr_chk@LIBC");
-__asm__(".symver anyandroid_c___strlen_chk,__strlen_chk@LIBC");
-__asm__(".symver anyandroid_c___strlcpy_chk,__strlcpy_chk@LIBC");
-__asm__(".symver anyandroid_c_strlcpy,strlcpy@LIBC");
-__asm__(".symver anyandroid_c_strlcat,strlcat@LIBC");
 
 /* The FILE-taking functions are ours, not forwarded: __sF is our array, and glibc reading one of our FILE objects
  * as its own _IO_FILE would fault or corrupt the moment a guest writes through it. Each one reads the descriptor
@@ -231,8 +229,6 @@ void android_set_abort_message(const char *msg) {
 __asm__(".symver arc4random,arc4random@LIBC");
 __asm__(".symver arc4random_buf,arc4random_buf@LIBC");
 __asm__(".symver __FD_SET_chk,__FD_SET_chk@LIBC");
-__asm__(".symver anyandroid_c_wcslcpy,wcslcpy@LIBC");
-__asm__(".symver anyandroid_c_wcslcat,wcslcat@LIBC");
 __asm__(".symver android_set_abort_message,android_set_abort_message@LIBC");
 
 /* The property store, deliberately small. A property is answered only when its value is true of this runtime and

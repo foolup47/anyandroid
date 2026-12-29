@@ -11,17 +11,19 @@
 //!
 //! Two names are not here: `__android_log_print` and `__android_log_assert` are C-variadic, and Rust cannot define a
 //! variadic function, so a forward is not available for them. They are the next cut's, and the entry says so.
-// The cfg on each name says where its C body exists, and it names the reason rather than one other platform:
-// `windows.c` is compiled into the DLL on Windows alone (`scripts/build-shim-dll.sh`), so its 18 forwards are Windows
-// only - ungated they left four undefined `anyandroid_c_*` symbols at the test link. `strings.c` is portable C and is
-// compiled on the ELF path too (`versions.c` includes it, and the version nodes in that file alias these names), so its
-// six forwards are ungated: gating them removed the definitions `versions.c` aliases to `@LIBC` and the shim's ELF link
-// failed on `wcslcpy@LIBC`.
+// The 18 forwards to `windows.c` are Windows-only, and the cfg says what it is for rather than naming one other platform. The defect is
+// Windows': `cl` has no `sysv_abi`, so a C body there reads rcx, rdx, r8 and r9 while the guest writes rdi, rsi, rdx and
+// rcx. On a System V host the C body already reads the registers the guest wrote, so a forward there would be a link
+// whose other side is the same function.
+//
+// The six forwards that are not gated in the first version of this file left a Rust-only link with nothing to bind - the
+// definitions live in the objects compiled into the shared object, not in the crate - and the fix is not to compile a
+// second copy here: `versions.c` includes `strings.c` and aliases the `anyandroid_c_` names to `@LIBC`, so the ELF path
+// has one copy and the crate does not need one (docs/DECISIONS.md entry 861).
 #![allow(clippy::missing_safety_doc)]
 
+// Every forward below is Windows-only, so on any other host none of these types is used and `-D warnings` says so.
 use core::ffi::c_char;
-// Only the Windows forwards below take an `int` or an untyped pointer; the six strings.c forwards take characters,
-// counts and the wide-character pair, so on the ELF path these two are unused and `-D warnings` says so.
 #[cfg(windows)]
 use core::ffi::{c_int, c_void};
 
