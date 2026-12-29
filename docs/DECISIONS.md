@@ -41481,3 +41481,47 @@ translator_accepted 2581600
 Executable tree: `f91cb4ea129f1421` over 1211 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 873. call trace: the probe takes the guest's convention, and the module's declarations say which convention they mean.
+
+**1. The failure this entry answers.** The Windows run on `f8e9f67ca1a03409fa7254e35e44d76bc320d5de` got past the commit that entry 869 added, reached the export-call trace, and died of an access violation in `call_trace::tests::the_thunk_forwards_every_argument_and_the_return_address_is_the_instruction_after_the_call`. Entry 871's single-threaded record named that case exactly, so this cut started from the case rather than from a guess.
+
+**2. What the reading found.** The probe is hand-written assembly that takes the thunk in `rdi` - `mov rbx, rdi`, then the six SysV argument registers set by hand, then `call rbx` - and its declaration was `extern "C"`, which on Windows is the win64 convention and carries the first argument in `rcx`. The Rust side put the thunk in `rcx`, the assembly read `rdi`, and `call rbx` jumped to whatever `rbx` held. One declaration, written for one convention and taking the platform's.
+
+**3. What it is not, and why that is worth stating.** The thunk's call to the reporting function was already `extern "sysv64"` at line 193, so the reporter was not the defect. The thunk's encoding is convention-independent: it saves and restores the SysV registers, reads the guest's return address at `[rsp+FRAME]` after its own `sub rsp,0xC8`, and jumps to the export rather than calling it. The probe's frame reads at `[rsp+16]` through `[rsp+40]` land in the caller's shadow space on Windows, which the thunk never writes because its stores are below its own `rsp`, so that assertion still holds there. Naming the suspects that are not guilty is what stops the next run re-reading them.
+
+**4. The third instance of one shape.** This is the defect the shim met twice already, and `crates/shim/src/pthread.rs` records both: the mutex stub captures `rdi`, `rsi`, `rdx` and `rcx` because the object is x86_64 Android code, and the body was declared `extern "C"`, so on Windows it read `rcx` and locked a code address in `libc++_shared.so` instead of the guest's guard mutex (docs/DECISIONS.md entries 852 and 856). The lesson was written down there and the shape survived one crate over, because nothing checked the convention of a declaration sitting beside hand-written assembly.
+
+**5. The check, and the spelling it had to cover.** The probe is declared `extern "sysv64"`, and `scripts/call-trace-convention.py` holds the module to one convention: it strips comments, then refuses `extern` followed by `"C"` in any form and requires an `extern "sysv64"` block to be there, which is the module saying which convention they mean. Both halves of that are corrections. Comments are stripped because the module's own prose names the platform convention twice, and a scan that read prose would red on its own explanation. And the search is not for the braced form alone, because a foreign function is usually declared bare - `extern "C" fn name();` - which a braced-only scan passes; `scripts/row-export-call-trace.sh` now drives that spelling and the brace-on-its-own-line spelling as two mutations that must each red. The case inside the module reads its own source with the same rule, so the check runs on the host that cuts the bundle as well as in the row.
+
+**6. The gate.** 233 rows, 8 chunks, no failure, four skips - `guard-null-repro`, `shim windows census`, `windows guest`, `shim host names` - and no `last complete row`; the eight markers name one tree and one record, and that tree is written once, at the foot of this entry. The record's hash is not written in the body: the record is this document, so a sentence carrying its hash would change it. The code gate ran before this paragraph was added, and docs/DECISIONS.md is excluded from the executable tree, so the markers name the same tree the commit ships.
+
+**7. The diff, as files and line counts.** The diff is taken against 6be25f66eb7b62fe6fa3b62fac11152c597e295e: `crates/native/src/call_trace.rs` 54 added, 1 deleted, `docs/DECISIONS.md` 44 added, 0 deleted, `scripts/call-trace-convention.py` 54 added, 0 deleted, `scripts/row-export-call-trace.sh` 27 added, 1 deleted. That is all 4 file(s) the cut touches: the declaration and the case that holds it, the checker, the row that drives its two spellings, and this record.
+
+**What this entry does not establish.** That the access violation is gone: the probe's argument register is the defect this reading proves, and whether it was the only one is the next gate-windows run's report, which is also the first run that can print the record entry 871 made exact. That no other module carries the same shape: the check is per module and `call_trace.rs` is the one it holds, while `crates/shim/src/pthread.rs` and `crates/native/src/jnienv.rs` carry `extern "C"` declarations beside their own assembly for their own reasons, and this cut does not judge them. And that the checker reads an ABI: it reads the name of one, and whether the assembly matches the name is the assertion, not a measurement.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Executable tree: `dc283df2f82ae31a` over 1212 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

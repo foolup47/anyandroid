@@ -463,7 +463,13 @@ mod tests {
         ".text",
     );
 
-    extern "C" {
+    // `extern "sysv64"`, not `extern "C"`: the probe is hand-written assembly that takes the thunk in rdi, and on Windows
+    // `extern "C"` is the win64 convention, which carries the first argument in rcx. The Rust side therefore passed the thunk
+    // in rcx while the assembly read rdi, and `call rbx` jumped to whatever rbx held - the access violation the Windows run
+    // died of, in the case that asserts the thunk's return address. The module's machine code is one convention on every
+    // host, so every declaration beside it says which one rather than taking the platform's
+    // (docs/DECISIONS.md entry 873).
+    extern "sysv64" {
         fn anyandroid_trace_probe(thunk: usize) -> i64;
         fn anyandroid_trace_probe_marker();
         static anyandroid_trace_probe_seen: [i64; 8];
@@ -472,6 +478,53 @@ mod tests {
     /// The export the thunk stands in front of: six integers added, so every argument register has to arrive.
     unsafe extern "sysv64" fn sum6(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64) -> i64 {
         a + b + c + d + e + f
+    }
+
+    /// The module's machine code is one convention, and its declarations say which. On Linux `extern "C"` is the SysV
+    /// convention, so a declaration that drifted back to it would pass every test on this host and fail on Windows the way
+    /// entry 873's access violation failed; the source is the only place the difference is visible here.
+    ///
+    /// Comments are stripped before the search, because this module's own prose names the platform convention twice and a
+    /// scan that read prose would red on its own explanation. And the search is for `extern` followed by `"C"`, not for the
+    /// braced form: a foreign function is usually declared bare - `extern "C" fn name();` - and a check that matched only
+    /// `extern "C" {` would pass the spelling the next person writes (docs/DECISIONS.md entry 873).
+    #[test]
+    fn no_declaration_in_this_module_takes_the_platform_convention() {
+        crate::call_trace::serial::run(|_s| {
+            const SOURCE: &str = include_str!("call_trace.rs");
+            let mut code = String::with_capacity(SOURCE.len());
+            let mut rest = SOURCE;
+            // Comments removed without a regex, because this crate keeps its dependencies to the standard library.
+            while let Some(start) = rest.find("//") {
+                code.push_str(&rest[..start]);
+                match rest[start..].find('\n') {
+                    Some(end) => rest = &rest[start + end..],
+                    None => {
+                        rest = "";
+                        break;
+                    }
+                }
+            }
+            code.push_str(rest);
+            let mut offenders = Vec::new();
+            let mut from = 0;
+            while let Some(at) = code[from..].find("extern") {
+                let after = &code[from + at + "extern".len()..];
+                let trimmed = after.trim_start();
+                if trimmed.starts_with("\"C\"") {
+                    offenders.push(from + at);
+                }
+                from += at + "extern".len();
+            }
+            assert!(
+                offenders.is_empty(),
+                "a declaration in call_trace.rs takes the platform's convention, and the machine code beside it is SysV"
+            );
+            assert!(
+                code.contains("extern \"sysv64\""),
+                "the probe is not declared with the convention its assembly is written for"
+            );
+        });
     }
 
     #[test]

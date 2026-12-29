@@ -92,8 +92,34 @@ probe_why=$(record_fault "$probe_status" "$probe_dir/tests.log" "$probe_dir/faul
 grep -q 'killed by signal 11' <<< "$probe_why" || { cat "$probe_dir/fault.log"; echo "export call trace: the fault record does not name the signal"; exit 1; }
 grep -q '^last case finished: a_case_that_finished$' "$probe_dir/fault.log" || { cat "$probe_dir/fault.log"; echo "export call trace: the fault record does not name the last case that finished"; exit 1; }
 grep -q '^the case that never finished: a_case_that_died$' "$probe_dir/fault.log" || { cat "$probe_dir/fault.log"; echo "export call trace: the fault record does not name the case that died"; exit 1; }
+# The module's declarations, scanned as code rather than prose: the case in the module reads its own source, and this drives
+# the same rule over two spellings a person actually writes, each of which must red. A source scan is only worth having if it
+# covers the spelling the next edit will use, and the bare foreign declaration is that spelling (docs/DECISIONS.md entry 873).
+conv=$(python3 scripts/call-trace-convention.py) || { printf '%s\n' "$conv"; echo "export call trace: the module takes the platform convention"; exit 1; }
+printf '%s\n' "$conv"
+scratch=target/call-trace/convention
+rm -rf "$scratch"
+mkdir -p "$scratch"
+for form in bare brace; do
+  case "$form" in
+    bare) line='extern "C" fn an_injected_foreign_function();' ;;
+    brace) line='extern "C"' ;;
+  esac
+  mkdir -p "$scratch/$form"
+  cp crates/native/src/call_trace.rs "$scratch/$form/call_trace.rs"
+  printf '\n%s\n' "$line" >> "$scratch/$form/call_trace.rs"
+  trap - ERR
+  set +e
+  mutated=$(python3 scripts/call-trace-convention.py "$scratch/$form/call_trace.rs" 2>&1)
+  status=$?
+  set -e
+  trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+  [ "$status" -ne 0 ] || { echo "export call trace: a $form declaration of the platform convention was accepted"; exit 1; }
+  grep -q 'takes the platform convention' <<< "$mutated" || { printf '%s\n' "$mutated"; echo "export call trace: the $form refusal does not say what it refused"; exit 1; }
+done
+echo "export call trace: a bare \`extern \"C\" fn\` declaration and a brace on its own line are both refused, and the module's own prose is not read as a declaration"
 echo "export call trace: the cases run on one thread so start order is completion order, and the fault record is written for a child that died of signal 11 and names the last case started, the last case finished, the case that never finished and its own status"
-grep -q 'test result: ok. 9 passed; 0 failed' <<< "$out" || { printf '%s\n' "$out"; echo "export call trace: the nine tests did not all pass"; exit 1; }
+grep -q 'test result: ok. 10 passed; 0 failed' <<< "$out" || { printf '%s\n' "$out"; echo "export call trace: the ten tests did not all pass"; exit 1; }
 echo "export call trace: the thunk forwards six integer arguments and their return value, reports the instruction after the guest's call as the caller, leaves the caller's frame words unchanged, and a thunk in front of a bare ret returns"
 # And a guest that actually calls exports through the thunk, on this host: the three names it imports are printed with the
 # address each call returns to, and the guest still gets the answer it computed. A thunk that forwarded wrongly would print
