@@ -66,7 +66,7 @@ pub fn msvc_open_flags(flags: c_int) -> (c_int, c_int) {
 ///
 /// `path` must be a NUL-terminated string, and `mode` is read only when `O_CREAT` is set, as `open(2)` specifies.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_open(path: *const u8, flags: c_int, mode: c_int) -> c_int {
+pub unsafe extern "sysv64" fn anyandroid_open(path: *const u8, flags: c_int, mode: c_int) -> c_int {
     let (msvc, untranslated) = msvc_open_flags(flags);
     if untranslated != 0 {
         println!(
@@ -98,7 +98,7 @@ unsafe fn open_msvc(_path: *const u8, _flags: c_int, _mode: c_int) -> c_int {
 ///
 /// `fd` is a descriptor the caller opened.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_close(fd: c_int) -> c_int {
+pub unsafe extern "sysv64" fn anyandroid_close(fd: c_int) -> c_int {
     close_msvc(fd)
 }
 
@@ -121,7 +121,7 @@ unsafe fn close_msvc(_fd: c_int) -> c_int {
 ///
 /// `buf` must point at `count` writable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_read(fd: c_int, buf: *mut c_void, count: usize) -> isize {
+pub unsafe extern "sysv64" fn anyandroid_read(fd: c_int, buf: *mut c_void, count: usize) -> isize {
     read_msvc(fd, buf, count)
 }
 
@@ -168,7 +168,7 @@ pub fn msvc_write_count(count: usize) -> Option<u32> {
 /// These have `malloc`'s contract: a pointer returned by one is freed by `anyandroid_free`, and the sizes passed to
 /// `anyandroid_realloc` are the ones the block was allocated with.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_malloc(size: usize) -> *mut c_void {
+pub unsafe extern "sysv64" fn anyandroid_malloc(size: usize) -> *mut c_void {
     malloc_crt(size)
 }
 
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn anyandroid_malloc(size: usize) -> *mut c_void {
 ///
 /// `pointer` must be one `anyandroid_malloc`, `anyandroid_realloc` or `anyandroid_calloc` returned, and not already freed.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_free(pointer: *mut c_void) {
+pub unsafe extern "sysv64" fn anyandroid_free(pointer: *mut c_void) {
     free_crt(pointer)
 }
 
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn anyandroid_free(pointer: *mut c_void) {
 ///
 /// `pointer` must be a block this family allocated, or null, and `size` is the new size in bytes.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_realloc(pointer: *mut c_void, size: usize) -> *mut c_void {
+pub unsafe extern "sysv64" fn anyandroid_realloc(pointer: *mut c_void, size: usize) -> *mut c_void {
     realloc_crt(pointer, size)
 }
 
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn anyandroid_realloc(pointer: *mut c_void, size: usize) -
 /// `count * size` must not overflow: the CRT refuses an impossible pair by returning null, which is the contract a guest
 /// already expects from `calloc`.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_calloc(count: usize, size: usize) -> *mut c_void {
+pub unsafe extern "sysv64" fn anyandroid_calloc(count: usize, size: usize) -> *mut c_void {
     calloc_crt(count, size)
 }
 
@@ -260,7 +260,11 @@ unsafe fn calloc_crt(_count: usize, _size: usize) -> *mut c_void {
 ///
 /// `buf` must point at `count` readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_write(fd: c_int, buf: *const c_void, count: usize) -> isize {
+pub unsafe extern "sysv64" fn anyandroid_write(
+    fd: c_int,
+    buf: *const c_void,
+    count: usize,
+) -> isize {
     let Some(count) = msvc_write_count(count) else {
         println!(
             "shim: anyandroid_write: a count of {count} byte(s) does not fit _write's unsigned int, so it was refused rather than truncated"
@@ -294,7 +298,7 @@ unsafe fn write_msvc(_fd: c_int, _buf: *const c_void, _count: u32) -> isize {
 ///
 /// `text` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_strdup(text: *const u8) -> *mut u8 {
+pub unsafe extern "sysv64" fn anyandroid_strdup(text: *const u8) -> *mut u8 {
     strdup_msvc(text)
 }
 
@@ -436,7 +440,11 @@ fn wsastartup_once() -> bool {
 ///
 /// A plain C call; the three arguments are passed through unchanged.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_socket(domain: c_int, kind: c_int, protocol: c_int) -> c_int {
+pub unsafe extern "sysv64" fn anyandroid_socket(
+    domain: c_int,
+    kind: c_int,
+    protocol: c_int,
+) -> c_int {
     socket_wsa(domain, kind, protocol)
 }
 
@@ -483,7 +491,7 @@ unsafe fn socket_wsa(_domain: c_int, _kind: c_int, _protocol: c_int) -> c_int {
 ///
 /// `src` must be a NUL-terminated string and `dst` must have room for the address family's size.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_inet_pton(
+pub unsafe extern "sysv64" fn anyandroid_inet_pton(
     af: c_int,
     src: *const u8,
     dst: *mut c_void,
@@ -520,7 +528,7 @@ unsafe fn inet_pton_wsa(_af: c_int, _src: *const u8, _dst: *mut c_void) -> c_int
 ///
 /// `dst` must have room for `size` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn anyandroid_inet_ntop(
+pub unsafe extern "sysv64" fn anyandroid_inet_ntop(
     af: c_int,
     src: *const c_void,
     dst: *mut u8,

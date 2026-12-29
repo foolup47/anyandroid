@@ -9,27 +9,27 @@
 static HANDLE: u8 = 0;
 
 #[no_mangle]
-pub extern "C" fn newlocale(_category: i32, _name: *const i8, _base: *mut u8) -> *mut u8 {
+pub extern "sysv64" fn newlocale(_category: i32, _name: *const i8, _base: *mut u8) -> *mut u8 {
     &HANDLE as *const u8 as *mut u8
 }
 
 #[no_mangle]
-pub extern "C" fn duplocale(_l: *mut u8) -> *mut u8 {
+pub extern "sysv64" fn duplocale(_l: *mut u8) -> *mut u8 {
     &HANDLE as *const u8 as *mut u8
 }
 
 #[no_mangle]
-pub extern "C" fn freelocale(_l: *mut u8) -> i32 {
+pub extern "sysv64" fn freelocale(_l: *mut u8) -> i32 {
     0
 }
 
 #[no_mangle]
-pub extern "C" fn uselocale(_l: *mut u8) -> *mut u8 {
+pub extern "sysv64" fn uselocale(_l: *mut u8) -> *mut u8 {
     &HANDLE as *const u8 as *mut u8
 }
 
 #[no_mangle]
-pub extern "C" fn setlocale(_category: i32, _name: *const i8) -> *mut i8 {
+pub extern "sysv64" fn setlocale(_category: i32, _name: *const i8) -> *mut i8 {
     c"C".as_ptr() as *mut i8
 }
 
@@ -91,6 +91,6 @@ static LCONV: Lconv = Lconv {
 };
 
 #[no_mangle]
-pub extern "C" fn localeconv() -> *const Lconv {
+pub extern "sysv64" fn localeconv() -> *const Lconv {
     &LCONV
 }

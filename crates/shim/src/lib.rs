@@ -25,4 +25,12 @@ mod zstd_trace;
 
 // One trap per symbol the census found that this crate does not implement. Generated at build time from
 // the guest census and implemented.txt so the set cannot drift from the list by hand.
+// Every function this shim exports is declared `extern "sysv64"`, because the object's calls use the SysV convention on
+// every host and a body declared `extern "C"` reads the platform's registers - on Windows x64 those are rcx, rdx, r8 and r9,
+// so the body read registers the caller never wrote (docs/DECISIONS.md entry 856). SysV is an x86_64 ABI, so the crate is
+// x86_64-only and says so here rather than compiling a different convention on another architecture and looking fine.
+#[cfg(not(target_arch = "x86_64"))]
+compile_error!(
+    "this shim's exports are declared extern \"sysv64\" because the object calls with that convention; a host that is not x86_64 needs a different declaration and not a different build of this one"
+);
 include!(concat!(env!("OUT_DIR"), "/traps.rs"));

@@ -25,7 +25,7 @@ thread_local! {
 }
 
 #[no_mangle]
-pub extern "C" fn ALooper_prepare(_options: i32) -> *mut c_void {
+pub extern "sysv64" fn ALooper_prepare(_options: i32) -> *mut c_void {
     LOOPER.with(|looper| {
         if looper.get() == 0 {
             looper.set(NEXT_LOOPER.with(|next| {
@@ -39,12 +39,12 @@ pub extern "C" fn ALooper_prepare(_options: i32) -> *mut c_void {
 }
 
 #[no_mangle]
-pub extern "C" fn ALooper_forThread() -> *mut c_void {
+pub extern "sysv64" fn ALooper_forThread() -> *mut c_void {
     LOOPER.with(|looper| looper.get() as *mut c_void)
 }
 
 #[no_mangle]
-pub extern "C" fn ALooper_pollOnce(
+pub extern "sysv64" fn ALooper_pollOnce(
     timeout_millis: i32,
     out_fd: *mut i32,
     out_events: *mut i32,

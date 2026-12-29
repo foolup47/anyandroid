@@ -40765,3 +40765,50 @@ translator_accepted 2581600
 Executable tree: `84c858b372866817` over 1196 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 856. Every export in the shim read the platform's registers, and every Linux run was green for a reason Windows does not have
+
+**1. What the four Windows reds were.** The caller line from 852's run names `__cxa_guard_acquire` in all sixteen traces, and the guest passes `libc++_shared + 0x15b6c8` in rdi: a real `.bss` guard mutex, correct every time. The shim's body was declared `extern "C"`, which on an x86_64 Windows target is the Win64 convention, so it read its mutex from rcx and locked whatever that held - a code address in those four rows. On Linux `extern "C"` and `extern "sysv64"` are the same convention, so the same body read rdi and worked: every green run on this host was green for a reason that does not exist on the host that faults. The guest was never wrong.
+
+**2. The fix is the crate, not the one function.** The verifier's sweep found all 75 implemented exports declared `extern "C"` and not one `extern "sysv64"` in `src/`, and the DLL path hands the loader `found.address` with no trampoline in between, so every one of them read Win64 registers while the guest wrote SysV ones. The mutex was only the first the four rows reached. All 75 are now `extern "sysv64"`: `pthread.rs` 17, `posixfile.rs` 12, `stdio.rs` 11, `assets.rs` 8, `window.rs` 7, `locale.rs` 6, `looper.rs` 3. Two `extern "C"` declarations remain and both are the host's own: the write callback type in `forward.rs` and the five `ZSTD_trace_*` entry points in `zstd_trace.rs`, which the host's zstd calls back into. The in-process table in `crates/native/src/shim` already declares `sysv64` trampolines and is untouched; it calls the same bodies with the same convention it always did, which is now the bodies' own.
+
+**3. The cfg is written as what it is for, not as the complement of one platform.** `extern "sysv64"` is an x86_64 ABI, and this crate has already been bitten once by a cfg written as the complement of a single format. Rather than a second declaration for every function, `lib.rs` refuses to build on any other architecture with a `compile_error!` that says why: a host that is not x86_64 needs a different declaration, not a different build of this one. The generated traps take no parameters and are left exactly as they are.
+
+**4. The two sentences this record had wrong, and the correction.** The first is in the shim's doc block, which said the reds fault writing to `libc++_shared.so + 0xfbe00`, "a mutex pointer that is a code address". That is what the shim locked, not what the guest passed, and it reads as a guest defect; the block now says the guest passed a `.bss` guard mutex in rdi and the body read rcx. It is corrected in place because it is not in a pushed cut. The second is pushed and is superseded here rather than edited: entry 852 §2 says the registers rcx, rdx, r8 and r9 "are the argument registers on the Windows x64 ABI, which is the ABI the reds fault under". The guest does not call under that ABI on any host - it calls SysV, on Windows as on Linux - and the stub now captures rdi, rsi, rdx and rcx, with the register line saying so. The trace's own line had been reporting four registers that were never the arguments, which is why it never showed the mutex the guest had passed.
+
+**5. The prediction, made before the run rather than after it.** With every body reading the registers the object writes, the four Windows rows should go green on the next run that carries this cut. Other Windows behaviour may change with them, in either direction, because the same slip touched every export and some of them were reached by rows that have been green: a green row that was green through a wrong register is not evidence of anything, and a row that goes red on this cut is a row that had been passing for the wrong reason. That is the first claim in this thread about those rows that a run can refute, and the run is what says.
+
+**6. The row that should hold this, and why it is not here.** The measurement this cut deserves is a Windows row that reaches a second export with a pointer argument before the mutex - `pthread_mutex_init`, `fopen` or `AAsset_read` - so that a green result is evidence about the exports rather than about the one we were chasing. It is not in this cut because it needs a guest program that calls that export first and a way to assert what the body saw, and a row written quickly at the end of a night would be the kind of check that only ever passes. It is the next cut's first line, and the entry names it so it is not mistaken for done.
+
+**7. The pass.** The tree changed in eight files: seven shim sources, `lib.rs`'s guard, and this record. 226 rows over 7 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row` in the log.
+
+**8. The diff, as files and line counts.** The diff is taken against 5c8cd3afe6ecb747dfb1fb816c71ff5e9e16cd91: `crates/shim/src/assets.rs` 8 added, 8 deleted, `crates/shim/src/lib.rs` 8 added, 0 deleted, `crates/shim/src/locale.rs` 6 added, 6 deleted, `crates/shim/src/looper.rs` 3 added, 3 deleted, `crates/shim/src/posixfile.rs` 20 added, 12 deleted, `crates/shim/src/pthread.rs` 34 added, 32 deleted, `crates/shim/src/stdio.rs` 11 added, 11 deleted, `crates/shim/src/window.rs` 7 added, 7 deleted, `docs/DECISIONS.md` 47 added, 0 deleted, `scripts/row-mutex-trace.sh` 4 added, 1 deleted. That is all 10 file(s) the cut touches.
+
+**What this entry does not establish.** That the four rows are green: that is the prediction in section 5 and the next run's to answer. That every export is now correct: the declarations are, and no run has exercised most of them - a body that reads the right register can still be wrong about everything else. And that the remaining `extern "C"` declarations are right: they are the host's convention by their names, and the row that would prove the boundary is section 6's work rather than this cut's.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `bb35ce85ee46a889` over 1196 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

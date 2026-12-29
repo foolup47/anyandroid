@@ -90,7 +90,7 @@ unsafe fn futex_wake(word: *const i32, count: i32) {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_mutex_init(m: *mut Mutex, _attr: *const i32) -> i32 {
+pub unsafe extern "sysv64" fn pthread_mutex_init(m: *mut Mutex, _attr: *const i32) -> i32 {
     if m.is_null() {
         return 22; // EINVAL
     }
@@ -99,7 +99,7 @@ pub unsafe extern "C" fn pthread_mutex_init(m: *mut Mutex, _attr: *const i32) ->
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_mutex_destroy(_m: *mut Mutex) -> i32 {
+pub unsafe extern "sysv64" fn pthread_mutex_destroy(_m: *mut Mutex) -> i32 {
     0
 }
 
@@ -109,11 +109,11 @@ pub unsafe extern "C" fn pthread_mutex_destroy(_m: *mut Mutex) -> i32 {
 /// captured by the stub in front of `pthread_mutex_lock` before any prologue moves the stack, and printed by the trace
 /// (docs/DECISIONS.md entry 852).
 ///
-/// The four registers the stub captures are rcx, rdx, r8 and r9. They are the argument registers on the Windows x64 ABI,
-/// which is the ABI the four reds fault under, and they are printed on every host because a stub that captured one set on
-/// one host and another set on another would be two instruments. On a SysV host they are not the arguments - the object's
-/// arguments arrive in rdi and rsi there - and the line says what they held rather than calling them arguments
-/// (docs/DECISIONS.md entry 852).
+/// The four registers the stub captures are rdi, rsi, rdx and rcx: the object's own convention, which is SysV on every host
+/// because the object is x86_64 Android code. They are the argument registers there, which is why the body is declared
+/// `extern "sysv64"` - a body declared `extern "C"` reads the platform's registers, and on Windows those are rcx, rdx, r8
+/// and r9, so it locked whatever rcx held while the guest had passed its mutex in rdi (docs/DECISIONS.md entries 852 and
+/// 856).
 pub static ENTRY_RETURN: AtomicU64 = AtomicU64::new(0);
 pub static ENTRY_ARG0: AtomicU64 = AtomicU64::new(0);
 pub static ENTRY_ARG1: AtomicU64 = AtomicU64::new(0);
@@ -149,10 +149,10 @@ core::arch::global_asm!(
     "pthread_mutex_lock:",
     "  mov (%rsp), %rax",
     "  mov %rax, {ret}(%rip)",
-    "  mov %rcx, {a0}(%rip)",
-    "  mov %rdx, {a1}(%rip)",
-    "  mov %r8,  {a2}(%rip)",
-    "  mov %r9,  {a3}(%rip)",
+    "  mov %rdi, {a0}(%rip)",
+    "  mov %rsi, {a1}(%rip)",
+    "  mov %rdx, {a2}(%rip)",
+    "  mov %rcx, {a3}(%rip)",
     "  jmp {body}",
     ".size pthread_mutex_lock, .-pthread_mutex_lock",
     ret = sym ENTRY_RETURN,
@@ -172,10 +172,10 @@ core::arch::global_asm!(
     "pthread_mutex_lock:",
     "  mov (%rsp), %rax",
     "  mov %rax, {ret}(%rip)",
-    "  mov %rcx, {a0}(%rip)",
-    "  mov %rdx, {a1}(%rip)",
-    "  mov %r8,  {a2}(%rip)",
-    "  mov %r9,  {a3}(%rip)",
+    "  mov %rdi, {a0}(%rip)",
+    "  mov %rsi, {a1}(%rip)",
+    "  mov %rdx, {a2}(%rip)",
+    "  mov %rcx, {a3}(%rip)",
     "  jmp {body}",
     ret = sym ENTRY_RETURN,
     a0 = sym ENTRY_ARG0,
@@ -189,7 +189,9 @@ core::arch::global_asm!(
 /// Where a mutex pointer came from, printed when `ANYANDROID_TRACE_MUTEX` is set.
 ///
 /// The four Windows reds fault inside the shim's compare-exchange writing to `libc++_shared.so + 0xfbe00`, which is that
-/// library's `.text`: a mutex pointer that is a code address. `pthread_mutex_lock` is the only path in this shim that
+/// library's `.text`. The address is what the shim locked, not what the guest passed: the guest passed a `.bss` guard mutex
+/// in rdi and the body, declared `extern "C"`, read rcx instead - a code address in those rows (docs/DECISIONS.md entry
+/// 856). `pthread_mutex_lock` is the only path in this shim that
 /// compares and exchanges on an address the guest supplied, so the question "where did this pointer come from" is asked
 /// here, with the address resolved to the module that owns it and the protection committed there
 /// (docs/DECISIONS.md entry 848).
@@ -279,7 +281,7 @@ fn trace_mutex(what: &str, m: *mut Mutex) {
             "shim mutex: {what} was called from {caller}, and the 32 bytes there are {bytes}, and {base}"
         );
         eprintln!(
-            "shim mutex: the call arrived with rcx {:#x}, rdx {:#x}, r8 {:#x}, r9 {:#x} (the argument registers on the Windows x64 ABI this fault is on; on a SysV host the object's arguments arrive in rdi and rsi)",
+            "shim mutex: the call arrived with rdi {:#x}, rsi {:#x}, rdx {:#x}, rcx {:#x} (the object's own SysV argument registers, which is the convention its calls use on every host)",
             args[0], args[1], args[2], args[3]
         );
     }
@@ -486,7 +488,7 @@ fn describe_address(address: usize) -> Option<(String, usize, String, String)> {
 /// trace prints its lines without the caller's return address, which that build cannot capture.
 #[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
-pub unsafe extern "C" fn pthread_mutex_lock(m: *mut Mutex) -> i32 {
+pub unsafe extern "sysv64" fn pthread_mutex_lock(m: *mut Mutex) -> i32 {
     pthread_mutex_lock_body(m)
 }
 
@@ -498,7 +500,7 @@ pub unsafe extern "C" fn pthread_mutex_lock(m: *mut Mutex) -> i32 {
 /// pointer to a page that is not writable is reported by the trace and then faults at the compare-exchange, which is the
 /// defect the trace exists to name.
 #[export_name = "pthread_mutex_lock_body"]
-pub unsafe extern "C" fn pthread_mutex_lock_body(m: *mut Mutex) -> i32 {
+pub unsafe extern "sysv64" fn pthread_mutex_lock_body(m: *mut Mutex) -> i32 {
     if m.is_null() {
         return 22;
     }
@@ -526,7 +528,7 @@ pub unsafe extern "C" fn pthread_mutex_lock_body(m: *mut Mutex) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_mutex_trylock(m: *mut Mutex) -> i32 {
+pub unsafe extern "sysv64" fn pthread_mutex_trylock(m: *mut Mutex) -> i32 {
     if m.is_null() {
         return 22;
     }
@@ -541,7 +543,7 @@ pub unsafe extern "C" fn pthread_mutex_trylock(m: *mut Mutex) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_mutex_unlock(m: *mut Mutex) -> i32 {
+pub unsafe extern "sysv64" fn pthread_mutex_unlock(m: *mut Mutex) -> i32 {
     if m.is_null() {
         return 22;
     }
@@ -557,7 +559,7 @@ pub unsafe extern "C" fn pthread_mutex_unlock(m: *mut Mutex) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_cond_init(c: *mut Cond, _attr: *const i32) -> i32 {
+pub unsafe extern "sysv64" fn pthread_cond_init(c: *mut Cond, _attr: *const i32) -> i32 {
     if c.is_null() {
         return 22;
     }
@@ -566,12 +568,12 @@ pub unsafe extern "C" fn pthread_cond_init(c: *mut Cond, _attr: *const i32) -> i
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_cond_destroy(_c: *mut Cond) -> i32 {
+pub unsafe extern "sysv64" fn pthread_cond_destroy(_c: *mut Cond) -> i32 {
     0
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_cond_wait(c: *mut Cond, m: *mut Mutex) -> i32 {
+pub unsafe extern "sysv64" fn pthread_cond_wait(c: *mut Cond, m: *mut Mutex) -> i32 {
     if c.is_null() || m.is_null() {
         return 22;
     }
@@ -583,7 +585,7 @@ pub unsafe extern "C" fn pthread_cond_wait(c: *mut Cond, m: *mut Mutex) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_cond_signal(c: *mut Cond) -> i32 {
+pub unsafe extern "sysv64" fn pthread_cond_signal(c: *mut Cond) -> i32 {
     if c.is_null() {
         return 22;
     }
@@ -593,7 +595,7 @@ pub unsafe extern "C" fn pthread_cond_signal(c: *mut Cond) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_cond_broadcast(c: *mut Cond) -> i32 {
+pub unsafe extern "sysv64" fn pthread_cond_broadcast(c: *mut Cond) -> i32 {
     if c.is_null() {
         return 22;
     }
@@ -606,7 +608,7 @@ pub unsafe extern "C" fn pthread_cond_broadcast(c: *mut Cond) -> i32 {
 // the size has to match bionic's, not glibc's. The mutex type lives in the low two bits, which is where bionic
 // keeps it.
 #[no_mangle]
-pub unsafe extern "C" fn pthread_mutexattr_init(a: *mut i32) -> i32 {
+pub unsafe extern "sysv64" fn pthread_mutexattr_init(a: *mut i32) -> i32 {
     if a.is_null() {
         return 22;
     }
@@ -615,12 +617,12 @@ pub unsafe extern "C" fn pthread_mutexattr_init(a: *mut i32) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_mutexattr_destroy(_a: *mut i32) -> i32 {
+pub unsafe extern "sysv64" fn pthread_mutexattr_destroy(_a: *mut i32) -> i32 {
     0
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_mutexattr_settype(a: *mut i32, t: i32) -> i32 {
+pub unsafe extern "sysv64" fn pthread_mutexattr_settype(a: *mut i32, t: i32) -> i32 {
     if a.is_null() {
         return 22;
     }
@@ -629,7 +631,7 @@ pub unsafe extern "C" fn pthread_mutexattr_settype(a: *mut i32, t: i32) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_mutexattr_gettype(a: *const i32, t: *mut i32) -> i32 {
+pub unsafe extern "sysv64" fn pthread_mutexattr_gettype(a: *const i32, t: *mut i32) -> i32 {
     if a.is_null() || t.is_null() {
         return 22;
     }
@@ -638,7 +640,7 @@ pub unsafe extern "C" fn pthread_mutexattr_gettype(a: *const i32, t: *mut i32) -
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_condattr_init(a: *mut i32) -> i32 {
+pub unsafe extern "sysv64" fn pthread_condattr_init(a: *mut i32) -> i32 {
     if a.is_null() {
         return 22;
     }
@@ -647,6 +649,6 @@ pub unsafe extern "C" fn pthread_condattr_init(a: *mut i32) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pthread_condattr_destroy(_a: *mut i32) -> i32 {
+pub unsafe extern "sysv64" fn pthread_condattr_destroy(_a: *mut i32) -> i32 {
     0
 }

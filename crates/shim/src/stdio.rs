@@ -115,7 +115,7 @@ fn unlock() {
 /// shim did not hand out is not a FILE, and reading a descriptor out of it would be the plausible wrong value the
 /// rest of this tree refuses.
 #[no_mangle]
-pub extern "C" fn shim_stream_fd(stream: *mut core::ffi::c_void) -> i32 {
+pub extern "sysv64" fn shim_stream_fd(stream: *mut core::ffi::c_void) -> i32 {
     if stream.is_null() {
         return -1;
     }
@@ -147,7 +147,7 @@ pub extern "C" fn shim_stream_fd(stream: *mut core::ffi::c_void) -> i32 {
 // The index is the slot number, and the slot number is what the pointer arithmetic below needs; iterating the flags
 // would give a reference into a `static mut`, which is the thing this function exists to avoid.
 #[allow(clippy::needless_range_loop)]
-pub extern "C" fn shim_stream_alloc(fd: i32) -> *mut core::ffi::c_void {
+pub extern "sysv64" fn shim_stream_alloc(fd: i32) -> *mut core::ffi::c_void {
     let mut out: *mut core::ffi::c_void = core::ptr::null_mut();
     unsafe {
         lock();
@@ -174,7 +174,7 @@ pub extern "C" fn shim_stream_alloc(fd: i32) -> *mut core::ffi::c_void {
 
 /// How many streams a guest can still open. Read by the row that proves the limit and the pool under threads.
 #[no_mangle]
-pub extern "C" fn shim_stream_free_slots() -> i32 {
+pub extern "sysv64" fn shim_stream_free_slots() -> i32 {
     lock();
     let free = (OWNED_MAX - OWNED_LEN.load(Ordering::Relaxed)) as i32;
     unlock();
@@ -183,7 +183,7 @@ pub extern "C" fn shim_stream_free_slots() -> i32 {
 
 /// Remove a stream that was closed. Returns 0 when it was ours, -1 when it was not.
 #[no_mangle]
-pub extern "C" fn shim_stream_release(stream: *mut core::ffi::c_void) -> i32 {
+pub extern "sysv64" fn shim_stream_release(stream: *mut core::ffi::c_void) -> i32 {
     let mut rc = -1;
     unsafe {
         lock();
@@ -220,7 +220,7 @@ unsafe fn fd_of(stream: *mut File) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn fwrite(
+pub unsafe extern "sysv64" fn fwrite(
     ptr: *const u8,
     size: usize,
     nmemb: usize,
@@ -243,7 +243,7 @@ pub unsafe extern "C" fn fwrite(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn fputs(s: *const u8, stream: *mut File) -> i32 {
+pub unsafe extern "sysv64" fn fputs(s: *const u8, stream: *mut File) -> i32 {
     if s.is_null() {
         return -1;
     }
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn fputs(s: *const u8, stream: *mut File) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn fputc(c: i32, stream: *mut File) -> i32 {
+pub unsafe extern "sysv64" fn fputc(c: i32, stream: *mut File) -> i32 {
     let byte = (c & 0xff) as u8;
     let wrote = fwrite(&byte, 1, 1, stream);
     if wrote == 1 {
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn fputc(c: i32, stream: *mut File) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn fflush(stream: *mut File) -> i32 {
+pub unsafe extern "sysv64" fn fflush(stream: *mut File) -> i32 {
     if stream.is_null() {
         // Flushing everything is legal in C and there is nothing buffered here: every write went straight to the
         // descriptor.
@@ -282,12 +282,12 @@ pub unsafe extern "C" fn fflush(stream: *mut File) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn feof(_stream: *mut File) -> i32 {
+pub unsafe extern "sysv64" fn feof(_stream: *mut File) -> i32 {
     0
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn ferror(_stream: *mut File) -> i32 {
+pub unsafe extern "sysv64" fn ferror(_stream: *mut File) -> i32 {
     0
 }
 
@@ -299,6 +299,6 @@ pub const VISIBLE_FIELDS: [(&str, usize, usize); 4] =
 /// The size of the object this shim calls a `FILE`, for the row that compares `&__sF[2]` against `stderr`. The row
 /// reads the stride from here rather than from a literal so a layout change fails it for the right reason.
 #[no_mangle]
-pub extern "C" fn shim_file_size() -> usize {
+pub extern "sysv64" fn shim_file_size() -> usize {
     std::mem::size_of::<File>()
 }

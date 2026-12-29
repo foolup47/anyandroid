@@ -36,7 +36,7 @@ struct Asset {
 ///
 /// Returns 0 on success, -1 on a null name or a null buffer with a non-zero length, and prints what it refused.
 #[no_mangle]
-pub extern "C" fn anyandroid_asset_register(
+pub extern "sysv64" fn anyandroid_asset_register(
     name: *const c_char,
     bytes: *const u8,
     length: usize,
@@ -68,7 +68,7 @@ pub extern "C" fn anyandroid_asset_register(
 }
 
 #[no_mangle]
-pub extern "C" fn AAssetManager_fromJava(
+pub extern "sysv64" fn AAssetManager_fromJava(
     _environment: *mut c_void,
     _manager: *mut c_void,
 ) -> *mut c_void {
@@ -76,7 +76,7 @@ pub extern "C" fn AAssetManager_fromJava(
 }
 
 #[no_mangle]
-pub extern "C" fn AAssetManager_open(
+pub extern "sysv64" fn AAssetManager_open(
     _manager: *mut c_void,
     filename: *const c_char,
     _mode: c_int,
@@ -108,7 +108,7 @@ pub extern "C" fn AAssetManager_open(
 }
 
 #[no_mangle]
-pub extern "C" fn AAsset_getLength64(asset: *mut c_void) -> i64 {
+pub extern "sysv64" fn AAsset_getLength64(asset: *mut c_void) -> i64 {
     match unsafe { asset.cast::<Asset>().as_ref() } {
         Some(asset) => asset.bytes.len() as i64,
         None => {
@@ -119,7 +119,7 @@ pub extern "C" fn AAsset_getLength64(asset: *mut c_void) -> i64 {
 }
 
 #[no_mangle]
-pub extern "C" fn AAsset_read(asset: *mut c_void, buffer: *mut c_void, count: usize) -> c_int {
+pub extern "sysv64" fn AAsset_read(asset: *mut c_void, buffer: *mut c_void, count: usize) -> c_int {
     let Some(asset) = (unsafe { asset.cast::<Asset>().as_mut() }) else {
         println!("shim: AAsset_read: a null asset was refused");
         return -1;
@@ -145,7 +145,7 @@ pub extern "C" fn AAsset_read(asset: *mut c_void, buffer: *mut c_void, count: us
 }
 
 #[no_mangle]
-pub extern "C" fn AAsset_seek64(asset: *mut c_void, offset: i64, whence: c_int) -> i64 {
+pub extern "sysv64" fn AAsset_seek64(asset: *mut c_void, offset: i64, whence: c_int) -> i64 {
     let Some(asset) = (unsafe { asset.cast::<Asset>().as_mut() }) else {
         println!("shim: AAsset_seek64: a null asset was refused");
         return -1;
@@ -171,7 +171,7 @@ pub extern "C" fn AAsset_seek64(asset: *mut c_void, offset: i64, whence: c_int) 
 }
 
 #[no_mangle]
-pub extern "C" fn AAsset_close(asset: *mut c_void) {
+pub extern "sysv64" fn AAsset_close(asset: *mut c_void) {
     if asset.is_null() {
         println!("shim: AAsset_close: a null asset was refused");
         return;
@@ -181,7 +181,7 @@ pub extern "C" fn AAsset_close(asset: *mut c_void) {
 
 /// The name of the asset a handle was opened from. Ours, for tests and diagnostics; the NDK has no such call.
 #[no_mangle]
-pub extern "C" fn anyandroid_asset_name(asset: *mut c_void) -> *const c_char {
+pub extern "sysv64" fn anyandroid_asset_name(asset: *mut c_void) -> *const c_char {
     match unsafe { asset.cast::<Asset>().as_ref() } {
         Some(asset) => asset.name.as_ptr() as *const c_char,
         None => std::ptr::null(),

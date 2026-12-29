@@ -73,7 +73,10 @@ with open("/proc/self/maps") as maps:
         sys.exit(1)
 
 text = open(capture).read()
-named = [line for line in text.splitlines() if ("%#x" % address) in line]
+# The address line is the one that names the mutex in the call, `pthread_mutex_lock(0x...) is ...`: the register line
+# carries the same address in rdi, because the first argument is the mutex, and counting that too made the row report two
+# lines for one address (docs/DECISIONS.md entry 856).
+named = [line for line in text.splitlines() if line.startswith("shim mutex: pthread_mutex_lock(0x%x)" % address)]
 if len(named) != 1:
     print("mutex trace: FAILED: %d line(s) name %#x, and the trace must print one line per distinct address rather than one per call" % (len(named), address))
     sys.exit(1)

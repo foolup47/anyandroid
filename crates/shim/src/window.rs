@@ -23,7 +23,7 @@ static NEXT_HANDLE: Mutex<usize> = Mutex::new(1);
 
 /// Registers a window the host created. Ours, not the NDK's: returns the handle the guest will see, or null.
 #[no_mangle]
-pub extern "C" fn anyandroid_window_register(
+pub extern "sysv64" fn anyandroid_window_register(
     width: c_int,
     height: c_int,
     format: c_int,
@@ -74,7 +74,7 @@ fn with_window<T>(
 }
 
 #[no_mangle]
-pub extern "C" fn ANativeWindow_fromSurface(
+pub extern "sysv64" fn ANativeWindow_fromSurface(
     _environment: *mut c_void,
     _surface: *mut c_void,
 ) -> *mut c_void {
@@ -86,26 +86,26 @@ pub extern "C" fn ANativeWindow_fromSurface(
 }
 
 #[no_mangle]
-pub extern "C" fn ANativeWindow_getWidth(handle: *mut c_void) -> c_int {
+pub extern "sysv64" fn ANativeWindow_getWidth(handle: *mut c_void) -> c_int {
     with_window(handle, "ANativeWindow_getWidth", -1, |window| window.width)
 }
 
 #[no_mangle]
-pub extern "C" fn ANativeWindow_getHeight(handle: *mut c_void) -> c_int {
+pub extern "sysv64" fn ANativeWindow_getHeight(handle: *mut c_void) -> c_int {
     with_window(handle, "ANativeWindow_getHeight", -1, |window| {
         window.height
     })
 }
 
 #[no_mangle]
-pub extern "C" fn ANativeWindow_getFormat(handle: *mut c_void) -> c_int {
+pub extern "sysv64" fn ANativeWindow_getFormat(handle: *mut c_void) -> c_int {
     with_window(handle, "ANativeWindow_getFormat", -1, |window| {
         window.format
     })
 }
 
 #[no_mangle]
-pub extern "C" fn ANativeWindow_setBuffersGeometry(
+pub extern "sysv64" fn ANativeWindow_setBuffersGeometry(
     handle: *mut c_void,
     width: c_int,
     height: c_int,
@@ -124,7 +124,7 @@ pub extern "C" fn ANativeWindow_setBuffersGeometry(
 }
 
 #[no_mangle]
-pub extern "C" fn ANativeWindow_release(handle: *mut c_void) {
+pub extern "sysv64" fn ANativeWindow_release(handle: *mut c_void) {
     if handle.is_null() {
         println!("shim: ANativeWindow_release: a null window was refused");
         return;
