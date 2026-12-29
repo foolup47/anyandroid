@@ -1,0 +1,11 @@
+# The job names each workflow declares, one `workflow job` pair per line, read by scripts/row-workflow-jobs.py.
+# A job that appears or disappears is a red here until this file and the newest entry name it.
+ci.yml gate-linux
+ci.yml linux
+ci.yml windows
+native-loader.yml cold-windows
+native-loader.yml fixture
+native-loader.yml gate-windows
+native-loader.yml probe
+native-loader.yml probe-guard
+tls-spike.yml fsgsbase

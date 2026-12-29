@@ -515,6 +515,10 @@ step python3 scripts/row-workflow-contexts.py
 # in a job that cannot produce the file succeeded by uploading nothing, and the artifact a fault record needed never existed
 # (docs/DECISIONS.md entry 803).
 step python3 scripts/row-workflow-uploads.py
+# A job that disappears from a workflow is a red here, and a deliberate one is named by the newest entry: a cut deleted
+# the whole cold-windows job as collateral and both gates stayed green, because no row read the job set at all
+# (docs/DECISIONS.md entry 850).
+step python3 scripts/row-workflow-jobs.py
 # Every chunk summary must have a marker above it naming a tree, and every marker must name the same tree: the markers were
 # written outside the gate and one chunk's was destroyed by the truncation (docs/DECISIONS.md entry 799).
 step python3 scripts/row-gate-markers.py
@@ -741,6 +745,8 @@ step bash scripts/row-map-order-case.sh
 step bash scripts/row-section-protection.sh
 # Where a mutex pointer came from: the shim's trace, compared against the process's own map (entry 848).
 step bash scripts/row-mutex-trace.sh
+# The relocation reader: which slots wrote a value into an executable range, and which wrote the destination (entry 850).
+step bash scripts/row-reloc-slots.sh
 # The names the shim aliases, asked of the Windows CRT in both forms, and checked as exports of the built DLL (entry 744).
 step bash scripts/row-shim-host-names.sh
 # No row may discard a build's reason: the shapes that cost a Windows run are refused (entry 745).

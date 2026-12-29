@@ -779,6 +779,8 @@ jobs:
         run: python3 scripts/row-workflow-contexts.py
       - name: workflow uploads
         run: python3 scripts/row-workflow-uploads.py
+      - name: workflow jobs
+        run: python3 scripts/row-workflow-jobs.py
       - name: gate markers
         run: python3 scripts/row-gate-markers.py
       - name: gate log order
@@ -850,6 +852,9 @@ jobs:
       # Where a mutex pointer came from, against the process's own map (docs/DECISIONS.md entry 848).
       - name: The mutex trace names the mapping it was handed
         run: bash scripts/ci-log.sh bash scripts/row-mutex-trace.sh
+      # The relocation reader's own cases (docs/DECISIONS.md entry 850).
+      - name: The relocation reader names a slot that wrote code
+        run: bash scripts/ci-log.sh bash scripts/row-reloc-slots.sh
       # The names the shim aliases, asked of the Windows CRT in both forms (docs/DECISIONS.md entry 744).
       - name: The aliased names, asked of the host CRT and checked in the image
         run: bash scripts/ci-log.sh bash scripts/row-shim-host-names.sh

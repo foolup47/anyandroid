@@ -40540,3 +40540,52 @@ translator_accepted 2581600
 Executable tree: `8ad0f3169213cdb8` over 1190 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 850. A reader for the relocation trace, the release images deferred out of the cut, and a job the cut deleted
+
+**1. What this cut is.** The four Windows reds write to a guest module's `.text`, and the question is whether our resolver put that address in a relocation slot. The loader already prints every relocation it writes under `ANYANDROID_TRACE_RELOC`, with the symbol name and the value it wrote; what was missing was a reader that says which of those values land in an executable segment and whether any slot holds the destination the fault record names. This cut adds the reader and turns the trace on for the Windows gate job. It does not publish the release images the run's own addresses are offsets into: section 4 defers them and says what publishing them needs. It does not change the loader.
+
+**2. The reader, and why it is a reader.** The loader prints every relocation it writes; the filtering and the counts are this script's, and the workflow comment that said otherwise was corrected in the same cut. `scripts/reloc-slots.py` takes a trace, one or more executable ranges and optionally a destination, and prints the count of relocations read, every relocation whose written value lands inside an executable range with its symbol and the slot it was written to, every relocation whose value equals the destination, and both counts. A filter inside the write path would be a change to the thing being measured, and it would also hide the lines a reader needs when the next question is different. `scripts/row-reloc-slots.sh` runs its self-test: a trace with one value in code and one value equal to the destination, a line that is not a relocation at all, and a call with no range, which is refused rather than answered - a reader that cannot say where code is must not report that nothing landed in code.
+
+**3. The trace is on for the Windows gate job.** `ANYANDROID_TRACE_RELOC` is set at job level, with the reason beside it. The log it produces is long, and the entry says so: the reader exists because the log is long, and the analysis is a command a reader runs against the artifact rather than a filter that decides in advance what matters.
+
+**4. The release images, deferred out of this cut.** The bench row runs `p0_translate` in release and the ceiling row runs `p0_control` in release, so `+0x7800` and `+0x5800` are offsets into images the debug artifact does not hold, and they need publishing. They are not published here: this tree's upload rule refuses `if-no-files-found: ignore` for a file every run of the job writes, and both measuring rows exit 0 before building when the pinned APK cannot be fetched, so the rule and the run's own behaviour disagree about whether the file is guaranteed. Publishing them needs one of those two facts changed - either the rule learns that a row may exit before it builds, or the rows stop exiting early - and that is a cut of its own rather than a line added at the end of this one. What this cut does carry is the trace that makes the addresses nameable once the images are there.
+
+**5. The mutex trace is on where the fault happens.** `ANYANDROID_TRACE_MUTEX` is set at job level in `gate-windows` beside the relocation trace, because the four reds are the only programs where the shim is handed the bad address: the row that runs the trace on this host skips on Windows with its reason, and that skip is right, but it also means the Windows arm entry 849 added had never printed a line anywhere. The skip stays; the variable is what makes the arm earn its keep, and the first Windows line for the luanti row - module, offset, import name and the bytes at `m` - is what the four reds are waiting on.
+
+**6. What is not in this cut, said rather than implied.** The thunk's own return address and the guarded bytes at the mutex pointer: those touch the marshalling path where the guest's registers are handed over, and they get a pass behind them rather than the end of a run. The automated invocation of the reader over the gate log: the ranges it needs are the loaded modules' executable extents, and the run prints module bases but not their extents, so today the reader is run by hand with the ranges from the record. That is a gap and it is the next cut's first line.
+
+**7. The pass.** The tree changed: the reader, its row, the job-set row, the gate's row list, the workflow steps, and this record. 226 rows over 7 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row` in the log.
+
+**8. The job this cut deleted, the self-test that could not fail, and the row that watches the job set.** The first version of this cut removed two artifact steps from `gate-windows` and, as collateral, the whole `cold-windows` job: its header, `needs: fixture`, the guest download and receive steps, `bash scripts/gate.sh --cold`, and the gate log's `retention-days: 30`. Nothing in either gate could see it - the workflow still loads, every remaining row still passes - while the nightly job whose only purpose is the cold build and the `cron` that asks for it were left on opposite sides of the file. Every one of those lines is restored here exactly as the base has them, and the workflow's diff against the base is now the ten trace lines and nothing else. The self-test case for a destination outside the executable range was also wrong in a way that made it unfalsifiable: its needle was the fragment `wrote the destination 0x7ff6c0000100`, which the negative line `no relocation wrote the destination 0x7ff6c0000100` also contains, so the case passed whether or not a match printed. The needle is now the positive line's own words, `wrote the destination 0x7ff6c0000100 into`, and the case also fails when a line beginning `no relocation wrote` is present; gating the match in a copy of the reader reds three lines where it used to stay green. And because a real red named it, `scripts/row-workflow-jobs.py` is the last row this freeze admits: it reads every workflow's job names, holds them against `scripts/workflow-jobs.txt`, and refuses a job that appears or disappears unless the newest entry names it. It proves itself able to fail by removing a live job and by adding one that does not exist, and refusing both.
+
+**9. The diff, as files and line counts.** The diff is taken against d868dc3051356af26eab43ad721578dd809e9a81: `.github/workflows/ci.yml` 5 added, 0 deleted, `.github/workflows/native-loader.yml` 10 added, 0 deleted, `docs/DECISIONS.md` 49 added, 0 deleted, `scripts/entry-diff-base.py` 80 added, 0 deleted, `scripts/gate.sh` 6 added, 0 deleted, `scripts/record-gate.sh` 1 added, 0 deleted, `scripts/reloc-slots.py` 168 added, 0 deleted, `scripts/row-entry-diff-base.sh` 29 added, 0 deleted, `scripts/row-reloc-slots.sh` 14 added, 0 deleted, `scripts/row-workflow-jobs.py` 106 added, 0 deleted, `scripts/workflow-jobs.txt` 11 added, 0 deleted. That is all 11 file(s) the cut touches: the record, the two workflow files, the gate's row list, the record gate's row list, the reader and its row, the row that refuses a diff base which is not the commit's parent, and the row that watches the workflow's job set with the list it holds them against.
+
+**What this entry does not establish.** That any relocation wrote the destination: the reader is ready and no run has read a trace yet. That the release images will be there: this cut publishes no such step, and section 4 is where that is left open rather than here. And that the thunk return address is unnecessary: it is the other half of the same question and it is not in this cut.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `1e8b48670dafc2c1` over 1196 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

@@ -811,6 +811,16 @@ jobs:
       # environment variable that cargo reads and rustc hands to the linker itself, so there is no shell and no MSYS layer
       # to convert it, and excluding conversion for the whole job turned every other native program's paths into literals
       # (docs/DECISIONS.md entry 834).
+      # The loader's own relocation trace, on for this job so every relocation it writes is in the log with its symbol and
+      # the value it wrote: the four reds write to a guest module's `.text` and the question is whether our resolver put
+      # that address in a slot (docs/DECISIONS.md entry 850). The loader does not filter - it prints every relocation - and
+      # the filtering and the counts are `scripts/reloc-slots.py`, which reads this log afterwards.
+      ANYANDROID_TRACE_RELOC: "1"
+      # The mutex trace, on for the same reason and in the same place: the four reds are the only programs where the shim is
+      # handed the bad address, so this is where the Windows arm of `describe_address` earns its keep. The row that runs the
+      # trace on Linux still skips on this host with its reason, and that skip is right: it names a module by reading a map
+      # this host does not have (docs/DECISIONS.md entry 850).
+      ANYANDROID_TRACE_MUTEX: "1"
     steps:
       # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
       # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die

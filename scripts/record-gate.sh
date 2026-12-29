@@ -60,6 +60,7 @@ ROWS=(
   "bash scripts/row-entry-quote-identities.sh"
   "bash scripts/row-entry-numbers.sh"
   "python3 scripts/row-entry-numstat.py"
+  "bash scripts/row-entry-diff-base.sh"
   "bash scripts/row-entry-claims.sh"
   "bash scripts/row-entry-figures.sh"
   "bash scripts/row-entry-structure.sh"
