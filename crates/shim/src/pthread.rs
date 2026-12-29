@@ -228,10 +228,6 @@ fn trace_mutex(what: &str, m: *mut Mutex) {
         .as_ref()
         .map(|(_, _, protection, _)| protection.contains('w') || protection.contains('W'))
         .unwrap_or(false);
-    // The module's name and digest are taken before the match moves the tuple, because the slot block below needs them
-    // and the match consumes it (docs/DECISIONS.md entry 853).
-    let module_name = described.as_ref().map(|(module, _, _, _)| module.clone());
-    let module_digest = described.as_ref().map(|(_, _, _, digest)| digest.clone());
     match described {
         Some((module, offset, protection, digest)) => {
             eprintln!(
@@ -272,83 +268,22 @@ fn trace_mutex(what: &str, m: *mut Mutex) {
         } else {
             "not readable here".to_string()
         };
+        // The caller's module base beside its offset, because the two are different numbers and a reader who wants the
+        // offset from the module rather than from the mapping needs the base (docs/DECISIONS.md entry 853). A host that
+        // cannot resolve it says so rather than printing the mapping's start as though it were the module's.
+        let base = module_base_for(return_address).map_or_else(
+            || "this host cannot resolve that module's base".to_string(),
+            |base| format!("that module's base is {base:#x}"),
+        );
         eprintln!(
-            "shim mutex: {what} was called from {caller}, and the 32 bytes there are {bytes}"
+            "shim mutex: {what} was called from {caller}, and the 32 bytes there are {bytes}, and {base}"
         );
         eprintln!(
             "shim mutex: the call arrived with rcx {:#x}, rdx {:#x}, r8 {:#x}, r9 {:#x} (the argument registers on the Windows x64 ABI this fault is on; on a SysV host the object's arguments arrive in rdi and rsi)",
             args[0], args[1], args[2], args[3]
         );
-        // The three slots, printed only for the build whose offsets they are. A slot's offset is measured from the module's
-        // base, and `describe_address` answers with an offset into the mapping that holds the address, so the base is
-        // resolved separately (docs/DECISIONS.md entry 853).
-        if module_digest.as_deref() == Some(LIBCXX_X86_64_SHA256) {
-            {
-                if let Some(base) = module_base_for(address) {
-                    for line in slot_lines(base, |at| unsafe { *(at as *const usize) }) {
-                        eprintln!("{line}");
-                    }
-                } else {
-                    eprintln!(
-                        "shim mutex: {} is the build the record names and this host cannot resolve its base, so the three slots are not read",
-                        module_name.as_deref().unwrap_or("this module")
-                    );
-                }
-            }
-        }
     }
 }
-
-/// The digest of the x86_64 `libc++_shared.so` the four reds fault in, as the trace printed it on 850's run.
-///
-/// The slot offsets below belong to that build, so they are printed only for a module whose digest is this one: a line
-/// about another library would be a number without its build, which is the defect this record keeps removing
-/// (docs/DECISIONS.md entries 852 and 853).
-const LIBCXX_X86_64_SHA256: &str =
-    "39faf2d59346e65a18980f207794fab2f1faff8a8de3f087b8319a181fa16fbd";
-
-/// The three slots the record names, as (offset from the module base, the address the record expects, what the slot is).
-const NAMED_SLOTS: [(usize, usize, &str); 3] = [
-    (
-        0x156598,
-        0xface0,
-        "the GOT slot for _ZNSt6__ndk18ios_base4InitC1Ev",
-    ),
-    (
-        0x156440,
-        0xe96e0,
-        "the GOT slot for _ZNSt6__ndk18ios_base4initEPv",
-    ),
-    (
-        0x1522b8,
-        0xfbdd0,
-        "the .data.rel.ro vtable slot for __stdoutbuf<wchar_t>::overflow",
-    ),
-];
-
-/// One line per named slot, with the value found and the value the record expects, so a correct run and a broken one are
-/// different lines rather than different readings of the same one.
-///
-/// `read` is how the caller reads a word, which is what makes this testable on a host that does not have the library: the
-/// test supplies a closure over a buffer and gets the same lines a run would print (docs/DECISIONS.md entry 853).
-fn slot_lines(base: usize, read: impl Fn(usize) -> usize) -> Vec<String> {
-    NAMED_SLOTS
-        .iter()
-        .map(|(offset, expected, what)| {
-            let found = read(base + offset);
-            let expected_address = base + expected;
-            let verdict = if found == expected_address {
-                "as the record expects"
-            } else {
-                "NOT what the record expects"
-            };
-            format!(
-                "shim mutex: {what} at base+{offset:#x} holds {found:#x}, and the record expects base+{expected:#x} ({expected_address:#x}): {verdict}"
-            )
-        })
-        .collect()
-}
-
 /// The base of the module that owns an address: the lowest mapping of the same file, which is where a slot's offset is
 /// measured from.
 ///
@@ -714,56 +649,4 @@ pub unsafe extern "C" fn pthread_condattr_init(a: *mut i32) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn pthread_condattr_destroy(_a: *mut i32) -> i32 {
     0
-}
-
-#[cfg(test)]
-mod slot_tests {
-    use super::{slot_lines, NAMED_SLOTS};
-
-    /// The slot lines say both numbers, and the verdict is the comparison rather than a constant: a host that printed
-    /// "as the record expects" without reading the word would pass the first case and fail the second
-    /// (docs/DECISIONS.md entry 853).
-    #[test]
-    fn a_slot_holding_the_expected_address_and_one_holding_something_else_are_different_lines() {
-        let base = 0x1000_0000usize;
-        let correct: Vec<(usize, usize)> = NAMED_SLOTS
-            .iter()
-            .map(|(offset, expected, _)| (base + offset, base + expected))
-            .collect();
-        let lines = slot_lines(base, |at| {
-            correct
-                .iter()
-                .find(|(slot, _)| *slot == at)
-                .map_or(0xdead_beef, |(_, value)| *value)
-        });
-        assert_eq!(lines.len(), 3);
-        for line in &lines {
-            assert!(
-                line.contains("as the record expects"),
-                "a slot holding the expected address was not reported as expected: {line}"
-            );
-        }
-        // One slot holds a code address that is not the one the record expects, which is the shape of the defect the
-        // four reds are: the line must say so rather than printing a number and leaving the reader to compare.
-        let broken = slot_lines(base, |at| {
-            if at == base + NAMED_SLOTS[0].0 {
-                base + 0xfbe00
-            } else {
-                correct
-                    .iter()
-                    .find(|(slot, _)| *slot == at)
-                    .map_or(0, |(_, value)| *value)
-            }
-        });
-        assert!(
-            broken[0].contains("NOT what the record expects"),
-            "a slot holding base+0xfbe00 was not reported as wrong: {}",
-            broken[0]
-        );
-        assert!(
-            broken[0].contains("fbe00") && broken[0].contains("face0"),
-            "the line does not carry both the value found and the value expected: {}",
-            broken[0]
-        );
-    }
 }

@@ -891,6 +891,13 @@ impl Image {
         image.info.id = image.module;
         image.relocate(host, image.module)?;
 
+        // The three slots the record names, printed once per load for the module that carries them: the loader knows the
+        // base it chose and the file it mapped, which is the pair those offsets are measured from, and the shim cannot
+        // know either on a host that reports no digest for a hand-mapped image. Printing here fires on every run of every
+        // program that loads the library, including the ones that pass, which is what makes a correct run and a broken
+        // one comparable in a single log (docs/DECISIONS.md entry 853).
+        print_named_slots(&image);
+
         // Now that the relocations are written, give each segment the protection it asked for.
         for s in &image.segments {
             let start = (s.vaddr as usize) & !(page - 1);
@@ -2411,4 +2418,123 @@ fn u64_at(d: &[u8], at: usize) -> Result<u64, LoadError> {
     d.get(at..at + 8)
         .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
         .ok_or_else(|| LoadError::NotElf(format!("read past the end at {at}")))
+}
+
+/// The slots the record names, as (offset from the module base, the address the record expects there, what the slot is),
+/// for the x86_64 `libc++_shared.so` the four reds fault in.
+const NAMED_SLOTS: [(usize, usize, &str); 3] = [
+    (
+        0x156598,
+        0xface0,
+        "the GOT slot for _ZNSt6__ndk18ios_base4InitC1Ev",
+    ),
+    (
+        0x156440,
+        0xe96e0,
+        "the GOT slot for _ZNSt6__ndk18ios_base4initEPv",
+    ),
+    (
+        0x1522b8,
+        0xfbdd0,
+        "the .data.rel.ro vtable slot for __stdoutbuf<wchar_t>::overflow",
+    ),
+];
+
+/// One line per named slot, with the word found and the address the record expects, for the module the run actually
+/// mapped.
+///
+/// The offsets belong to one build, so they are printed only for a module whose file name is that build's, and each read is
+/// bounds-checked against the module's own size: a different library with the same name prints that the offset is outside
+/// what it mapped rather than reading whatever is there (docs/DECISIONS.md entry 853).
+fn print_named_slots(image: &Image) {
+    if !image.path.ends_with("libc++_shared.so") {
+        return;
+    }
+    for line in named_slot_lines(image.base, image.size, |at| unsafe {
+        *(at as *const usize)
+    }) {
+        println!("{line}");
+    }
+}
+
+/// The lines `print_named_slots` prints, as a function of the module's base and size and a reader for a word.
+///
+/// The reader is a parameter so the lines can be tested on a host that does not have the library: the test supplies a
+/// closure over a table and gets the same lines a run would print (docs/DECISIONS.md entry 854).
+fn named_slot_lines(base: usize, size: usize, read: impl Fn(usize) -> usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (offset, expected, what) in NAMED_SLOTS {
+        if offset + core::mem::size_of::<usize>() > size {
+            lines.push(format!(
+                "loader slots: {what} at base+{offset:#x} is outside the {size} byte(s) this module mapped, so it is not read"
+            ));
+            continue;
+        }
+        let found = read(base + offset);
+        let expected_address = base + expected;
+        let verdict = if found == expected_address {
+            "as the record expects"
+        } else {
+            "NOT what the record expects"
+        };
+        lines.push(format!(
+            "loader slots: {offset:#x} expects base+{expected:#x} ({expected_address:#x}) for {what}, found {found:#x}: {verdict}"
+        ));
+    }
+    lines
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::{named_slot_lines, NAMED_SLOTS};
+
+    /// The lines carry both numbers and the verdict is the comparison, not a constant: a host that printed "as the record
+    /// expects" without reading the word passes the first case and fails the second, which holds the defect's own value
+    /// base+0xfbe00 (docs/DECISIONS.md entry 854).
+    #[test]
+    fn the_slot_lines_name_the_expected_address_and_what_the_word_holds() {
+        let base = 0x1000_0000usize;
+        let size = 0x160000;
+        let correct: Vec<(usize, usize)> = NAMED_SLOTS
+            .iter()
+            .map(|(offset, expected, _)| (base + offset, base + expected))
+            .collect();
+        let lines = named_slot_lines(base, size, |at| {
+            correct
+                .iter()
+                .find(|(slot, _)| *slot == at)
+                .map_or(0xdead_beef, |(_, value)| *value)
+        });
+        assert_eq!(lines.len(), 3);
+        for line in &lines {
+            assert!(
+                line.contains("as the record expects"),
+                "a slot holding the expected address was not reported as expected: {line}"
+            );
+        }
+        let broken = named_slot_lines(base, size, |at| {
+            if at == base + NAMED_SLOTS[0].0 {
+                base + 0xfbe00
+            } else {
+                correct
+                    .iter()
+                    .find(|(slot, _)| *slot == at)
+                    .map_or(0, |(_, value)| *value)
+            }
+        });
+        assert!(
+            broken[0].contains("NOT what the record expects")
+                && broken[0].contains("fbe00")
+                && broken[0].contains("face0"),
+            "a slot holding base+0xfbe00 was not reported as wrong with both numbers: {}",
+            broken[0]
+        );
+        // A module too small to hold the slots is said so rather than read: the offsets belong to one build, and a
+        // different library with the same name must not be read past its own end.
+        let short = named_slot_lines(base, 0x1000, |_| 0);
+        assert!(
+            short.iter().all(|line| line.contains("outside the")),
+            "a module smaller than the slots was read anyway: {short:?}"
+        );
+    }
 }
