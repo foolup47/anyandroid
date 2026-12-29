@@ -439,6 +439,47 @@ fn compile_the_c_bodies(root: &Path) {
     }
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=anyandroid_shim_c");
+    // An archive does not carry its Windows import libraries to whoever links it: the crate that linked this one failed with
+    // LNK2019 unresolved BCryptGenRandom while the DLL link named bcrypt.lib itself. The libraries the C bodies need are
+    // emitted here, once, from the file that lists them beside the code that calls them, so a consumer gets them without
+    // naming anything and the next Windows API a C body reaches for is added in one place (docs/DECISIONS.md entry 872).
+    if cfg!(windows) {
+        for library in windows_libraries() {
+            println!("cargo:rustc-link-lib={library}");
+        }
+    }
+}
+
+/// The Windows import libraries the C bodies in `c/windows-libs.txt` need, deduplicated and in the file's order.
+fn windows_libraries() -> Vec<String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("c/windows-libs.txt");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{} could not be read: {e}", path.display()));
+    let mut libraries: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut words = line.split_whitespace();
+        let (_symbol, library) = match (words.next(), words.next()) {
+            (Some(symbol), Some(library)) => (symbol, library),
+            _ => panic!(
+                "{} carries a line that is not `<symbol> <library>`: {line}",
+                path.display()
+            ),
+        };
+        if !libraries.iter().any(|seen| seen == library) {
+            libraries.push(library.to_string());
+        }
+    }
+    if libraries.is_empty() {
+        panic!(
+            "{} names no library, so the archive would link with nothing",
+            path.display()
+        );
+    }
+    libraries
 }
 
 /// The directories a Git-for-Windows installation lives under, in the order the search tries them.

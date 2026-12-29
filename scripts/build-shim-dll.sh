@@ -10,6 +10,11 @@
 # The Linux artefact is untouched by this: the crate keeps `staticlib` as its declared type, and `--crate-type cdylib` on
 # the command line is a per-invocation override, so no Linux build changes shape because this script exists.
 set -euo pipefail
+
+# The Windows import libraries the C bodies need, read from the one file that lists them beside the code that calls them.
+windows_libraries() {
+  awk '!/^[[:space:]]*#/ && NF {print $2}' crates/shim/c/windows-libs.txt | sort -u
+}
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 # The path conversion lives in its own file and is sourced before the first call: it used to be defined at line 126 and called
@@ -263,13 +268,17 @@ link_args="$link_args -C link-arg=-DEF:$(shim_win_path "$def_file")"
 # has a cc that cannot see <windows.h> and the runner's cl can.
 if [ -n "$win_obj" ]; then
   link_args="$link_args -C link-arg=$(shim_win_path "$win_obj")"
-  # BCryptGenRandom is where arc4random's randomness comes from, so the link carries the library that has it.
-  link_args="$link_args -C link-arg=bcrypt.lib"
+  # The libraries the C bodies need are read from the file the crate's build script reads, rather than named again here: this
+  # link carries the objects directly, so it is the one consumer that cannot get them through cargo, and a second list would
+  # drift from the first the day a C body reaches for another Windows API (docs/DECISIONS.md entry 872).
+  for library in $(windows_libraries); do
+    link_args="$link_args -C link-arg=$library.lib"
+  done
   # A symbol map beside the DLL, written by the same link that writes the image, so the two cannot disagree about where a
   # function starts. The fault handler reports `anyandroid_shim.dll + 0x...` and nothing on this box can turn that offset
   # into a name without this file (docs/DECISIONS.md entry 780).
   link_args="$link_args -C link-arg=/MAP -C link-arg=/MAPINFO:EXPORTS"
-  echo "build-shim-dll: the 21 Windows answers are compiled into the DLL from crates/shim/c/windows.c ($win_obj, with $win_cc), and the link carries bcrypt.lib"
+  echo "build-shim-dll: the 21 Windows answers are compiled into the DLL from crates/shim/c/windows.c ($win_obj, with $win_cc), and the link carries the libraries crates/shim/c/windows-libs.txt names: $(windows_libraries | tr '\n' ' ')"
 fi
 # The exact string that goes to cargo, printed so the next run's note can be compared against what this script
 # intended rather than reconstructed from link.exe's complaint (docs/DECISIONS.md entry 518).

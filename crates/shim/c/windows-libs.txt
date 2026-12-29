@@ -1,0 +1,13 @@
+# Every external symbol the C bodies in this directory call that resolves to a Windows import library, and the library that
+# provides it: one line per symbol, `<symbol> <library>`, `#` for a comment.
+#
+# Why a file rather than a line at each link: a static archive does not carry its import libraries to whoever links it, so the
+# crate that links the archive failed with LNK2019 unresolved BCryptGenRandom while the DLL link named bcrypt.lib itself. The
+# next Windows API a C body reaches for would have failed the same way, one library per runner cycle
+# (docs/DECISIONS.md entry 872). build.rs reads this file and emits `cargo:rustc-link-lib=` for each library it names, so a
+# consumer gets them without knowing; scripts/build-shim-dll.sh reads the same file for its own link.
+#
+# scripts/windows-libs.py refuses a Windows-shaped call in these C bodies that this file does not name, and refuses a line
+# here that no C body calls, so the list cannot drift from the code in either direction.
+BCryptGenRandom bcrypt
+OutputDebugStringA kernel32

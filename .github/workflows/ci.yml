@@ -793,6 +793,8 @@ jobs:
         run: bash scripts/row-msys-bash.sh
       - name: build tools
         run: bash scripts/row-build-tools.sh
+      - name: windows libs
+        run: bash scripts/row-windows-libs.sh
       - name: gate markers
         run: python3 scripts/row-gate-markers.py
       - name: gate log order

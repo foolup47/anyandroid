@@ -41435,3 +41435,49 @@ translator_accepted 2581600
 Executable tree: `7cab1078f187b5a8` over 1208 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 872. link: every Windows import library the C bodies need is emitted once, from the file that names them.
+
+**1. The failure this entry answers.** The Windows run after entry 871 built the shim for the first time: the build script ran, `cl` compiled `strings.c` and `windows.c`, the DLL linked, and the editor render steps passed on the frame bands. Then the link failed with `LNK2019 unresolved external symbol BCryptGenRandom`. The cause is not a missing library, it is a missing directive: a static archive does not carry its import libraries to whoever links it, `build.rs` emitted only `cargo:rustc-link-lib=static=anyandroid_shim_c`, and `scripts/build-shim-dll.sh` named `bcrypt.lib` for itself, so the DLL link succeeded and the consumer of the archive did not. Fixing bcrypt alone would have bought one runner cycle and left the next Windows API to fail the same way, which is the shape every entry since 867 has been undoing, so this cut is the set rather than the symbol.
+
+**2. The set, read from the code.** `crates/shim/c/windows-libs.txt` holds one line per symbol and the library that provides it, beside the C bodies that call it: `BCryptGenRandom bcrypt` and `OutputDebugStringA kernel32`, which are the two Windows APIs `windows.c` reaches for - the first is where `arc4random`'s randomness comes from, the second is where the debug print goes. `scripts/windows-libs.py` reads the C bodies, strips comments and strings, collects every identifier that is called, subtracts what the same file defines and what its macros define, and requires every Windows-shaped name among them to be in the file and every line in the file to be called by some C body - so a new API call and a stale line each red, in the direction they occur. A Windows-shaped name is one starting with a Win32 verb, and the verbs are listed in the script: that is what the check can see without a compiler that knows `<windows.h>`, and it is the limit the row states rather than hides. The size of that limit is measured rather than guessed: with four calls added whose names begin with no listed verb - `IsDebuggerPresent`, `MessageBoxW`, `ExitProcess`, `CoCreateInstance` - the checker passes all four silently, while `GetUserNameW` reds. Two of those are everyday kernel32, so "outside the listed verbs" does not mean "unusual API". It is tolerable because a miss is loud in the binary rather than silent: a C body calling an API the table does not name fails the link with LNK2019 naming the symbol, which is one Windows run - the same cost the verb list has already saved. The complete check is the other direction, every identifier called and not defined in the file, in the table or in an explicit allowlist, and it is a bigger change for a failure that shouts, so it is not in this cut.
+
+**3. Emitted once, where the C bodies are compiled.** `build.rs` gains `windows_libraries()`, which reads that file and deduplicates its libraries, and emits `cargo:rustc-link-lib=` for each one under `cfg!(windows)`. The archive's consumers therefore get what the archive needs without naming anything, and the next Windows API is added in one file rather than at every link. A file with no library, or a line that is not `<symbol> <library>`, panics with the path, because an archive that links with nothing is the failure this entry is about.
+
+**4. The DLL link reads the same file.** `scripts/build-shim-dll.sh` no longer names `bcrypt.lib`: it gained `windows_libraries()`, which reads the same file with `awk`, and passes `-C link-arg=<library>.lib` for each. It is the one consumer that cannot get the directives through cargo, because it links the C objects itself, and that is why it reads the file rather than being exempt from it: a second list would drift from the first the day a C body reached for another API. Its accept line prints the libraries it linked with, so the run's note says which ones rather than leaving them to be reconstructed from link.exe's complaint.
+
+**5. The row.** `scripts/row-windows-libs.sh` runs the checker, requires `bcrypt` and `kernel32` among the libraries, requires `build.rs` to read the file and emit `cargo:rustc-link-lib={library}` under `cfg!(windows)`, refuses a `bcrypt.lib` literal back in the DLL script and requires that script to read the file, counts the crates that depend on `anyandroid-shim` and states the count, and drives a mutation: a scratch copy of the C bodies with a call to `GetTickCount64` added, which the checker must refuse by name. That mutation is the point of the row - the API a C body starts calling is caught here rather than on the runner.
+
+**6. The chain, and why this is the last layer.** cl, then the shell, then the path, then the archiver, then the link: five layers of one defect in one day, each invisible until the one before it was right, because the Windows build had never run past the point the previous fix reached. The reason this is the fifth and last rather than the sixth is the sweep: every one of those layers was a name the build asked the host to resolve, and each cut fixed the class - every program the build runs is now found and every import library it needs is now declared - so what remains is not another name but a case that dies, which is 873.
+
+**7. The gate.** 233 rows, 8 chunks, no failure, four skips - `guard-null-repro`, `shim windows census`, `windows guest`, `shim host names` - and no `last complete row`; the eight markers name one tree and one record, and that tree is written once, at the foot of this entry. The record's hash is not written in the body: the record is this document, so a sentence carrying its hash would change it. The code gate ran before this paragraph was added, and docs/DECISIONS.md is excluded from the executable tree, so the markers name the same tree the commit ships; here they also name this record, because the record was not edited after the gate ran - the eight code markers, the record gate's marker and the shipped record carry one hash. Entries 870 and 871 say the opposite because there the record was edited afterwards, and that sentence is checked against the two logs rather than copied forward.
+
+**8. The diff, as files and line counts.** The diff is taken against a86bcbbd38a2fd28e0ef63390fbf23501ffd4ecd: `.github/workflows/ci.yml` 2 added, 0 deleted, `crates/shim/build.rs` 41 added, 0 deleted, `crates/shim/c/windows-libs.txt` 13 added, 0 deleted, `docs/DECISIONS.md` 46 added, 0 deleted, `scripts/build-shim-dll.sh` 12 added, 3 deleted, `scripts/gate.sh` 1 added, 0 deleted, `scripts/row-windows-libs.sh` 54 added, 0 deleted, `scripts/windows-libs.py` 114 added, 0 deleted. That is all 8 file(s) the cut touches: the file that names the libraries, the checker, the build script that emits them, the DLL link that reads the same file, the row and its mutation, the gate and job lists, and this record.
+
+**What this entry does not establish.** That the emitted directives reach a consumer's link on Windows: this host skips the emission under `cfg!(windows)`, no crate in this tree depends on `anyandroid-shim` yet, so the two consumers the row names are the shim crate's own link and the DLL link, and the next gate-windows run is where the archive's consumer is measured. That the sweep sees every Windows API a C body could call: it recognises one by its verb, so a call outside the listed verbs is outside the check, and the row's accept line says so. And that `kernel32` needs naming on MSVC: it is in the default link set of every MSVC link, so its line is a declaration rather than a repair, and the library that actually failed is `bcrypt`.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Executable tree: `f91cb4ea129f1421` over 1211 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
