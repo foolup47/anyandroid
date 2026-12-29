@@ -15,9 +15,14 @@ trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 out=$(cargo test -p anyandroid-native --lib fault 2>&1) || { printf '%s\n' "$out"; echo "fault overflow: the module's tests did not pass"; exit 1; }
-grep -q 'test result: ok. 29 passed' <<< "$out" || { printf '%s\n' "$out"; echo "fault overflow: the module's 29 tests did not all pass"; exit 1; }
+# Every case this row is about is required by name, because a case nothing names can be deleted and the row stays green -
+# which is how the dropped-frame count shipped unheld and then, one cut later, was held only by a case nothing held.
+# The count is not asserted: `mod win`'s own cases compile on Windows and not here, so a total is one host's number and a
+# row that requires it reds the other host for being right (docs/DECISIONS.md entry 875). What is required is that nothing
+# failed and that every case this row is about is present by name.
+grep -qE 'test result: ok\. [0-9]+ passed; 0 failed' <<< "$out" || { printf '%s\n' "$out"; echo "fault overflow: the module's tests did not all pass on this host"; exit 1; }
 listed=$(cargo test -p anyandroid-native --lib fault -- --list 2>&1) || { printf '%s\n' "$listed"; echo "fault overflow: the module's cases could not be listed"; exit 1; }
-for case in the_overflow_line_names_each_frame_and_the_side_it_is_on the_overflow_line_says_so_when_no_word_above_the_stack_names_code a_committed_readable_page_is_readable an_uncommitted_page_is_not_readable a_noaccess_page_is_not_readable a_guard_page_is_not_readable_whatever_its_protection; do
+for case in the_overflow_line_names_each_frame_and_the_side_it_is_on the_overflow_line_says_so_when_no_word_above_the_stack_names_code the_overflow_line_counts_the_frames_it_does_not_print ten_frames_with_the_longest_owner_still_fit_the_buffer a_committed_readable_page_is_readable an_uncommitted_page_is_not_readable a_noaccess_page_is_not_readable a_guard_page_is_not_readable_whatever_its_protection; do
   grep -q "$case" <<< "$listed" || { printf '%s\n' "$listed"; echo "fault overflow: $case is not among the module's cases"; exit 1; }
 done
 source=crates/native/src/fault.rs

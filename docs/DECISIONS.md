@@ -41577,3 +41577,55 @@ translator_accepted 2581600
 Executable tree: `0612ed357eb5f2c9` over 1213 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 875. fault: the overflow line is sized for the frames it prints, and three rows stop measuring one host.
+
+**1. What the Windows run showed.** The capture worked on the runner: the overflow line named frames on both sides, and the guest frame in it is the libc++ mutex at `+0x15b6c8` with host frames above it. But the line ended at six frames of the ten it keeps, and the next handler line was written onto its end - `0x151abcloader fault: ...` - so the last frame had no offset and no bracket. The buffer was 512 bytes with no terminator, and the comment beside it claimed ten frames fit with their owners. Six did: a Windows module path costs 40 to 90 bytes per frame, and `C:\Windows\SYSTEM32\ntdll.dll` alone is 31.
+
+**2. The buffer, sized by measurement.** `Buffer` is 2048 bytes now, and the number is the worst case rather than a round one: ten frames at a path of 80-odd bytes plus their offsets is about 900, and the sentence around them about 150. Two bytes are held back so the newline always has somewhere to go, `as_bytes` appends one when the formatter did not, and `write_line_to_log` takes the buffer mutably to do it. A case prints ten frames with a 95-byte owner - the literal it uses, counted - and requires the line to end in a newline, to be under the capacity, and to carry all ten; another fills the buffer and requires the same newline. And the walk counts what it drops: `overflow_words` returns the number of resolved words beyond the ten it keeps, the formatter takes the count it found and does the subtraction itself - one number to get wrong rather than two, because a caller-computed dropped count is a count no host without an overflow can hold - and the line ends `, and N more frame(s) this line does not print`. A case passes thirteen found with ten printed and asserts that tail verbatim; it is the only case on this host that runs the branch, and the first version shipped with every case passing zero, so the verifier changed the arithmetic by one and nothing red.
+
+**3. A row that read one host's line endings.** `scripts/row-windows-libs.sh` piped the checker's output through `tr` and matched with `case`, and on Windows the lines end CRLF, so `" bcrypt "` never matched a list that plainly contains bcrypt. The reader strips the carriage returns now, and a case feeds it a CRLF list and requires both libraries to survive - the case is what stops the next reader reintroducing it. The first version of that case was itself wrong, matching `" bcrypt "` and `" kernel32 "` against a string where the space between them had already been consumed; it now checks each library on its own, which is what the row's own failure taught it.
+
+**3a. A total that disagreed with its own list.** Section 8 of this entry said "That is all 6 file(s) the cut touches" and then listed five, and it is the second time in this chain a total has disagreed with the list beside it. `row-entry-numstat` checks that every file in the diff is stated; nothing checked that the total agrees with the list, and a reader trusts the total. `scripts/row-entry-diff-total.py` reads the newest diff section, requires its `That is all N file(s)` sentence to agree with the files it lists, and requires that number to equal what `git diff --numstat` reports against the commit the same sentence names. It is registered in the record gate, and it red on this entry before the total was corrected.
+
+**3b. A case nothing names is not a check.** The two cases this entry added - the dropped-frame tail and the ten-frame worst case - were in the module but not in the row's by-name list, so deleting the first left the row green with 30 passed. That is the same defect twice in two cuts: last cut the count was unheld by a case, this cut it was held by a case nothing required. Both are in the row's list now, and the general form belongs here: a case that no row names can be deleted without a red, so a case is only a check once something requires it by name.
+
+And a fifth time, in this entry: section 3a quoted the file total it was about to write rather than the one the refused cut carried. A sentence that quotes a number from an older version of an entry takes the quote from that version, not from the one being written - the same lesson as 3b from the other side, because a check and a quote are only worth having when they point at something real.
+
+**4. A row that counted one host's tests.** `scripts/row-fault-overflow-line.sh` required `29 passed`, and Windows runs 30 because `mod win`'s cases compile there and not here. The count is gone: the row requires `0 failed` and the eight cases it is about by name, which is true on both hosts. That is the same defect as the line endings, one layer up.
+
+**5. A row that assumed one host's path shape.** Moving the fabricated include tree to `/tmp` did not make `scripts/row-windows-cc-discovery.sh` host-independent: MSYS maps `/tmp` itself, so the runner converted it and the refusal could not hold there. The list is now `/zz-no-drive/kits/...`, a top-level directory MSYS does not map whose first component is longer than one character, and it is driven straight into `scripts/shim-cl-include.sh`, which needs no directory to exist - so the case measures the conversion and nothing about the filesystem. The premise is still asserted first, so a host that can convert the list says so by name rather than failing obscurely.
+
+**6. One theme, four ways.** A row that counts one host's tests, reads one host's line endings or assumes one host's path shape is measuring that host; and a buffer sized for a number nobody measured is a line that cannot hold what it claims. This is the fourth variant of the lesson today, after 870's refusal case, 871's PATH separator and 873's probe convention, and the common shape is a check or a container that was never exercised on the host it was written for.
+
+**7. The gate.** 234 rows, 8 chunks, no failure, four skips - `guard-null-repro`, `shim windows census`, `windows guest`, `shim host names` - and no `last complete row`; the eight markers name one tree and one record, and that tree is written once, at the foot of this entry. The record's hash is not written in the body: the record is this document, so a sentence carrying its hash would change it. The code gate ran before this paragraph was added, and docs/DECISIONS.md is excluded from the executable tree, so the markers name the same tree the commit ships.
+
+**8. The diff, as files and line counts.** The diff is taken against e2ff633df5840b4e96b298e0202397e1a02f549c: `crates/native/src/fault.rs` 110 added, 25 deleted, `docs/DECISIONS.md` 52 added, 0 deleted, `scripts/row-fault-overflow-line.sh` 7 added, 2 deleted, `scripts/row-windows-cc-discovery.sh` 9 added, 8 deleted, `scripts/record-gate.sh` 1 added, 0 deleted, `scripts/row-entry-diff-total.py` 75 added, 0 deleted, `scripts/row-windows-libs.sh` 13 added, 2 deleted. That is all 7 file(s) the cut touches: the buffer and the line, the row that runs the module's cases, the discovery case that no longer names a mapped directory, the library row that no longer reads one host's line endings, the row that compares a total with its own list and the record gate that runs it, and this record.
+
+**What this entry does not establish.** Whether the frames below the ten printed ones show a guest chain: the line now prints ten and counts the rest, and the next Windows run is where those frames are read. That 2048 is enough for every path: it is enough for the longest path this tree has seen, and the case states the length it measured rather than a bound on all paths. And that the rows are host-independent because their cases are: each fix removes one host assumption, and only the Windows job can say whether another is left.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Executable tree: `0409d97089c40d6b` over 1214 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

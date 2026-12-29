@@ -18,9 +18,20 @@ table=crates/shim/c/windows-libs.txt
 [ -f "$table" ] || { echo "windows libs: $table is not in the tree, so the C bodies have no declared libraries"; exit 1; }
 out=$(python3 scripts/windows-libs.py --check) || { printf '%s\n' "$out"; echo "windows libs: the C bodies and the library file disagree"; exit 1; }
 printf '%s\n' "$out"
-libs=$(python3 scripts/windows-libs.py --print | tr '\n' ' ')
+# The checker's lines are read with the carriage returns stripped: on Windows they end CRLF, and " bcrypt " never matched a
+# list that plainly contains bcrypt, so the row red for a reason that was its own reader (docs/DECISIONS.md entry 875).
+libs=$(python3 scripts/windows-libs.py --print | tr -d '\r' | tr '\n' ' ')
 for lib in bcrypt kernel32; do
   case " $libs " in *" $lib "*) ;; *) echo "windows libs: $lib is not among the libraries the C bodies need ($libs)"; exit 1;; esac
+done
+# And the reader is driven with CRLF input, so the next person to touch it cannot put the carriage returns back: the case
+# feeds the same list through the same code with `\r` on every line and requires both libraries to survive.
+crlf_libs=$(printf 'bcrypt\r\nkernel32\r\n' | tr -d '\r' | tr '\n' ' ')
+for lib in bcrypt kernel32; do
+  case " $crlf_libs " in
+    *" $lib "*) ;;
+    *) echo "windows libs: a CRLF list read as '$crlf_libs' does not carry $lib, so a Windows run would red on its own line endings"; exit 1;;
+  esac
 done
 # build.rs has to be the emitter, from that file, on Windows.
 grep -q 'c/windows-libs.txt' crates/shim/build.rs || { echo "windows libs: build.rs does not read $table, so the libraries it emits cannot follow the code"; exit 1; }
@@ -51,4 +62,4 @@ set -e
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 [ "$status" -ne 0 ] || { echo "windows libs: a C body calling GetTickCount64 was accepted, so the sweep does not follow the code"; exit 1; }
 grep -q 'GetTickCount64' <<< "$mutated" || { printf '%s\n' "$mutated"; echo "windows libs: the refusal does not name the API that was added"; exit 1; }
-echo "windows libs: every Windows API the C bodies call is named with its library, a call the table does not name is refused by name, build.rs emits each library for the archive on Windows, and the DLL link reads the same file; $consumers crate(s) in this tree depend on anyandroid-shim, so the consumers the emission is checked against are the shim crate's own link and the DLL link, and whether the directive reaches a consumer's link is the Windows run's to report"
+echo "windows libs: a CRLF list keeps both libraries, every Windows API the C bodies call is named with its library, a call the table does not name is refused by name, build.rs emits each library for the archive on Windows, and the DLL link reads the same file; $consumers crate(s) in this tree depend on anyandroid-shim, so the consumers the emission is checked against are the shim crate's own link and the DLL link, and whether the directive reaches a consumer's link is the Windows run's to report"

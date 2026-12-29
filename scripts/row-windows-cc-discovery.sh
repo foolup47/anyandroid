@@ -61,19 +61,20 @@ fi
 # `/tmp` now, whose first component is longer than one character, so the inline rewrite does not match it and the refusal is
 # the answer on both hosts; the case asserts that premise first, so a host that could convert it says so by name instead of
 # reporting the composition's success (docs/DECISIONS.md entry 874).
-posix_root=$(mktemp -d /tmp/anyandroid-discovery.XXXXXX)
-trap 'rm -rf "$scratch" "$posix_root"' EXIT
-mkdir -p "$posix_root/kits/10.0.22621/ucrt" "$posix_root/kits/10.0.22621/um" "$posix_root/kits/10.0.22621/shared"
-mkdir -p "$posix_root/vs"
+# A top-level directory MSYS does not map, with a first component longer than one character: /tmp was not enough, because
+# MSYS maps /tmp itself and the runner converted it, so the premise held and the refusal could not (docs/DECISIONS.md entry
+# 875). The list is driven straight into scripts/shim-cl-include.sh, which needs no directory to exist, so the case measures
+# the conversion and nothing about the filesystem.
+posix_list="/zz-no-drive/kits/10.0.22621/um;/zz-no-drive/kits/10.0.22621/shared"
 # The premise: this host cannot put the fabricated list in Windows form. Without this, a host that can convert it fails the
 # case below with the composition's success as the only clue, which is exactly what the runner reported.
-if PATH="$shell_path" bash -c '. scripts/shim-path.sh; shim_win_path_list "$1"' _ "$posix_root/kits/10.0.22621/um" >/dev/null 2>&1; then
-  echo "windows cc discovery: FAILED: this host converts $posix_root/kits/10.0.22621/um to Windows form with no cygpath, so the refusal case cannot hold here" >&2
+if PATH="$shell_path" bash -c '. scripts/shim-path.sh; shim_win_path_list "$1"' _ "$posix_list" >/dev/null 2>&1; then
+  echo "windows cc discovery: FAILED: this host converts $posix_list to Windows form with no cygpath, so the refusal case cannot hold here" >&2
   failures=$((failures + 1))
 else
-  echo "windows cc discovery: the fabricated include root is a path no host here can convert, so the refusal case measures the composition rather than the host"
+  echo "windows cc discovery: the fabricated include list names no drive and no mapped directory, so no host here can convert it"
 fi
-if PATH="$shell_path" SHIM_VS_ROOTS="$posix_root/vs" SHIM_SDK_INCLUDE_ROOT="$posix_root/kits" bash -c '. scripts/windows-cc.sh; win_cc_include "$1"' _ "$new/bin/HostX64/x64/cl.exe" > "$scratch/inc.out" 2> "$scratch/inc.err"; then
+if PATH="$shell_path" bash scripts/shim-cl-include.sh "$posix_list" > "$scratch/inc.out" 2> "$scratch/inc.err"; then
   echo "windows cc discovery: FAILED: a POSIX include path was accepted where cl needs Windows form: $(cat "$scratch/inc.out")" >&2
   failures=$((failures + 1))
 else

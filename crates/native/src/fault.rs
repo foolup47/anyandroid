@@ -17,19 +17,38 @@ pub const STACK_OVERFLOW: u32 = 0xc000_00fd;
 pub const PREFIX: &str = "jni: fault: ";
 
 /// A fixed buffer a handler can write into without touching the heap. Text past its end is dropped.
+///
+/// The capacity is 2048, and that is a measurement rather than a round number. The overflow line prints ten frames, each
+/// with its owner: a Windows module path is the longest owner there is - `C:\Windows\SYSTEM32\ntdll.dll` is 31 bytes and a
+/// scratch path under a user profile runs past 80 - so ten frames cost up to 900 bytes with their offsets, and the sentence
+/// around them about 150. At 512 the line was cut mid-token and the next line was written onto its end, which is what the
+/// runner reported as `0x151abcloader fault: ...`: a line that cannot hold what it promises (docs/DECISIONS.md entry 875).
+/// Two bytes are held back so the newline always fits, because a line without one is a line the next one joins.
+pub const CAPACITY: usize = 2048;
+/// The bytes a write leaves free, so the terminating newline always has somewhere to go.
+const RESERVED: usize = 2;
 pub struct Buffer {
-    bytes: [u8; 512],
+    bytes: [u8; CAPACITY],
     len: usize,
 }
 
 impl Buffer {
     pub fn new() -> Buffer {
         Buffer {
-            bytes: [0; 512],
+            bytes: [0; CAPACITY],
             len: 0,
         }
     }
-    pub fn as_bytes(&self) -> &[u8] {
+    /// The bytes to write, always ending in one newline: a line that is cut is a line the next one joins, and the runner
+    /// saw exactly that - `0x151abcloader fault:` - when the overflow line filled the buffer before its own `writeln!`
+    /// (docs/DECISIONS.md entry 875).
+    pub fn as_bytes(&mut self) -> &[u8] {
+        // The reserved bytes are why this cannot run out of room: a buffer full to its last byte would leave the newline
+        // out, and the next line would be written onto this one's end.
+        if self.len > 0 && self.bytes[self.len - 1] != b'\n' && self.len < self.bytes.len() {
+            self.bytes[self.len] = b'\n';
+            self.len += 1;
+        }
         &self.bytes[..self.len]
     }
 }
@@ -43,7 +62,7 @@ impl Default for Buffer {
 impl Write for Buffer {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         for byte in text.bytes() {
-            if self.len < self.bytes.len() {
+            if self.len + RESERVED < self.bytes.len() {
                 self.bytes[self.len] = byte;
                 self.len += 1;
             }
@@ -276,10 +295,14 @@ mod tests {
     #[test]
     fn the_buffer_drops_what_does_not_fit_instead_of_failing() {
         let mut buffer = Buffer::new();
-        for _ in 0..100 {
+        for _ in 0..1000 {
             let _ = write!(buffer, "0123456789");
         }
-        assert_eq!(buffer.as_bytes().len(), 512);
+        // Full to the reserved bytes, and the line still ends in a newline: a buffer that filled to its last byte would
+        // leave the newline out and the next line would be written onto this one's end (docs/DECISIONS.md entry 875).
+        let bytes = buffer.as_bytes();
+        assert!(bytes.len() <= CAPACITY);
+        assert_eq!(*bytes.last().unwrap(), b'\n');
     }
 }
 
@@ -459,12 +482,16 @@ pub mod load {
     /// frames that are still there, and this line states which of them name code, so a reader can see the side the descent
     /// was on: guest image, host module, or neither (docs/DECISIONS.md entry 874).
     ///
-    /// The frames are capped by the caller, not here: the buffer is 512 bytes and a handler line is a line the cap of 24
-    /// pays for, so the caller keeps the ones that fit rather than this function truncating a sentence.
+    /// The frames are capped by the caller, not here, and the count it found comes with them: this function prints what it
+    /// was given and subtracts to say how many it did not print. The subtraction lives here rather than at the call site so
+    /// there is one number to get wrong instead of two - a dropped count computed by the caller is a count nothing on a host
+    /// without a stack overflow can hold, which is how the first version of this shipped with the branch never run
+    /// (docs/DECISIONS.md entry 875).
     pub fn load_overflow_line(
         out: &mut impl std::fmt::Write,
         rsp: usize,
         frames: &[(usize, Option<(&str, usize)>)],
+        frames_found: usize,
         line: usize,
         cap: usize,
     ) {
@@ -488,6 +515,16 @@ pub mod load {
                     let _ = write!(out, " [in no module]");
                 }
             }
+        }
+        // Frames the walk found and this line does not print are counted rather than dropped: a line that stops without
+        // saying so reads as the end of the stack, and the subtraction is here so the caller cannot pass a number that
+        // disagrees with the frames beside it (docs/DECISIONS.md entry 875).
+        let omitted = frames_found.saturating_sub(frames.len());
+        if omitted > 0 {
+            let _ = write!(
+                out,
+                ", and {omitted} more frame(s) this line does not print"
+            );
         }
         let _ = writeln!(
             out,
@@ -1002,6 +1039,50 @@ pub mod load {
             );
         }
 
+        // The worst case the overflow line has to hold: ten frames, each with a Windows module path for its owner, and the
+        // sentence around them. The runner's line was cut at six frames in a 512-byte buffer, which is what a number nobody
+        // measured buys (docs/DECISIONS.md entry 875).
+        #[test]
+        fn ten_frames_with_the_longest_owner_still_fit_the_buffer() {
+            let long = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\anyandroid\\build\\shim\\target\\x86_64\\anyandroid_shim.dll";
+            let mut owners = Vec::new();
+            for _ in 0..10 {
+                owners.push((0x7ffcdfa5fa54usize, Some((long, 0x5fa54usize))));
+            }
+            let mut out = Buffer::new();
+            load_overflow_line(&mut out, 0x1de7545be00, &owners, 10, 1, MAX_LINES);
+            let bytes = out.as_bytes();
+            assert_eq!(
+                *bytes.last().unwrap(),
+                b'\n',
+                "the line has to end in a newline"
+            );
+            assert!(
+                bytes.len() < crate::fault::CAPACITY,
+                "ten frames at {} bytes an owner printed {} bytes, which is at the buffer's limit",
+                long.len(),
+                bytes.len()
+            );
+            assert_eq!(String::from_utf8_lossy(bytes).matches("[in ").count(), 10);
+        }
+
+        // The only case that runs the dropped-frame branch on a host that never overflows a stack: thirteen found, ten
+        // printed, and the tail asserted verbatim. An off-by-one in either direction reds it, which is what the first
+        // version of this line needed and did not have (docs/DECISIONS.md entry 875).
+        #[test]
+        fn the_overflow_line_counts_the_frames_it_does_not_print() {
+            let owners: Vec<(usize, Option<(&str, usize)>)> = (0..10)
+                .map(|i| (0x1000 + i * 8, Some(("ntdll.dll", i))))
+                .collect();
+            let mut out = Buffer::new();
+            load_overflow_line(&mut out, 0x1de7545be00, &owners, 13, 2, MAX_LINES);
+            let text = String::from_utf8_lossy(out.as_bytes()).to_string();
+            assert!(
+                text.contains(", and 3 more frame(s) this line does not print; line 2 of at most 24, continued to the next handler\n"),
+                "the tail reads: {text}"
+            );
+        }
+
         #[test]
         fn the_overflow_line_names_each_frame_and_the_side_it_is_on() {
             let mut out = Buffer::new();
@@ -1012,6 +1093,7 @@ pub mod load {
                     (0x7ffcdfa5fa54, Some(("ntdll.dll", 0x5fa54))),
                     (0x24337109bfb6, None),
                 ],
+                2,
                 1,
                 MAX_LINES,
             );
@@ -1026,7 +1108,7 @@ pub mod load {
         #[test]
         fn the_overflow_line_says_so_when_no_word_above_the_stack_names_code() {
             let mut out = Buffer::new();
-            load_overflow_line(&mut out, 0x1000, &[], 2, MAX_LINES);
+            load_overflow_line(&mut out, 0x1000, &[], 0, 2, MAX_LINES);
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
                 "loader fault: the stack overflowed at Rsp 0x1000, and the words above it that name code are none: every word read there is data, not a return address; line 2 of at most 24, continued to the next handler\n"
@@ -1540,19 +1622,20 @@ pub mod win {
     /// (docs/DECISIONS.md entry 874).
     unsafe fn overflow_words(
         info: *mut ExceptionPointers,
-    ) -> ([usize; 2], [Option<usize>; OVERFLOW_FRAMES]) {
+    ) -> ([usize; 2], [Option<usize>; OVERFLOW_FRAMES], usize) {
         let mut frames = [None; OVERFLOW_FRAMES];
+        let mut omitted = 0usize;
         let mut registers = [0usize; 2];
         let context = unsafe { (*info).context } as *const u8;
         if context.is_null() {
-            return (registers, frames);
+            return (registers, frames, omitted);
         }
         // x64 CONTEXT: Rsp at 0x98, Rbp at 0xa0, read as values rather than interpreted.
         let rsp = unsafe { *(context.add(0x98) as *const usize) };
         let rbp = unsafe { *(context.add(0xa0) as *const usize) };
         registers = [rsp, rbp];
         if rsp == 0 {
-            return (registers, frames);
+            return (registers, frames, omitted);
         }
         let mut kept = 0;
         for index in 0..OVERFLOW_SCAN {
@@ -1571,14 +1654,15 @@ pub mod win {
                 continue;
             }
             if owner_of(word).is_some() || owner_in_snapshot(word).is_some() {
-                frames[kept] = Some(word);
-                kept += 1;
-                if kept == OVERFLOW_FRAMES {
-                    break;
+                if kept < OVERFLOW_FRAMES {
+                    frames[kept] = Some(word);
+                    kept += 1;
+                } else {
+                    omitted += 1;
                 }
             }
         }
-        (registers, frames)
+        (registers, frames, omitted)
     }
 
     /// What the page at `address` is, as `VirtualQuery` reports it, or `None` when the call itself failed.
@@ -1652,7 +1736,7 @@ pub mod win {
             line,
             MAX_LINES,
         );
-        write_line_to_log(&out);
+        write_line_to_log(&mut out);
         // The stack, resolved word by word, when there is a line left in the cap: a single word is not a caller, and the
         // one-word form produced a value in no module at all (docs/DECISIONS.md entry 781).
         let (registers, words) = unsafe { stack_words(info) };
@@ -1689,7 +1773,7 @@ pub mod win {
                     next,
                     MAX_LINES,
                 );
-                write_line_to_log(&out);
+                write_line_to_log(&mut out);
             }
         }
         // A stack overflow gets its own line, because the one above reads the words at Rsp and at an overflow those are the
@@ -1697,7 +1781,7 @@ pub mod win {
         // from Rsp and names the code it finds, which is the fact that says whether the descent was guest or host
         // (docs/DECISIONS.md entry 874).
         if code == super::STACK_OVERFLOW {
-            let (overflow_registers, overflow) = unsafe { overflow_words(info) };
+            let (overflow_registers, overflow, overflow_omitted) = unsafe { overflow_words(info) };
             if let Some(next) = claim_line() {
                 let mut resolved: [(usize, Option<(String, usize)>); OVERFLOW_FRAMES] =
                     std::array::from_fn(|_| (0usize, None));
@@ -1726,10 +1810,11 @@ pub mod win {
                     &mut out,
                     overflow_registers[0],
                     &kept[..count],
+                    count + overflow_omitted,
                     next,
                     MAX_LINES,
                 );
-                write_line_to_log(&out);
+                write_line_to_log(&mut out);
             }
         }
         // What the registers held at the fault, when there is a line left in the cap: the stack says who called and this says
@@ -1740,7 +1825,7 @@ pub mod win {
             let args = unsafe { call_arguments(info) };
             let mut out = Buffer::new();
             super::load::load_call_line(&mut out, &args, address, next, MAX_LINES);
-            write_line_to_log(&out);
+            write_line_to_log(&mut out);
         }
         // What the page the write was aimed at is, when there is a line left in the cap: the four Windows reds write into two
         // different kinds of address, and whether the destination is committed and read-only or not mapped at all is the fact
@@ -1759,7 +1844,7 @@ pub mod win {
                     // entry is about, one level down.
                     let mut out = Buffer::new();
                     super::load::load_page_unqueryable_line(&mut out, destination, next, MAX_LINES);
-                    write_line_to_log(&out);
+                    write_line_to_log(&mut out);
                     return CONTINUE_SEARCH;
                 };
                 let mut out = Buffer::new();
@@ -1775,7 +1860,7 @@ pub mod win {
                     next,
                     MAX_LINES,
                 );
-                write_line_to_log(&out);
+                write_line_to_log(&mut out);
             }
         }
         CONTINUE_SEARCH
@@ -1783,7 +1868,7 @@ pub mod win {
 
     /// Write one buffer to the log the install path opened. The result is discarded: a handler that fails while reporting a
     /// fault must not turn the report into a second fault.
-    fn write_line_to_log(out: &Buffer) {
+    fn write_line_to_log(out: &mut Buffer) {
         let handle = LOG.load(Ordering::Relaxed) as *mut core::ffi::c_void;
         if handle.is_null() {
             return;
