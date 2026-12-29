@@ -111,7 +111,18 @@ if [ "$failed" -ne 0 ]; then
   exit 1
 fi
 if [ "$skipped" -eq 0 ]; then
-  echo "gate: all rows passed ($total rows, 0 skipped), run in $chunks chunks: $where"
+  summary="gate: all rows passed ($total rows, 0 skipped), run in $chunks chunks: $where"
 else
-  echo "gate: all rows passed ($total rows, $skipped skipped: $skipped_names), run in $chunks chunks: $where"
+  summary="gate: all rows passed ($total rows, $skipped skipped: $skipped_names), run in $chunks chunks: $where"
 fi
+# The merged log is kept under the tree its own markers name, so the record gate of a later cut reads the evidence this cut's
+# entry cites instead of whatever is at the default path: one shared log means a cut's figures have a lifetime of one cut.
+# The summary line goes into the copy as well, because a copy without it is a pass that did not finish, and the record gate
+# refuses exactly that (docs/DECISIONS.md entry 878).
+tree=$(grep -m1 '^pass: run ' "$1" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="tree") print $(i+1)}' || true)
+if [ -n "${tree:-}" ] && [ "$tree" != "unknown" ]; then
+  cp "$1" "target/gate-${tree}.log"
+  printf '%s\n' "$summary" >> "target/gate-${tree}.log"
+  echo "gate: the merged log is kept at target/gate-${tree}.log, named by the tree it was cut at, with this summary line in it"
+fi
+printf '%s\n' "$summary"

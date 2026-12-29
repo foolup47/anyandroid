@@ -104,13 +104,32 @@ if [ "$record" != "$committed" ]; then
 fi
 # The figures row's evidence is the code pass, so a completed one has to be here and named. A log with no merge line is a pass
 # that did not finish, and `entry-figures.py` already refuses a log from a different tree.
-code_log=${GATE_LOG:-target/gate.log}
+# The log a cut's figures were certified against is kept under the tree it was cut at, so a later cut's gate cannot overwrite
+# the evidence an earlier entry cites: a log at the default path is the latest cut's, not necessarily this one's
+# (docs/DECISIONS.md entry 878).
+code_log=${GATE_LOG:-}
+if [ -z "$code_log" ]; then
+  if [ -n "${tree:-}" ] && [ -f "target/gate-${tree}.log" ]; then
+    code_log="target/gate-${tree}.log"
+  else
+    code_log=target/gate.log
+  fi
+fi
 if [ ! -f "$code_log" ]; then
   echo "record gate: FAILED: there is no code log at $code_log, so the figures row has no evidence to compare the entry with" >&2
   exit 1
 fi
 if ! grep -q '^gate: all rows passed' "$code_log"; then
   echo "record gate: FAILED: $code_log carries no 'gate: all rows passed' line, so it is a pass that did not finish and the figures row would compare the entry with a fragment" >&2
+  exit 1
+fi
+# A log is evidence for the tree it was cut at and for no other. Without this check the resolution above would still let a run
+# be certified by another tree's pass whenever no log matches this tree - which is the defect, arriving quietly rather than
+# loudly. A run whose figures were certified at another tree is refused here, before any row reads them
+# (docs/DECISIONS.md entry 878).
+log_tree=$(grep -m1 '^pass: run ' "$code_log" | awk '{for(i=1;i<=NF;i++) if($i=="tree") print $(i+1)}' || true)
+if [ -n "${tree:-}" ] && [ "${log_tree:-unknown}" != "$tree" ]; then
+  echo "record gate: FAILED: $code_log's markers name tree ${log_tree:-unknown} and this commit's executable tree is $tree, so these figures were certified at another tree and this run is not certified by its own cut" >&2
   exit 1
 fi
 mkdir -p "$(dirname "$LOG")"
@@ -125,7 +144,7 @@ printf 'record gate: the code log it reads is %s, whose markers name %s\n' "$cod
 failures=0
 for row in "${ROWS[@]}"; do
   printf '==== %s\n' "$row" >> "$LOG"
-  if GATE_LOG=${GATE_LOG:-target/gate.log} bash -c "$row" >> "$LOG" 2>&1; then
+  if GATE_LOG="$code_log" bash -c "$row" >> "$LOG" 2>&1; then
     printf 'row passed\n' >> "$LOG"
   else
     printf 'row FAILED (exit %s)\n' "$?" >> "$LOG"

@@ -41719,3 +41719,49 @@ translator_accepted 2581600
 Executable tree: `e74f50f9e4a24082` over 1214 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 878. The log a cut's figures were certified against is kept under the tree it was cut at.
+
+**1. The defect this entry answers.** A cut's evidence had a lifetime of one cut. Every gate run wrote `target/gate.log`, the last writer won, and the record gate read whatever was there. Entry 876's recut made it visible: its figures were certified at the tree it shipped, the next cut's gate overwrote the log, and the recut's own record gate then refused its figures row with `the log carries pair numbers for commit 0188e002..., whose executable tree is e74f50f9e4a24082, and this tree is c1994c4a7f130d52`. The refusal was right and the situation was not: the record's central claim is that a number in an entry can be checked against a command, and that claim stopped being true the moment the next cut landed.
+
+**2. The log is named by its tree.** `gate-merge.sh` now copies the merged log aside as `target/gate-<tree>.log`, the tree taken from the log's own `pass: run` markers rather than from the working tree, and only when the merge itself is clean. A later cut writes its own name and leaves this one alone, so two cuts back to back keep two logs. The merged summary line is written into the copy as well, because a copy without it is a pass that did not finish and the record gate refuses exactly that: the first version of this cut kept a copy of the chunk lines and the record gate rejected it with `target/gate-571d2959bbc3054a.log carries no 'gate: all rows passed' line, so it is a pass that did not finish and the figures row would compare the entry with a fragment`, which is the check working on the cut that introduced it.
+
+**3. The gate reads the log that matches the tree it is checking.** `record-gate.sh` resolves its code log by the tree of the commit under test: an explicit `GATE_LOG` is honoured, otherwise `target/gate-<tree>.log` if it exists, otherwise the default path. The rows it spawns are handed that same resolved path. The fallback is not allowed to go green: after the existence and merge-line checks, the markers in the resolved log are compared with the tree being certified, and a mismatch is refused before any row reads the log, with both trees named in the refusal. A run certified from another tree's pass was the defect arriving quietly; it is now a failure with the reason in it.
+
+**4. The two proofs, verbatim from runs.** At HEAD, whose tree has a log of its own:
+`record gate: the code log it reads is target/gate-e74f50f9e4a24082.log, whose markers name e74f50f9e4a24082`
+At the 876 recut, which has no log of its own and whose default path holds the next cut's:
+`record gate: FAILED: target/gate.log's markers name tree e74f50f9e4a24082 and this commit's executable tree is c1994c4a7f130d52, so these figures were certified at another tree and this run is not certified by its own cut`
+The first says the resolution works; the second says the fallback cannot certify anything it should not.
+
+**5. The gate.** 234 rows, 8 chunks, no failure, four skips - `guard-null-repro`, `shim windows census`, `windows guest`, `shim host names` - and no `last complete row`; the eight markers name one tree and one record, and that tree is written once, at the foot of this entry. The code gate ran before this paragraph was added and docs/DECISIONS.md is excluded from the executable tree, so the markers name the same tree the commit ships; the record hash in them can predate a docs-only recut, and the record gate's own marker is the one that names the shipped record.
+
+**6. The diff, as files and line counts.** The diff is taken against 0188e0023527880a3b4fa0bfbb3c2b444b0c38fb: `docs/DECISIONS.md` 46 added, 0 deleted, `scripts/gate-merge.sh` 13 added, 2 deleted, `scripts/record-gate.sh` 21 added, 2 deleted. That is all 3 file(s) the cut touches: the merge that keeps the log, the gate that resolves and refuses it, and this record.
+
+**What this entry does not establish.** That a log already overwritten can be recovered: it cannot, so entry 876's figures stay uncertifiable after the fact and this protects 877 onward rather than repairing 876. That a log on another host survives: the name is a local path, so a cut's evidence still lives only where its gate ran, and a bundle carries the log it was cut with rather than a registry of every cut's. And that a CI job which sets `GATE_LOG` explicitly is protected: it is, in the sense that its markers are now checked against the tree, but a job that points several trees at one path is refused rather than made to work.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Executable tree: `547e12641c443a35` over 1214 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
