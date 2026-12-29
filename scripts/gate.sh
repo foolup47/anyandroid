@@ -555,6 +555,7 @@ step python3 scripts/row-c-export-abi.py
 # register and jump rather than call; the row runs the tests that prove it (docs/DECISIONS.md entry 861).
 step bash scripts/row-export-call-trace.sh
 step bash scripts/row-msys-bash.sh
+step bash scripts/row-build-tools.sh
 # Every chunk summary must have a marker above it naming a tree, and every marker must name the same tree: the markers were
 # written outside the gate and one chunk's was destroyed by the truncation (docs/DECISIONS.md entry 799).
 step python3 scripts/row-gate-markers.py

@@ -24,6 +24,39 @@ pub const ENV_VAR: &str = "ANYANDROID_BASH";
 /// `Command` (docs/DECISIONS.md entry 870).
 pub const SCRIPT_ARG: &str = "scripts/windows-cc.sh";
 
+/// Find an external program by name, or refuse with every place it looked.
+///
+/// Why: the Windows build failed four times, one program at a time - cl was not on PATH, then the shell was the WSL
+/// launcher, then the script path was one MSYS could not open, then the archiver was a bare `lib` the job did not have. A
+/// program invoked by bare name is looked up by the host, and when the host does not have it the failure reads as something
+/// else. This finds the program and, when it cannot, names every candidate and every directory it tried, the way the shell
+/// resolver does (docs/DECISIONS.md entry 871).
+pub fn find_tool(
+    what: &str,
+    candidates: &[&str],
+    path_dirs: &[PathBuf],
+    exists: &dyn Fn(&Path) -> bool,
+) -> Result<PathBuf, String> {
+    let mut tried: Vec<String> = Vec::new();
+    for dir in path_dirs {
+        for name in candidates {
+            let candidate = dir.join(name);
+            if exists(&candidate) {
+                return Ok(candidate);
+            }
+            tried.push(candidate.to_string_lossy().into_owned());
+        }
+    }
+    Err(format!(
+        "the {what} could not be found, and every path this build looked at is listed here: {}",
+        if tried.is_empty() {
+            "there was no PATH to search".to_string()
+        } else {
+            tried.join("; ")
+        }
+    ))
+}
+
 /// Whether a path is the WSL launcher, which is never the shell this build wants.
 pub fn is_wsl_launcher(path: &Path) -> bool {
     let text = path.to_string_lossy().to_lowercase().replace('/', "\\");
@@ -211,5 +244,34 @@ mod path_tests {
             on_disk.exists(),
             "the argument does not name a file beside the crate: {on_disk:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod tool_tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_is_found_on_path_or_the_refusal_names_every_place_it_looked() {
+        let dirs = vec![win_path("C:\\Tools\\bin"), win_path("C:\\Other")];
+        let found = find_tool("archiver", &["lib.exe"], &dirs, &|p: &Path| {
+            p == win_path("C:\\Other").join("lib.exe")
+        })
+        .expect("the archiver is on PATH");
+        assert_eq!(found, win_path("C:\\Other").join("lib.exe"));
+        let err = find_tool(
+            "archiver",
+            &["lib.exe", "llvm-lib.exe"],
+            &dirs,
+            &|_p: &Path| false,
+        )
+        .unwrap_err();
+        assert!(err.contains("lib.exe"), "{err}");
+        assert!(err.contains("llvm-lib.exe"), "{err}");
+        assert!(err.contains("C:\\Tools\\bin"), "{err}");
+    }
+
+    fn win_path(text: &str) -> PathBuf {
+        PathBuf::from(text)
     }
 }

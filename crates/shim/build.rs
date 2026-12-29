@@ -11,6 +11,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+/// The shell and tool resolver, the same file the crate compiles as a module: one source, so build.rs and the tests cannot
+/// disagree about which shell or which toolchain this tree runs (docs/DECISIONS.md entry 871).
+#[path = "src/msys.rs"]
+mod msys;
+
 /// Names the Rust runtime itself defines. A crate may not define them again: the compiler refuses the definition,
 /// not the export. They are left to the host, which is where a guest's call lands.
 const RUNTIME_SYMBOLS: &[&str] = &[
@@ -202,7 +207,8 @@ fn host_symbols(notes: &mut String) -> BTreeSet<String> {
             notes.push_str(&format!("host library {path}: absent\n"));
             continue;
         }
-        let out = match std::process::Command::new("nm")
+        let nm = resolve_tool("symbol reader", &["nm", "llvm-nm"]);
+        let out = match std::process::Command::new(nm)
             .arg("-D")
             .arg("--defined-only")
             .arg(path)
@@ -288,8 +294,6 @@ fn futex_number() -> Option<u32> {
 fn compile_the_c_bodies(root: &Path) {
     use std::process::Command;
 
-    #[path = "src/msys.rs"]
-    mod msys;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     let host = std::env::var("HOST").unwrap_or_default();
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
@@ -327,8 +331,11 @@ fn compile_the_c_bodies(root: &Path) {
         // The repository root, not the crate's: `SCRIPT_ARG` is relative to the working directory, and the working directory
         // is where that relative path has to resolve (docs/DECISIONS.md entry 870).
         let repo_root = root.join("..").join("..");
+        // The shell is handed down as well as run: the script runs `scripts/shim-cl-include.sh` itself, and a bare `bash`
+        // inside it is the same name this build refuses, resolved one layer deeper by PATH (docs/DECISIONS.md entry 871).
         let found = Command::new(&bash)
             .arg(msys::SCRIPT_ARG)
+            .env("ANYANDROID_CC_SHELL", &bash)
             .current_dir(&repo_root)
             .output()
             .unwrap_or_else(|e| panic!("scripts/windows-cc.sh could not be run: {e}"));
@@ -351,6 +358,19 @@ fn compile_the_c_bodies(root: &Path) {
         if !inc.is_empty() {
             include = Some(inc);
         }
+        // The archiver comes from the same discovery as the compiler, not from the host's PATH: `lib` invoked by bare name
+        // is what failed on the runner after cl and the shell and the path were each fixed in turn (docs/DECISIONS.md
+        // entry 871).
+        let lib = value("lib");
+        if lib.is_empty() {
+            panic!(
+                "scripts/windows-cc.sh found a compiler but no archiver beside it, so the C bodies cannot be archived; its \
+                 own account:\n{}{}",
+                text,
+                String::from_utf8_lossy(&found.stderr)
+            );
+        }
+        ARCHIVER.with(|a| *a.borrow_mut() = Some(lib));
         path
     } else {
         std::env::var("CC").unwrap_or_else(|_| "cc".to_string())
@@ -391,11 +411,15 @@ fn compile_the_c_bodies(root: &Path) {
     });
     let _ = std::fs::remove_file(&archive);
     let mut ar = if windows_host {
-        let mut c = Command::new("lib");
+        let lib = ARCHIVER
+            .with(|a| a.borrow().clone())
+            .expect("the Windows archiver is discovered with the compiler above");
+        let mut c = Command::new(lib);
         c.arg("/nologo").arg(format!("/OUT:{}", archive.display()));
         c
     } else {
-        let mut c = Command::new("ar");
+        let ar = resolve_tool("archiver", &["ar", "llvm-ar"]);
+        let mut c = Command::new(ar);
         c.arg("crs").arg(&archive);
         c
     };
@@ -438,13 +462,37 @@ fn msys_program_files() -> Vec<std::path::PathBuf> {
 /// PATH, in order, with the WSL launcher's directory left for `msys::resolve` to refuse and name rather than filtered here:
 /// a directory removed silently is a directory a refusal cannot report.
 fn msys_path_dirs() -> Vec<std::path::PathBuf> {
+    // The separator is the platform's: ';' on Windows and ':' everywhere else. Splitting on the wrong one leaves PATH as a
+    // single entry and every search finds nothing, which reads as a missing tool (docs/DECISIONS.md entry 871).
+    let separator = if cfg!(windows) { ';' } else { ':' };
     std::env::var("PATH")
         .map(|value| {
             value
-                .split(';')
+                .split(separator)
                 .filter(|part| !part.trim().is_empty())
                 .map(std::path::PathBuf::from)
                 .collect()
         })
         .unwrap_or_default()
+}
+
+thread_local! {
+    /// The archiver the Windows discovery named, kept where the archive step can read it without threading a parameter
+    /// through every call.
+    static ARCHIVER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A program this build runs, found rather than assumed: every candidate name is looked for in every PATH directory, and a
+/// refusal lists them all. A bare name is left to the host, and a host that does not have it fails as something else
+/// (docs/DECISIONS.md entry 871).
+fn resolve_tool(what: &str, candidates: &[&str]) -> std::path::PathBuf {
+    let dirs = msys_path_dirs();
+    let found = msys::find_tool(what, candidates, &dirs, &|p| p.exists());
+    match found {
+        Ok(path) => path,
+        Err(e) => {
+            // The names the host's own lookup would have tried, said out loud rather than guessed at.
+            panic!("build.rs: {e} (candidates: {})", candidates.join(", "))
+        }
+    }
 }
