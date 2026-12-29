@@ -26,8 +26,39 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The frame: seven general registers at 0x00 to 0x38, eight vector registers at 0x40 to 0xC0. 0xC8 is 200, and 200 mod 16
-/// is 8, so a stack that arrives 8 mod 16 leaves this thunk's own `call` at 0 mod 16, which is what the convention asks.
+/// The token a case holds while it reads or resets this module's process-global state.
+///
+/// The counter, the ring, the floor and the last caller are globals because the instrument's subject is the process, not a
+/// thread: it exists to see calls across threads, so per-thread state would change what it measures to make a test pass. The
+/// cases therefore cannot run at the same time as each other - a case that resets a global another case is filling is not
+/// testing its own subject - and the failure only appears where the scheduling is not the one a local run happens to get:
+/// eight of eight passed here and three of eight on the runner (docs/DECISIONS.md entry 868).
+///
+/// A row that counts `serial::guard();` sites cannot tell a case that holds the guard from a case that calls it and drops the
+/// result, so the guarantee is the compiler's instead: `Token` cannot be constructed outside `run`, and every test-side
+/// accessor to the globals requires one. A case that reads the state outside the guard does not compile.
+#[cfg(test)]
+pub mod serial {
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static SERIAL: OnceLock<Mutex<()>> = OnceLock::new();
+
+    /// Proof that the caller holds the one guard. Private field, no constructor outside `run`.
+    pub struct Token<'a>(#[allow(dead_code)] MutexGuard<'a, ()>);
+
+    pub fn run<R>(f: impl FnOnce(&Token<'_>) -> R) -> R {
+        // A case that panicked while holding this leaves the mutex poisoned and every later case would fail on the poison
+        // rather than on its subject, so the poison is cleared and the guard handed over.
+        let guard = SERIAL
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        f(&Token(guard))
+    }
+}
+
+pub use state::{REPEAT_THRESHOLD, RING};
+
 const FRAME: u32 = 0xC8;
 const VECTOR_AT: u32 = 0x40;
 
@@ -43,157 +74,185 @@ pub fn enabled() -> bool {
     on
 }
 
-/// The caller the last report saw. The trace prints every call; this is the same fact kept where a test can assert it
-/// without parsing a line of stderr, and it is written on every call whether or not the print is wanted.
-pub static LAST_CALLER: AtomicUsize = AtomicUsize::new(0);
-
-/// How many times in a row the same export has been called from the same address, and which address that was.
+/// Everything the instrument remembers between calls, in one module so that nothing outside it can name a static.
 ///
-/// Why this and not a stack depth: the thunk jumps to the export, so it never sees the return and cannot count frames. What
-/// it can see is that the same name arrived again from the same caller, and a recursion is exactly that - the same call site
-/// calling the same export, over and over, with no other export in between. The overflow on 99a8d978 arrives right after
-/// `__cxa_guard_acquire` returns, at fixed arguments with only a stack pointer varying, which is what a repeated call looks
-/// like from outside; this counter names the export and the site that repeats (docs/DECISIONS.md entry 865).
-pub static LAST_REPEATS: AtomicUsize = AtomicUsize::new(0);
-static PREVIOUS: AtomicUsize = AtomicUsize::new(0);
-static PREVIOUS_CALLER: AtomicUsize = AtomicUsize::new(0);
+/// Why a module and not private statics beside the tests: a child module can name its parent's private items, so `mod tests`
+/// living inside this module could read `super::LAST_REPEATS` and the sentence "a case cannot read the state outside the guard"
+/// would be false while it compiled. `mod tests` is a sibling of this module, not a descendant, so the statics do not resolve
+/// from a case at all, and every public accessor here takes the serialization token - the compiler refuses the read from
+/// anywhere outside, and the row requires the token on every public function inside (docs/DECISIONS.md entry 868).
+mod state {
+    #[cfg(test)]
+    use super::serial;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The count at which a repeat is worth a line: enough to be a recursion and not a loop that calls an export a few times.
-pub const REPEAT_THRESHOLD: usize = 8;
+    static LAST_CALLER: AtomicUsize = AtomicUsize::new(0);
 
-/// One thunk entry: the export's name, the address the guest returns to, and the guest's stack pointer as it arrived.
-#[derive(Clone, Copy)]
-pub struct Entry {
-    pub name: usize,
-    pub caller: usize,
-    pub rsp: usize,
-}
+    /// How many times in a row the same export has been called from the same address, and which address that was.
+    ///
+    /// Why this and not a stack depth: the thunk jumps to the export, so it never sees the return and cannot count frames. What
+    /// it can see is that the same name arrived again from the same caller, and a recursion is exactly that - the same call site
+    /// calling the same export, over and over, with no other export in between. The overflow on 99a8d978 arrives right after
+    /// `__cxa_guard_acquire` returns, at fixed arguments with only a stack pointer varying, which is what a repeated call looks
+    /// like from outside; this counter names the export and the site that repeats (docs/DECISIONS.md entry 865).
+    static LAST_REPEATS: AtomicUsize = AtomicUsize::new(0);
+    static PREVIOUS: AtomicUsize = AtomicUsize::new(0);
+    static PREVIOUS_CALLER: AtomicUsize = AtomicUsize::new(0);
 
-/// The last `RING` thunk entries, in the order they happened.
-///
-/// Why a ring and not only the repeat counter: the counter names a self-recursion, because that repeats the same export from
-/// the same caller. The 99a8d978 overflow need not be that shape. A cycle that alternates - guest, shim, guest, a different
-/// shim export, back - repeats no pair, so it runs past the threshold in silence. The ring holds the sequence itself, so an
-/// alternating cycle names itself as the order it is (docs/DECISIONS.md entry 865).
-pub const RING: usize = 16;
-static RING_NAMES: [AtomicUsize; RING] = [const { AtomicUsize::new(0) }; RING];
-static RING_CALLERS: [AtomicUsize; RING] = [const { AtomicUsize::new(0) }; RING];
-static RING_RSPS: [AtomicUsize; RING] = [const { AtomicUsize::new(0) }; RING];
-static RING_AT: AtomicUsize = AtomicUsize::new(0);
+    /// The count at which a repeat is worth a line: enough to be a recursion and not a loop that calls an export a few times.
+    pub const REPEAT_THRESHOLD: usize = 8;
 
-/// The guest stack pointer at the first entry of the chain now running, or 0 for no chain yet.
-///
-/// A chain starts when the guest's stack pointer is above the floor - the stack has unwound past where this chain began - and
-/// runs while it descends. Any descent below the floor is a new depth this run has not reached before, which is what an
-/// unbounded recursion does to a stack, so it is the second thing that prints the ring in full.
-static FLOOR: AtomicUsize = AtomicUsize::new(0);
+    /// The last `RING` thunk entries, in the order they happened.
+    ///
+    /// Why a ring and not only the repeat counter: the counter names a self-recursion, because that repeats the same export from
+    /// the same caller. The 99a8d978 overflow need not be that shape. A cycle that alternates - guest, shim, guest, a different
+    /// shim export, back - repeats no pair, so it runs past the threshold in silence. The ring holds the sequence itself, so an
+    /// alternating cycle names itself as the order it is (docs/DECISIONS.md entry 865).
+    pub const RING: usize = 16;
+    static RING_NAMES: [AtomicUsize; RING] = [const { AtomicUsize::new(0) }; RING];
+    static RING_CALLERS: [AtomicUsize; RING] = [const { AtomicUsize::new(0) }; RING];
+    static RING_RSPS: [AtomicUsize; RING] = [const { AtomicUsize::new(0) }; RING];
+    static RING_AT: AtomicUsize = AtomicUsize::new(0);
 
-/// How many times the ring has been printed for a reason other than the repeat threshold. A number a test can assert.
-pub static RING_TRIPS: AtomicUsize = AtomicUsize::new(0);
+    /// The guest stack pointer at the first entry of the chain now running, or 0 for no chain yet.
+    ///
+    /// A chain starts when the guest's stack pointer is above the floor - the stack has unwound past where this chain began - and
+    /// runs while it descends. Any descent below the floor is a new depth this run has not reached before, which is what an
+    /// unbounded recursion does to a stack, so it is the second thing that prints the ring in full.
+    static FLOOR: AtomicUsize = AtomicUsize::new(0);
 
-/// The ring as it stands: `(name, caller, rsp)` for each entry written, oldest first, for a test to read instead of parsing
-/// stderr.
-///
-/// Oldest first means the order the calls happened in, which is not the order of the slots once the buffer has wrapped: the
-/// ring is circular, so slot 0 stops being the oldest entry the moment `RING_AT` passes sixteen, and a snapshot that read the
-/// slots in index order was a rotation of the sequence while calling itself chronological. A rotation of an odd-length
-/// alternating sequence always contains exactly one equal adjacent pair, which is how a reader would have met this - as an
-/// alternating sequence that is not alternating, in the printed block, for any cycle longer than the buffer
-/// (docs/DECISIONS.md entry 866).
-pub fn ring_snapshot() -> Vec<(String, usize, usize)> {
-    let at = RING_AT.load(Ordering::Relaxed);
-    let written = at.min(RING);
-    let first = if at >= RING { at % RING } else { 0 };
-    let mut out = Vec::with_capacity(written);
-    for k in 0..written {
-        let i = (first + k) % RING;
-        let name = RING_NAMES[i].load(Ordering::Relaxed);
-        let text = if name == 0 {
-            String::new()
+    /// How many times the ring has been printed for a reason other than the repeat threshold. A number a test can assert.
+    static RING_TRIPS: AtomicUsize = AtomicUsize::new(0);
+
+    /// The ring as it stands: `(name, caller, rsp)` for each entry written, oldest first, for a test to read instead of parsing
+    /// stderr.
+    ///
+    /// Oldest first means the order the calls happened in, which is not the order of the slots once the buffer has wrapped: the
+    /// ring is circular, so slot 0 stops being the oldest entry the moment `RING_AT` passes sixteen, and a snapshot that read the
+    /// slots in index order was a rotation of the sequence while calling itself chronological. A rotation of an odd-length
+    /// alternating sequence always contains exactly one equal adjacent pair, which is how a reader would have met this - as an
+    /// alternating sequence that is not alternating, in the printed block, for any cycle longer than the buffer
+    /// (docs/DECISIONS.md entry 866).
+    fn ring_snapshot() -> Vec<(String, usize, usize)> {
+        let at = RING_AT.load(Ordering::Relaxed);
+        let written = at.min(RING);
+        let first = if at >= RING { at % RING } else { 0 };
+        let mut out = Vec::with_capacity(written);
+        for k in 0..written {
+            let i = (first + k) % RING;
+            let name = RING_NAMES[i].load(Ordering::Relaxed);
+            let text = if name == 0 {
+                String::new()
+            } else {
+                // SAFETY: every name stored here is a NUL-terminated string in a page this module keeps for the life of the
+                // process, written by `Thunks::add` before the thunk that reads it exists.
+                unsafe { std::ffi::CStr::from_ptr(name as *const std::ffi::c_char) }
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            out.push((
+                text,
+                RING_CALLERS[i].load(Ordering::Relaxed),
+                RING_RSPS[i].load(Ordering::Relaxed),
+            ));
+        }
+        out
+    }
+
+    /// Empty the ring and its floor, so a test asserts the sequence it made rather than whatever ran before it in this process.
+    /// Test-only: the instrument never clears its own buffer, and a reset reachable from production code would be a way to lose
+    /// the sequence a crash is about to print.
+    #[cfg(test)]
+    fn ring_reset() {
+        RING_AT.store(0, Ordering::Relaxed);
+        FLOOR.store(0, Ordering::Relaxed);
+        for i in 0..RING {
+            RING_NAMES[i].store(0, Ordering::Relaxed);
+            RING_CALLERS[i].store(0, Ordering::Relaxed);
+            RING_RSPS[i].store(0, Ordering::Relaxed);
+        }
+    }
+
+    /// Print the ring in full: the sequence, oldest first, which is the shape an alternating cycle has and a counter cannot see.
+    fn print_ring() {
+        let entries = ring_snapshot();
+        eprintln!(
+            "call trace: the last {} export call(s), oldest first:",
+            entries.len()
+        );
+        for (i, (name, caller, rsp)) in entries.iter().enumerate() {
+            eprintln!("call trace:   [{i}] {name} from {caller:#x}, guest rsp {rsp:#x}");
+        }
+    }
+
+    /// The reporting function the thunk calls. `extern "sysv64"` because the thunk is a guest-convention frame on every host.
+    ///
+    /// # Safety
+    /// `name` is a NUL-terminated string this module copied into memory it keeps; `caller` is the address the thunk read from
+    /// the top of its frame.
+    pub(super) unsafe extern "sysv64" fn report(name: *const u8, caller: usize, rsp: usize) {
+        LAST_CALLER.store(caller, Ordering::Relaxed);
+        let at = RING_AT.fetch_add(1, Ordering::Relaxed) % RING;
+        RING_NAMES[at].store(name as usize, Ordering::Relaxed);
+        RING_CALLERS[at].store(caller, Ordering::Relaxed);
+        RING_RSPS[at].store(rsp, Ordering::Relaxed);
+        // The floor: a chain starts where the stack has unwound to, and a descent below it is a depth this run has not reached.
+        let floor = FLOOR.load(Ordering::Relaxed);
+        let descended = if floor == 0 || rsp >= floor {
+            FLOOR.store(rsp, Ordering::Relaxed);
+            false
         } else {
-            // SAFETY: every name stored here is a NUL-terminated string in a page this module keeps for the life of the
-            // process, written by `Thunks::add` before the thunk that reads it exists.
-            unsafe { std::ffi::CStr::from_ptr(name as *const std::ffi::c_char) }
-                .to_string_lossy()
-                .into_owned()
+            FLOOR.store(rsp, Ordering::Relaxed);
+            true
         };
-        out.push((
-            text,
-            RING_CALLERS[i].load(Ordering::Relaxed),
-            RING_RSPS[i].load(Ordering::Relaxed),
-        ));
-    }
-    out
-}
-
-/// Empty the ring and its floor, so a test asserts the sequence it made rather than whatever ran before it in this process.
-pub fn ring_reset() {
-    RING_AT.store(0, Ordering::Relaxed);
-    FLOOR.store(0, Ordering::Relaxed);
-    for i in 0..RING {
-        RING_NAMES[i].store(0, Ordering::Relaxed);
-        RING_CALLERS[i].store(0, Ordering::Relaxed);
-        RING_RSPS[i].store(0, Ordering::Relaxed);
-    }
-}
-
-/// Print the ring in full: the sequence, oldest first, which is the shape an alternating cycle has and a counter cannot see.
-fn print_ring() {
-    let entries = ring_snapshot();
-    eprintln!(
-        "call trace: the last {} export call(s), oldest first:",
-        entries.len()
-    );
-    for (i, (name, caller, rsp)) in entries.iter().enumerate() {
-        eprintln!("call trace:   [{i}] {name} from {caller:#x}, guest rsp {rsp:#x}");
-    }
-}
-
-/// The reporting function the thunk calls. `extern "sysv64"` because the thunk is a guest-convention frame on every host.
-///
-/// # Safety
-/// `name` is a NUL-terminated string this module copied into memory it keeps; `caller` is the address the thunk read from
-/// the top of its frame.
-unsafe extern "sysv64" fn report(name: *const u8, caller: usize, rsp: usize) {
-    LAST_CALLER.store(caller, Ordering::Relaxed);
-    let at = RING_AT.fetch_add(1, Ordering::Relaxed) % RING;
-    RING_NAMES[at].store(name as usize, Ordering::Relaxed);
-    RING_CALLERS[at].store(caller, Ordering::Relaxed);
-    RING_RSPS[at].store(rsp, Ordering::Relaxed);
-    // The floor: a chain starts where the stack has unwound to, and a descent below it is a depth this run has not reached.
-    let floor = FLOOR.load(Ordering::Relaxed);
-    let descended = if floor == 0 || rsp >= floor {
-        FLOOR.store(rsp, Ordering::Relaxed);
-        false
-    } else {
-        FLOOR.store(rsp, Ordering::Relaxed);
-        true
-    };
-    let previous = PREVIOUS.swap(name as usize, Ordering::Relaxed);
-    let previous_caller = PREVIOUS_CALLER.swap(caller, Ordering::Relaxed);
-    let repeats = if previous == name as usize && previous_caller == caller {
-        LAST_REPEATS.fetch_add(1, Ordering::Relaxed) + 1
-    } else {
-        LAST_REPEATS.store(1, Ordering::Relaxed);
-        1
-    };
-    let name = std::ffi::CStr::from_ptr(name as *const std::ffi::c_char).to_string_lossy();
-    // One line per call, unbuffered: the trace is read after a crash, so a buffered line is a line that is not there.
-    if std::env::var_os("ANYANDROID_TRACE_CALLS_QUIET").is_none() {
-        eprintln!("call trace: the guest called {name} and returns to {caller:#x}");
-        if repeats >= REPEAT_THRESHOLD {
-            eprintln!(
-                "call trace: {name} has now been called {repeats} times in a row from {caller:#x}, which is what a recursion looks like from here"
-            );
-            print_ring();
+        let previous = PREVIOUS.swap(name as usize, Ordering::Relaxed);
+        let previous_caller = PREVIOUS_CALLER.swap(caller, Ordering::Relaxed);
+        let repeats = if previous == name as usize && previous_caller == caller {
+            LAST_REPEATS.fetch_add(1, Ordering::Relaxed) + 1
+        } else {
+            LAST_REPEATS.store(1, Ordering::Relaxed);
+            1
+        };
+        let name = std::ffi::CStr::from_ptr(name as *const std::ffi::c_char).to_string_lossy();
+        // One line per call, unbuffered: the trace is read after a crash, so a buffered line is a line that is not there.
+        if std::env::var_os("ANYANDROID_TRACE_CALLS_QUIET").is_none() {
+            eprintln!("call trace: the guest called {name} and returns to {caller:#x}");
+            if repeats >= REPEAT_THRESHOLD {
+                eprintln!(
+                    "call trace: {name} has now been called {repeats} times in a row from {caller:#x}, which is what a recursion looks like from here"
+                );
+                print_ring();
+            }
+            if descended {
+                RING_TRIPS.fetch_add(1, Ordering::Relaxed);
+                eprintln!(
+                    "call trace: the guest stack fell to {rsp:#x}, below the {floor:#x} this chain started at, and this is the sequence that got there"
+                );
+                print_ring();
+            }
         }
-        if descended {
-            RING_TRIPS.fetch_add(1, Ordering::Relaxed);
-            eprintln!(
-                "call trace: the guest stack fell to {rsp:#x}, below the {floor:#x} this chain started at, and this is the sequence that got there"
-            );
-            print_ring();
-        }
+    }
+
+    /// The caller, the repeats and the ring trips, for a case that holds the token.
+    #[cfg(test)]
+    pub fn test_state(_token: &serial::Token<'_>) -> (usize, usize, usize) {
+        (
+            LAST_CALLER.load(Ordering::Relaxed),
+            LAST_REPEATS.load(Ordering::Relaxed),
+            RING_TRIPS.load(Ordering::Relaxed),
+        )
+    }
+
+    /// The ring, for a case that holds the token.
+    #[cfg(test)]
+    pub fn test_ring(_token: &serial::Token<'_>) -> Vec<(String, usize, usize)> {
+        ring_snapshot()
+    }
+
+    /// Empty the ring and its floor, for a case that holds the token.
+    #[cfg(test)]
+    pub fn test_ring_reset(_token: &serial::Token<'_>) {
+        ring_reset()
     }
 }
 
@@ -259,7 +318,7 @@ fn emit(code: &mut [u8], base: usize, at: usize, name: usize, target: usize) -> 
     // puts it and this binary is loaded wherever the loader puts it, and the distance between them is far past the two
     // gigabytes a rel32 can reach: the relative form pointed into nowhere and the thunk died on it.
     put!(0x48, 0xB8);
-    for b in (report as *const () as usize as u64).to_le_bytes() {
+    for b in (state::report as *const () as usize as u64).to_le_bytes() {
         put!(b);
     }
     put!(0xFF, 0xD0);
@@ -418,29 +477,31 @@ mod tests {
     #[test]
     fn the_thunk_forwards_every_argument_and_the_return_address_is_the_instruction_after_the_call()
     {
-        let mut thunks = Thunks::new(4).expect("a page of thunks");
-        let thunk = thunks
-            .add("sum6", sum6 as *const () as usize)
-            .expect("a thunk");
-        let returned = unsafe { anyandroid_trace_probe(thunk) };
-        assert_eq!(
-            returned,
-            11 + 22 + 33 + 44 + 55 + 66,
-            "an argument did not arrive through the thunk"
-        );
-        let marker = anyandroid_trace_probe_marker as *const () as usize;
-        let seen = unsafe { anyandroid_trace_probe_seen };
-        let _ = seen;
-        for i in 0..4 {
+        crate::call_trace::serial::run(|s| {
+            let mut thunks = Thunks::new(4).expect("a page of thunks");
+            let thunk = thunks
+                .add("sum6", sum6 as *const () as usize)
+                .expect("a thunk");
+            let returned = unsafe { anyandroid_trace_probe(thunk) };
             assert_eq!(
-                seen[i],
-                seen[4 + i],
-                "the thunk wrote into the caller's frame, word {i} above the return address"
+                returned,
+                11 + 22 + 33 + 44 + 55 + 66,
+                "an argument did not arrive through the thunk"
             );
-        }
-        // The reported caller is the marker: the address of the instruction after the call the probe made.
-        let reported = super::LAST_CALLER.load(Ordering::Relaxed);
-        assert_eq!(reported, marker, "the thunk reported {reported:#x} as the guest's return address, and the instruction after the call is {marker:#x}");
+            let marker = anyandroid_trace_probe_marker as *const () as usize;
+            let seen = unsafe { anyandroid_trace_probe_seen };
+            let _ = seen;
+            for i in 0..4 {
+                assert_eq!(
+                    seen[i],
+                    seen[4 + i],
+                    "the thunk wrote into the caller's frame, word {i} above the return address"
+                );
+            }
+            // The reported caller is the marker: the address of the instruction after the call the probe made.
+            let reported = crate::call_trace::state::test_state(s).0;
+            assert_eq!(reported, marker, "the thunk reported {reported:#x} as the guest's return address, and the instruction after the call is {marker:#x}");
+        });
     }
 }
 
@@ -454,14 +515,16 @@ mod direct {
 
     #[test]
     fn the_thunk_forwards_a_call_made_from_rust() {
-        let mut thunks = Thunks::new(4).expect("a page of thunks");
-        let thunk = thunks
-            .add("sum6", sum6 as *const () as usize)
-            .expect("a thunk");
-        let call: unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64 =
-            unsafe { std::mem::transmute(thunk) };
-        let returned = unsafe { call(1, 2, 3, 4, 5, 6) };
-        assert_eq!(returned, 21);
+        crate::call_trace::serial::run(|_s| {
+            let mut thunks = Thunks::new(4).expect("a page of thunks");
+            let thunk = thunks
+                .add("sum6", sum6 as *const () as usize)
+                .expect("a thunk");
+            let call: unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64 =
+                unsafe { std::mem::transmute(thunk) };
+            let returned = unsafe { call(1, 2, 3, 4, 5, 6) };
+            assert_eq!(returned, 21);
+        });
     }
 }
 
@@ -471,24 +534,26 @@ mod probe {
 
     #[test]
     fn the_page_is_executable_and_the_bytes_are_what_we_think() {
-        let base = crate::sys::reserve(4096).expect("reserve");
-        crate::sys::protect(
-            base,
-            4096,
-            crate::sys::PROT_READ | crate::sys::PROT_WRITE | crate::sys::PROT_EXEC,
-        )
-        .expect("protect");
-        unsafe { std::ptr::write(base as *mut u8, 0xC3) };
-        let f: unsafe extern "sysv64" fn() = unsafe { std::mem::transmute(base) };
-        unsafe { f() };
-        // The emitter's own length, so the page can be sized without guessing: a thunk that outgrows THUNK_BYTES would
-        // overlap the next one and every call after it would be a jump into the middle of a thunk.
-        let mut code = vec![0u8; 512];
-        let n = emit(&mut code, 0x4000, 0, 0x1000, 0x2000);
-        assert!(
-            n <= THUNK_BYTES,
-            "a thunk takes {n} bytes and the page gives each one {THUNK_BYTES}"
-        );
+        crate::call_trace::serial::run(|_s| {
+            let base = crate::sys::reserve(4096).expect("reserve");
+            crate::sys::protect(
+                base,
+                4096,
+                crate::sys::PROT_READ | crate::sys::PROT_WRITE | crate::sys::PROT_EXEC,
+            )
+            .expect("protect");
+            unsafe { std::ptr::write(base as *mut u8, 0xC3) };
+            let f: unsafe extern "sysv64" fn() = unsafe { std::mem::transmute(base) };
+            unsafe { f() };
+            // The emitter's own length, so the page can be sized without guessing: a thunk that outgrows THUNK_BYTES would
+            // overlap the next one and every call after it would be a jump into the middle of a thunk.
+            let mut code = vec![0u8; 512];
+            let n = emit(&mut code, 0x4000, 0, 0x1000, 0x2000);
+            assert!(
+                n <= THUNK_BYTES,
+                "a thunk takes {n} bytes and the page gives each one {THUNK_BYTES}"
+            );
+        });
     }
 }
 
@@ -498,18 +563,20 @@ mod bisect {
 
     #[test]
     fn a_thunk_in_front_of_a_ret_returns() {
-        let base = crate::sys::reserve(4096).expect("reserve");
-        crate::sys::protect(
-            base,
-            4096,
-            crate::sys::PROT_READ | crate::sys::PROT_WRITE | crate::sys::PROT_EXEC,
-        )
-        .expect("protect");
-        unsafe { std::ptr::write(base as *mut u8, 0xC3) };
-        let mut thunks = Thunks::new(4).expect("page");
-        let thunk = thunks.add("ret", base).expect("thunk");
-        let f: unsafe extern "sysv64" fn() = unsafe { std::mem::transmute(thunk) };
-        unsafe { f() };
+        crate::call_trace::serial::run(|_s| {
+            let base = crate::sys::reserve(4096).expect("reserve");
+            crate::sys::protect(
+                base,
+                4096,
+                crate::sys::PROT_READ | crate::sys::PROT_WRITE | crate::sys::PROT_EXEC,
+            )
+            .expect("protect");
+            unsafe { std::ptr::write(base as *mut u8, 0xC3) };
+            let mut thunks = Thunks::new(4).expect("page");
+            let thunk = thunks.add("ret", base).expect("thunk");
+            let f: unsafe extern "sysv64" fn() = unsafe { std::mem::transmute(thunk) };
+            unsafe { f() };
+        });
     }
 }
 
@@ -523,21 +590,23 @@ mod repeats {
 
     #[test]
     fn the_same_export_from_the_same_site_is_counted_as_a_repeat() {
-        let mut thunks = Thunks::new(4).expect("a page of thunks");
-        let thunk = thunks
-            .add("sum6", sum6 as *const () as usize)
-            .expect("a thunk");
-        let call: unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64 =
-            unsafe { std::mem::transmute(thunk) };
-        // One call site, sixteen calls: the caller address is the same every time, which is the shape a recursion has.
-        for _ in 0..16 {
-            assert_eq!(unsafe { call(1, 2, 3, 4, 5, 6) }, 21);
-        }
-        assert!(
-            super::LAST_REPEATS.load(Ordering::Relaxed) >= REPEAT_THRESHOLD,
-            "sixteen calls from one site did not reach the threshold: {}",
-            super::LAST_REPEATS.load(Ordering::Relaxed)
-        );
+        crate::call_trace::serial::run(|s| {
+            let mut thunks = Thunks::new(4).expect("a page of thunks");
+            let thunk = thunks
+                .add("sum6", sum6 as *const () as usize)
+                .expect("a thunk");
+            let call: unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64 =
+                unsafe { std::mem::transmute(thunk) };
+            // One call site, sixteen calls: the caller address is the same every time, which is the shape a recursion has.
+            for _ in 0..16 {
+                assert_eq!(unsafe { call(1, 2, 3, 4, 5, 6) }, 21);
+            }
+            assert!(
+                crate::call_trace::state::test_state(s).1 >= REPEAT_THRESHOLD,
+                "sixteen calls from one site did not reach the threshold: {}",
+                crate::call_trace::state::test_state(s).1
+            );
+        });
     }
 }
 
@@ -551,8 +620,8 @@ mod ring {
 
     /// The entries this module's own thunks wrote, oldest first. Filtered by name because the ring is shared with every
     /// other test in this binary, and an unfiltered assertion would be an assertion about which test ran first.
-    fn ours() -> Vec<(String, usize, usize)> {
-        ring_snapshot()
+    fn ours(s: &crate::call_trace::serial::Token<'_>) -> Vec<(String, usize, usize)> {
+        crate::call_trace::state::test_ring(s)
             .into_iter()
             .filter(|(name, _, _)| name == "ring-a" || name == "ring-b")
             .collect()
@@ -578,119 +647,125 @@ mod ring {
 
     #[test]
     fn the_ring_keeps_the_order_an_alternating_cycle_makes() {
-        ring_reset();
-        let mut thunks = Thunks::new(4).expect("a page of thunks");
-        let a = thunks
-            .add("ring-a", one as *const () as usize)
-            .expect("a thunk");
-        let b = thunks
-            .add("ring-b", one as *const () as usize)
-            .expect("a thunk");
-        let call_a: unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64 =
-            unsafe { std::mem::transmute(a) };
-        let call_b: unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64 =
-            unsafe { std::mem::transmute(b) };
-        // The shape a counter cannot see: two exports, one after the other, no pair repeating.
-        for _ in 0..3 {
-            assert_eq!(unsafe { call_a(1, 0, 0, 0, 0, 0) }, 1);
-            assert_eq!(unsafe { call_b(2, 0, 0, 0, 0, 0) }, 2);
-        }
-        let entries = ours();
-        assert!(
-            entries.len() >= 2,
-            "the ring kept {} of this test's calls",
-            entries.len()
-        );
-        let names: Vec<&str> = entries.iter().map(|(n, _, _)| n.as_str()).collect();
-        assert!(
-            names.contains(&"ring-a") && names.contains(&"ring-b"),
-            "the ring does not name both exports: {names:?}"
-        );
-        // Alternating, not two runs: an entry's neighbour is the other name, which is the sequence a cycle has.
-        for pair in names.windows(2) {
-            assert_ne!(
-                pair[0], pair[1],
-                "the ring lost the alternation between this test's calls: {names:?}"
+        crate::call_trace::serial::run(|s| {
+            crate::call_trace::state::test_ring_reset(s);
+            let mut thunks = Thunks::new(4).expect("a page of thunks");
+            let a = thunks
+                .add("ring-a", one as *const () as usize)
+                .expect("a thunk");
+            let b = thunks
+                .add("ring-b", one as *const () as usize)
+                .expect("a thunk");
+            let call_a: unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64 =
+                unsafe { std::mem::transmute(a) };
+            let call_b: unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64 =
+                unsafe { std::mem::transmute(b) };
+            // The shape a counter cannot see: two exports, one after the other, no pair repeating.
+            for _ in 0..3 {
+                assert_eq!(unsafe { call_a(1, 0, 0, 0, 0, 0) }, 1);
+                assert_eq!(unsafe { call_b(2, 0, 0, 0, 0, 0) }, 2);
+            }
+            let entries = ours(s);
+            assert!(
+                entries.len() >= 2,
+                "the ring kept {} of this test's calls",
+                entries.len()
             );
-        }
-        // And the caller is recorded beside the name, so the sequence says where each call came from.
-        assert!(
-            entries
-                .iter()
-                .all(|(_, caller, rsp)| *caller != 0 && *rsp != 0),
-            "an entry in the ring has no caller or no stack pointer: {entries:?}"
-        );
+            let names: Vec<&str> = entries.iter().map(|(n, _, _)| n.as_str()).collect();
+            assert!(
+                names.contains(&"ring-a") && names.contains(&"ring-b"),
+                "the ring does not name both exports: {names:?}"
+            );
+            // Alternating, not two runs: an entry's neighbour is the other name, which is the sequence a cycle has.
+            for pair in names.windows(2) {
+                assert_ne!(
+                    pair[0], pair[1],
+                    "the ring lost the alternation between this test's calls: {names:?}"
+                );
+            }
+            // And the caller is recorded beside the name, so the sequence says where each call came from.
+            assert!(
+                entries
+                    .iter()
+                    .all(|(_, caller, rsp)| *caller != 0 && *rsp != 0),
+                "an entry in the ring has no caller or no stack pointer: {entries:?}"
+            );
+        });
     }
 
     #[test]
     fn the_ring_reads_chronologically_past_the_end_of_the_buffer() {
-        // The case the rotation survived: twenty entries through a sixteen-slot ring, each a different export called once, in
-        // a known order. Reading the slots in index order returns a rotation of that order once the buffer has wrapped, and a
-        // rotation is not the sequence - which is what the printed block would have shown to a reader as an alternating
-        // sequence that is not alternating (docs/DECISIONS.md entry 866).
-        ring_reset();
-        let mut thunks = Thunks::new(24).expect("a page of thunks");
-        let mut calls: Vec<unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64> =
-            Vec::new();
-        for i in 0..20 {
-            let thunk = thunks
-                .add(&format!("ring-seq-{i}"), one as *const () as usize)
-                .expect("a thunk");
-            calls.push(unsafe {
-                std::mem::transmute::<
-                    usize,
-                    unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64,
-                >(thunk)
-            });
-        }
-        for call in &calls {
-            assert_eq!(unsafe { call(1, 0, 0, 0, 0, 0) }, 1);
-        }
-        let names: Vec<String> = ring_snapshot()
-            .into_iter()
-            .map(|(name, _, _)| name)
-            .filter(|name| name.starts_with("ring-seq-"))
-            .collect();
-        // Sixteen slots, twenty calls: the window holds the last sixteen, in the order they were made.
-        let want: Vec<String> = (4..20).map(|i| format!("ring-seq-{i}")).collect();
-        assert_eq!(
-            names, want,
-            "the ring did not read chronologically past the end of the buffer"
-        );
+        crate::call_trace::serial::run(|s| {
+            // The case the rotation survived: twenty entries through a sixteen-slot ring, each a different export called once, in
+            // a known order. Reading the slots in index order returns a rotation of that order once the buffer has wrapped, and a
+            // rotation is not the sequence - which is what the printed block would have shown to a reader as an alternating
+            // sequence that is not alternating (docs/DECISIONS.md entry 866).
+            crate::call_trace::state::test_ring_reset(s);
+            let mut thunks = Thunks::new(24).expect("a page of thunks");
+            let mut calls: Vec<unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64> =
+                Vec::new();
+            for i in 0..20 {
+                let thunk = thunks
+                    .add(&format!("ring-seq-{i}"), one as *const () as usize)
+                    .expect("a thunk");
+                calls.push(unsafe {
+                    std::mem::transmute::<
+                        usize,
+                        unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64) -> i64,
+                    >(thunk)
+                });
+            }
+            for call in &calls {
+                assert_eq!(unsafe { call(1, 0, 0, 0, 0, 0) }, 1);
+            }
+            let names: Vec<String> = crate::call_trace::state::test_ring(s)
+                .into_iter()
+                .map(|(name, _, _)| name)
+                .filter(|name| name.starts_with("ring-seq-"))
+                .collect();
+            // Sixteen slots, twenty calls: the window holds the last sixteen, in the order they were made.
+            let want: Vec<String> = (4..20).map(|i| format!("ring-seq-{i}")).collect();
+            assert_eq!(
+                names, want,
+                "the ring did not read chronologically past the end of the buffer"
+            );
+        });
     }
 
     #[test]
     fn a_descent_below_the_chain_floor_prints_the_ring() {
-        let mut thunks = Thunks::new(4).expect("a page of thunks");
-        let a = thunks
-            .add("ring-a", one as *const () as usize)
-            .expect("a thunk");
-        let b = thunks
-            .add("ring-b", one as *const () as usize)
-            .expect("a thunk");
-        // The ring this case asserts on is the one this case makes: a shared buffer with whatever ran before it in
-        // this process is not a sequence, and asserting on it is asserting about the order the tests were scheduled in.
-        ring_reset();
-        let before = RING_TRIPS.load(Ordering::Relaxed);
-        let sum = descend(a, b, 8);
-        assert_eq!(sum, 0);
-        let after = RING_TRIPS.load(Ordering::Relaxed);
-        assert!(
+        crate::call_trace::serial::run(|s| {
+            let mut thunks = Thunks::new(4).expect("a page of thunks");
+            let a = thunks
+                .add("ring-a", one as *const () as usize)
+                .expect("a thunk");
+            let b = thunks
+                .add("ring-b", one as *const () as usize)
+                .expect("a thunk");
+            // The ring this case asserts on is the one this case makes: a shared buffer with whatever ran before it in
+            // this process is not a sequence, and asserting on it is asserting about the order the tests were scheduled in.
+            crate::call_trace::state::test_ring_reset(s);
+            let before = crate::call_trace::state::test_state(s).2;
+            let sum = descend(a, b, 8);
+            assert_eq!(sum, 0);
+            let after = crate::call_trace::state::test_state(s).2;
+            assert!(
             after > before,
             "nine levels of a real recursion did not take the guest stack below the floor this chain started at: {before} -> {after}"
         );
-        // And the sequence that got there alternates, which is what the printed ring has to show.
-        let names: Vec<String> = ours().into_iter().map(|(n, _, _)| n).collect();
-        assert!(
-            names.len() >= 8,
-            "the ring kept {} of the calls the chain made",
-            names.len()
-        );
-        for pair in names.windows(2) {
-            assert_ne!(
-                pair[0], pair[1],
-                "the descent did not alternate in the ring: {names:?}"
+            // And the sequence that got there alternates, which is what the printed ring has to show.
+            let names: Vec<String> = ours(s).into_iter().map(|(n, _, _)| n).collect();
+            assert!(
+                names.len() >= 8,
+                "the ring kept {} of the calls the chain made",
+                names.len()
             );
-        }
+            for pair in names.windows(2) {
+                assert_ne!(
+                    pair[0], pair[1],
+                    "the descent did not alternate in the ring: {names:?}"
+                );
+            }
+        });
     }
 }

@@ -52,3 +52,23 @@ grep -q 'guest_descent(.*) returned 9' <<< "$out" || {
 echo "export call trace: the repeat line names the export, the caller and the count at the eighth call, and the descent line prints the sequence that got there, both read from the guest's own run rather than from the module's variables"
 echo "export call trace: a guest's fopen, fread and fclose each print the name and the address the call returns to, and the guest's answer through the thunk is the file's length"
 echo "export call trace: the switch is ANYANDROID_TRACE_CALLS, and the table is unchanged when it is unset"
+
+# And the state is reachable only through a token: the statics live in `mod state`, a sibling of the test modules, so
+# `super::LAST_REPEATS` does not resolve from a case at all - the compiler refuses the read - and every public function
+# inside `mod state` takes the token, which is the half the compiler does not check and this row does. The two halves
+# together are what section 3 of entry 868 claims, and no more than that (docs/DECISIONS.md entry 868).
+runs=$(grep -c 'serial::run(' crates/native/src/call_trace.rs || true)
+cases=$(grep -c '#\[test\]' crates/native/src/call_trace.rs || true)
+[ "$runs" = "$cases" ] || {
+  echo "export call trace: $cases case(s) and $runs serial::run( site(s), so at least one case runs outside the guard"; exit 1; }
+tokens=$(grep -c 'Token(' crates/native/src/call_trace.rs || true)
+[ "$tokens" = 1 ] || {
+  echo "export call trace: the serialization token is constructed $tokens time(s) and it may be constructed only inside serial::run"; exit 1; }
+state_fns=$(awk '/^mod state \{/,/^\}/' crates/native/src/call_trace.rs | grep -c '^\s*pub fn ' || true)
+state_tokened=$(awk '/^mod state \{/,/^\}/' crates/native/src/call_trace.rs | grep -c '^\s*pub fn .*Token' || true)
+[ "$state_fns" = "$state_tokened" ] || {
+  echo "export call trace: mod state has $state_fns public function(s) and only $state_tokened take the token, so one of them is a way to the state without the guard"; exit 1; }
+thread_local=$(grep -c 'thread_local' crates/native/src/call_trace.rs || true)
+[ "$thread_local" = 0 ] || {
+  echo "export call trace: call_trace.rs declares thread-local state, which would change what the instrument measures to make a test pass"; exit 1; }
+echo "export call trace: the state lives in a module the cases cannot name, every case runs inside one serial::run, every public accessor in that module takes the token, and none of the state was moved per-thread"

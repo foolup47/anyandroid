@@ -41260,3 +41260,46 @@ translator_accepted 2581600
 Executable tree: `3c993154fb61fb17` over 1207 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 868. trace: the cases that share the instrument's global state run one at a time.
+
+**1. The rotation fix stands, and the pre-fix case proves it.** Entry 866 changed `ring_snapshot` to start at `RING_AT % RING` once the buffer wraps, and added the case that drives twenty entries through sixteen slots and asserts the snapshot is chronological end to end. Against the index-order read that case fails with the rotation itself - `ring-seq-16, 17, 18, 19, 4, ... 15` where the order is `4, ... 19` - so the fix is measured by the defect it removes and not by the tests going green.
+
+**2. The reset introduced a race between cases.** Entry 866 also gave each ring case a reset, so it would assert on the sequence it made rather than on whatever ran before it in the same process. That reset is right for one case at a time and wrong for eight: the counter, the ring, the floor and the last caller are process-global, the test harness runs cases in parallel threads, and a case that clears a global while another case is filling it takes the other case's calls away. On this host eight of eight passed. On the runner three of eight did. The scheduling that shows it is the runner's, and no local run can be asked for it.
+
+**3. The fix is serialization, not isolation, and what enforces it is the compiler plus one row.** One guard, and the cases reach the state only through it. The first version of this cut had every case call `serial::guard();` at its top with a row that counted the call sites, and the verifier defeated it by leaving the call and dropping the result: the count stayed at seven, the row stayed green and the case held nothing. The second version handed out a `Token` from `serial::run` and put the accessors behind it, and the verifier defeated that too: the statics were private to this module, the cases live in child modules of it, and a child can name its parent's private items, so `super::LAST_REPEATS` compiled inside a case while the entry said it could not. The third version is the shape that holds. The statics live in `mod state`, which is a sibling of the test modules rather than their parent, so a read from a case does not resolve - the compiler refuses it, and `crate::call_trace::state::LAST_CALLER` in a case is `E0603: static LAST_CALLER is private`, driven here rather than asserted. Inside `mod state` the token is the row's job and not the compiler's: `scripts/row-export-call-trace.sh` requires that every public function in that module takes a `Token`, which closes the way in that a `cfg(test)` accessor returning a static without one would otherwise open. Those two halves are what this entry claims and no more: the compiler refuses a read from anywhere outside `mod state`, and the row requires the token on every public accessor inside it. The state is not moved per-thread, because the instrument exists to see calls across threads and per-thread counters would change what it measures to make a test pass; the production readers stay token-free, because the instrument reads them from real calls.
+
+**4. The row checks what a count is good for.** `scripts/row-export-call-trace.sh` requires that the number of `serial::run(` sites equals the number of cases in the file - a fact about the file rather than about the guard - that `Token(` is constructed in exactly one place, that every public function in `mod state` takes the token, and that the file declares no thread-local state. The thread-local check is the one a count cannot do, and it held under mutation.
+
+**5. The gate.** The gate ran 231 rows in 7 chunks, 0 failed, 4 skipped (`guard-null-repro`, `shim windows census`, `windows guest`, `shim host names`), and no `last complete row`. Its seven markers each name one tree and one record, and the record gate's own line names its rows and headings at the executable tree. That tree is written in one place in this document, at the foot of this entry. The record's hash is not written here, because the record is this document; and the two logs name different record hashes by design, since the code gate ran before the last edits to this entry and docs/DECISIONS.md is excluded from the executable tree.
+
+**6. The diff, as files and line counts.** The diff is taken against 1e5177e40ed4889be3ce008617e36870c830e855: `crates/native/src/call_trace.rs` 395 added, 320 deleted, `docs/DECISIONS.md` 43 added, 0 deleted, `scripts/row-export-call-trace.sh` 20 added, 0 deleted. That is all 3 file(s) the cut touches: the state module, the token and the eight cases that take it, the row that checks the serialization, and this record.
+
+**What this entry does not establish.** That the runner's three failures were this race: the failures are consistent with it, the local run could not show it, and the next run of the job is where a serialized suite is measured. And that no other case in this tree shares state across threads in the same way: this row looks at `call_trace.rs` and at nothing else.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `03a2ca384182ca75` over 1207 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
