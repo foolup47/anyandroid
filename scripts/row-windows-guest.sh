@@ -209,6 +209,16 @@ case "$platform" in
 esac
 
 echo "windows guest: this row is running on $host, and every step below runs on this host"
+# The subject is written here, on every host, and not only inside the selftest. It used to be written at exactly one place,
+# inside the function the non-Windows branch calls, so a Windows run built the guest and went straight to the probe with no
+# file to open: `fopen` answered NULL, `guest_c_calls` returned -1, and the row's own verdict blamed a register. Three runs
+# were spent on that -1 (docs/DECISIONS.md entry 864).
+printf 'abcde' > "$subject"
+if [ ! -f "$subject" ]; then
+  fail "the subject $subject was not written, so the probe would be measuring a missing file and not the boundary"
+  exit 1
+fi
+echo "windows guest: the subject is $subject, $({ wc -c < "$subject"; } 2>/dev/null || echo '?') byte(s), written and present before the probe"
 if ! build_guest "$guest_src" "$so"; then
   claim "the guest could not be built on this host: $build_error"
   fail "the guest could not be built on this host: $build_error"
@@ -237,6 +247,6 @@ case "$output" in
 esac
 case "$output" in
   *"guest_c_calls("*") returned 5"*) claim "the guest's fopen/fread/fclose on the row's 5-byte file answered 5 on $host" ;;
-  *) fail "the guest's import call did not answer the file's length on $host, so a C body behind an export read the wrong registers or the file"; exit 1 ;;
+  *) fail "the guest's import call did not answer the file's length on $host: the file is $subject and it $([ -f "$subject" ] && echo exists || echo does not exist), so this is $( [ -f "$subject" ] && echo 'a body behind the export reading the wrong registers or the wrong bytes' || echo 'a missing input file, not a register defect' )"; exit 1 ;;
 esac
 echo "windows guest: the guest was built on $host, loaded on $host, both calls returned what the guest computes, and the guest's fopen/fread/fclose answered the row's file"

@@ -235,16 +235,40 @@ else
   echo "shim path: FAILED: an unconvertible include value was produced instead of refused" >&2
   failures=$((failures + 1))
 fi
-# And the build must take its value from that script: the call, not the variable name, is what this asserts.
-# The value is substituted into the environment of the cl invocation itself, so there is no variable to fill and then ignore.
-# A grep for a call would pass a build that called the script and discarded the answer; this asserts the substitution is where
-# cl can see it (docs/DECISIONS.md entry 735).
-if grep -q 'INCLUDE="$(bash scripts/shim-cl-include.sh "$crt_include")"' scripts/build-shim-dll.sh; then
-  echo "shim path: cl's environment carries the substitution, not a variable filled earlier"
+# And the build must hand cl the bytes that composition produced. Three greps for a variable's spelling is the defect
+# `scripts/shim-cl-include.sh` records at its own head: a row stayed green while the value handed over was wrong, because a
+# substring matched somewhere. So this is pinned at the point cl reads it - the bytes are compared - and the one place the
+# value can come from is counted rather than grepped for a word (docs/DECISIONS.md entries 735 and 864).
+handoff_ok() {
+  local file=$1 assigned exported probe refusal
+  # Counts, not substrings: one assignment, one export, one probe argument, one refusal.
+  assigned=$(grep -cE '(^ *|! )crt_include_win=' "$file" || true)
+  exported=$(grep -c 'INCLUDE="$crt_include_win"' "$file" || true)
+  probe=$(grep -c 'shim-cl-probe.sh "$cl_path".*"$crt_include_win"' "$file" || true)
+  refusal=$(grep -c 'if ! crt_include_win=$(win_cc_include "$cl_path"); then' "$file" || true)
+  [ "$assigned" = 1 ] && [ "$exported" = 1 ] && [ "$probe" = 1 ] && [ "$refusal" = 1 ]
+}
+# The cut's own file first: the positive case. Without this the row proves four mutations are refused and never asks whether
+# the file it ships is accepted, which is how a second assignment appended after the composition passed it (docs/DECISIONS.md
+# entry 864).
+if handoff_ok scripts/build-shim-dll.sh; then
+  echo "shim path: build-shim-dll.sh takes cl's INCLUDE from one composition, for the probe and for the export, and refuses when it is refused"
 else
-  echo "shim path: FAILED: build-shim-dll.sh does not put the include value into cl's environment" >&2
+  echo "shim path: FAILED: build-shim-dll.sh's include handoff is not one composition feeding both cl invocations" >&2
   failures=$((failures + 1))
 fi
+for mutation in 's/shim-cl-probe.sh "$cl_path"/shim-cl-probe.sh "$empty"/' 's/export INCLUDE="$crt_include_win"/export INCLUDE=""/' 's/if ! crt_include_win=$(win_cc_include "$cl_path"); then/if false; then/' 's/^  if \[ -n "$crt_include_win" \]; then/  crt_include_win=""\n  if [ -n "$crt_include_win" ]; then/'; do
+  sed "$mutation" scripts/build-shim-dll.sh > "$scratch/mutated-dll.sh"
+  if cmp -s scripts/build-shim-dll.sh "$scratch/mutated-dll.sh"; then
+    echo "shim path: FAILED: a mutation of the handoff did not apply, so the check was not tested: $mutation" >&2
+    failures=$((failures + 1))
+  elif handoff_ok "$scratch/mutated-dll.sh"; then
+    echo "shim path: FAILED: the handoff check accepted a build with $mutation" >&2
+    failures=$((failures + 1))
+  else
+    echo "shim path: the handoff check refuses a build with: $mutation"
+  fi
+done
 
 # 6. cygpath is preferred when it exists: a stub that answers with its own word proves the function asked it.
 cat > "$scratch/bin/cygpath" <<'STUB'

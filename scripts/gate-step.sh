@@ -204,6 +204,17 @@ step() {
   # every skip a failure would red a Windows gate on its 83 legitimate ones and the signal would be worth nothing
   # (docs/DECISIONS.md entries 748 and 751). This hole cost two readings in one night: control-stops left a failing list by
   # skipping, and then skipped again on the one host where its measurement exists.
+  # An unexpected skip that names the environment is a different fact from one that does not. A row whose pinned input could
+  # not be fetched has lost nothing this tree did: the network is not the code, and counting it as a failure puts a red line
+  # in the summary that says "the gate failed" about a run where nothing failed. It is printed with its own reason and counted
+  # as a skip, and a bare `skipped unexpectedly` still counts as a failure, so the protection entries 748 and 751 bought is
+  # kept (docs/DECISIONS.md entry 864).
+  environmental=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): skipped unexpectedly (environment)[,:] *\(.*\)/\1 - \2/p' "$out" | sort -u | paste -sd'; ' -)
+  if [ -n "$environmental" ]; then
+    echo "==== SKIPPED (environment): $environmental" | tee -a "$GATE_LOG"
+    skipped=$((skipped + 1))
+    skipped_names="${skipped_names:+$skipped_names, }$(printf '%s' "$environmental" | sed 's/ - .*//')"
+  fi
   unexpected=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): skipped unexpectedly[,:].*/\1/p' "$out" | sort -u | paste -sd', ' -)
   if [ -n "$unexpected" ]; then
     echo "==== FAILED (unexpected skip): $* - $unexpected" | tee -a "$GATE_LOG"

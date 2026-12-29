@@ -51,46 +51,12 @@ else
 fi
 guest=${SHIM_GUEST:-luanti}
 export SHIM_GUEST="$guest"
-# Where the linker lives is where its compiler lives: the Windows note prints link.exe under
-# `...\VC\Tools\MSVC\<version>\bin\HostX64\x64\`, and cl.exe sits in that same directory. A probe that stops at PATH
-# reports "no compiler on this host" on a runner whose linker came out of exactly that directory, so the search asks
-# vswhere and then globs the same layout under the two Visual Studio roots before giving up (docs/DECISIONS.md entry 522).
-find_cl() {
-  if command -v cl >/dev/null 2>&1; then
-    command -v cl
-    return 0
-  fi
-  local found root
-  if command -v vswhere >/dev/null 2>&1; then
-    found=$(vswhere -latest -products '*' -find 'VC\Tools\MSVC\**\bin\HostX64\x64\cl.exe' 2>/dev/null | head -1)
-    if [ -n "$found" ] && [ -f "$found" ]; then
-      printf '%s' "$found"
-      return 0
-    fi
-  fi
-  # The fallback sorts by version, highest first, so it picks the toolset `vswhere -latest` picks: a plain glob returns
-  # the lowest-numbered one, and with two toolsets installed that would build the object with an older cl than the one
-  # that links it (docs/DECISIONS.md entry 523).
-  # SHIM_VS_ROOTS overrides the two standard roots, for a Visual Studio installed somewhere else and so that the sort
-  # below can be exercised on a host that has none; the default is the pair the installer uses.
-  found=$(
-    IFS=:
-    for root in ${SHIM_VS_ROOTS:-"/c/Program Files/Microsoft Visual Studio:/c/Program Files (x86)/Microsoft Visual Studio"}; do
-      for candidate in "$root"/*/*/VC/Tools/MSVC/*/bin/HostX64/x64/cl.exe; do
-        if [ -f "$candidate" ]; then
-          printf '%s\n' "$candidate"
-        fi
-      done
-    done | sort -rV | head -1
-  )
-  if [ -n "$found" ]; then
-    printf '%s' "$found"
-    return 0
-  fi
-  return 1
-}
+# Where cl lives and what include path it needs come from scripts/windows-cc.sh, which the crate's build script calls too:
+# one discovery, used by both, rather than a copy in each that drifts the first time the SDK layout moves
+# (docs/DECISIONS.md entry 864).
+. scripts/windows-cc.sh
 cl_path=""
-cl_path=$(find_cl) || cl_path=""
+cl_path=$(win_cc_path) || cl_path=""
 # `--` before `--crate-type`: cargo rustc passes only what follows it to rustc, and without the separator cargo reads
 # --crate-type as its own flag and refuses (docs/DECISIONS.md entry 511).
 # The diagnostic, then the path. Two questions this has to answer on a host that fails: did the override produce a .dll at all,
@@ -133,16 +99,21 @@ fi
 # the probe failed for a reason a path can fix. So the include path is built from the directories beside cl and the newest
 # Windows SDK, and the probe is asked again before any fallback is considered (docs/DECISIONS.md entry 728).
 if [ -z "$win_cc" ] && [ -n "$cl_path" ]; then
-  crt_include=$(shim_crt_include "$cl_path" "${SHIM_SDK_INCLUDE_ROOT:-/c/Program Files (x86)/Windows Kits/10/Include}")
-  if [ -n "$crt_include" ]; then
-    # The value comes from scripts/shim-cl-include.sh, whose standard output is what cl receives: a row can drive that script
-    # and compare bytes, which a grep for this variable's name could not do (docs/DECISIONS.md entry 734).
-    # The substitution is inside the environment assignment cl is invoked with, not a variable filled earlier: a build that
-    # calls the script and then hands cl something else cannot be written this way, which is the hole a grep for the call left
-    # open (docs/DECISIONS.md entry 735). The value is echoed first so the log still says what cl was given.
-    crt_include_win=$(bash scripts/shim-cl-include.sh "$crt_include") || exit 1
+  # A refusal here ends the script with its own reason. The first version of this line let a refused composition fall through
+  # to an empty value, and the message that followed then blamed a missing SDK for a conversion that had refused with a
+  # different reason entirely - a build that stops for the wrong reason is the class this tree keeps removing
+  # (docs/DECISIONS.md entry 864).
+  if ! crt_include_win=$(win_cc_include "$cl_path"); then
+    echo "build-shim-dll: the include path scripts/windows-cc.sh composes was refused; its reason is above, and the probe is not asked again without it"
+    exit 1
+  fi
+  if [ -n "$crt_include_win" ]; then
+    # The value is what scripts/windows-cc.sh composed from scripts/shim-crt.sh and scripts/shim-cl-include.sh, the same
+    # composition the crate's build script uses (docs/DECISIONS.md entry 864).
     echo "build-shim-dll: compiler probe: cl was given an include path and asked again: $crt_include_win"
-    probe_out=$(MSYS2_ARG_CONV_EXCL='*' INCLUDE="$(bash scripts/shim-cl-include.sh "$crt_include")" "$cl_path" -nologo -c -Fo"$(shim_win_path "$probe_obj")" "$(shim_win_path "$probe")" 2>&1) || true
+    # The invocation itself lives in scripts/shim-cl-probe.sh, so a row can drive it with a stub cl and read the INCLUDE cl
+    # actually received rather than grep for how the value is spelled (docs/DECISIONS.md entry 864).
+    probe_out=$(bash scripts/shim-cl-probe.sh "$cl_path" "$(shim_win_path "$probe")" "$(shim_win_path "$probe_obj")" "$crt_include_win" 2>&1) || true
     if [ -f "$probe_obj" ]; then
       win_cc=cl
       # cl reads INCLUDE as Windows paths: an MSYS list there is C1083 "cannot open windows.h", which is what two runners said

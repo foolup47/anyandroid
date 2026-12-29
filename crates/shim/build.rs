@@ -304,13 +304,39 @@ fn compile_the_c_bodies(root: &Path) {
     if windows_host {
         sources.push("c/windows.c");
     }
-    let cc = std::env::var("CC").unwrap_or_else(|_| {
-        if windows_host {
-            "cl".to_string()
-        } else {
-            "cc".to_string()
+    // On a Windows host the compiler and its include path come from scripts/windows-cc.sh, the same discovery
+    // `scripts/build-shim-dll.sh` uses: asking PATH alone is what failed on the runner, where cl lives beside the linker and
+    // needs an INCLUDE built from the SDK (docs/DECISIONS.md entry 864).
+    let mut include: Option<String> = None;
+    let cc = if windows_host {
+        let found = Command::new("bash")
+            .arg(root.join("scripts/windows-cc.sh"))
+            .current_dir(root)
+            .output()
+            .unwrap_or_else(|e| panic!("scripts/windows-cc.sh could not be run: {e}"));
+        let text = String::from_utf8_lossy(&found.stdout).to_string();
+        let value = |key: &str| {
+            text.lines()
+                .find_map(|l| l.strip_prefix(&format!("{key}=")).map(|v| v.to_string()))
+                .unwrap_or_default()
+        };
+        let path = value("cc");
+        if path.is_empty() {
+            panic!(
+                "scripts/windows-cc.sh found no Windows C compiler on this host, so windows.c cannot be compiled into the \
+                 crate; its own account:\n{}{}",
+                text,
+                String::from_utf8_lossy(&found.stderr)
+            );
         }
-    });
+        let inc = value("include");
+        if !inc.is_empty() {
+            include = Some(inc);
+        }
+        path
+    } else {
+        std::env::var("CC").unwrap_or_else(|_| "cc".to_string())
+    };
     let mut objects: Vec<std::path::PathBuf> = Vec::new();
     for src in sources {
         let object = out.join(format!("{}.o", src.replace('/', "_")));
@@ -322,6 +348,9 @@ fn compile_the_c_bodies(root: &Path) {
                 .arg(format!("/Fo{}", object.display()));
         } else {
             cmd.arg("-O2").arg("-fPIC").arg("-c").arg("-o").arg(&object);
+        }
+        if let Some(inc) = &include {
+            cmd.env("INCLUDE", inc);
         }
         cmd.arg(root.join(src));
         let run = cmd

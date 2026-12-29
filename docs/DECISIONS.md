@@ -41070,3 +41070,52 @@ translator_accepted 2581600
 Executable tree: `a8b2043e7ce28d15` over 1199 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 864. One Windows compiler discovery, and the guest row's subject on every host.
+
+**1. What broke first.** The Windows job on b2f6c42f failed in `crates/shim/build.rs` with "the C compiler cl could not be run: program not found", while `scripts/build-shim-dll.sh` in the same job compiled both C files successfully. The build script asked PATH; the DLL script asks vswhere, then globs the layout beside the linker under the Visual Studio roots, then builds an `INCLUDE` from the MSVC directory and the newest Windows SDK and asks again. So the half of entry 862 that this host could not verify was the half that broke, and it broke in the discovery rather than in the C.
+
+**2. One discovery, not two.** `scripts/windows-cc.sh` holds it: `win_cc_path` is the search the DLL script already had, moved verbatim, and `win_cc_include` composes `scripts/shim-crt.sh` and `scripts/shim-cl-include.sh`, which stayed where they were. Sourced, it gives the DLL script its two functions; run, it prints `cc=<path>` and `include=<value>` for the build script, which parses two lines. `scripts/shim-cl-probe.sh` is now the one place cl is invoked for the probe, so a row can drive the real invocation rather than describe it. A second copy in Rust would have drifted the first time the SDK layout moved, and tonight produced three name disagreements from exactly that shape.
+
+**3. The row that makes it checkable here, and the four versions it took.** `row-windows-cc-discovery.sh` fabricates a Visual Studio with two toolsets and an SDK under a scratch root and asks the build's questions: the newest toolset wins rather than the lowest-numbered one a plain glob returns, an include path that cannot be put in Windows form is refused with its reason, the script form prints both lines, and a root with no Visual Studio answers nothing. `row-shim-path-conversion.sh` then had to be fixed four times on one property, and the sequence is the lesson: it first grepped for a variable's spelling, then for three of them, then counted them, and only the last version looked at what cl received. Now a stub `cl` first on PATH records its `INCLUDE`, the probe script is run with the composed value, and the recorded bytes are compared with what `shim-cl-include.sh` printed, with `cmp`. Alongside it the handoff is counted - one assignment from `win_cc_include`, one export, one probe argument, one refusal - and the row asks `handoff_ok` of the file it ships before it asks it of any mutated copy, because a check that only ever sees mutations proves nothing about the real one.
+
+**4. The behaviour change the first version of this entry denied.** `build-shim-dll.sh` no longer lets a refused include composition fall through to an empty value: it ends the script with its own message, because the message that followed blamed a missing SDK for a conversion that had refused for a different reason.
+
+**5. The guest row's subject was never written on Windows.** `scripts/row-windows-guest.sh` writes the subject at exactly one place, inside `selftest`, and the case statement that decides the branch calls `selftest` only on a non-Windows host. On Windows the row built the guest and went straight to the probe with nothing having written `target/thunk/windows-guest-subject.txt`: `fopen` answered NULL, `guest_c_calls` returned -1, and the row's verdict said a body behind an export had read the wrong registers. Three runs were spent on that -1, and the 5 this host reports is the selftest's own probe - it has never been a measurement of the Windows path. The subject is now written before the probe on every host, the row checks it is there immediately before the probe and prints its path and byte count, and the verdict text names the file and whether it existed, so a missing input cannot read as a register defect again.
+
+**6. Entry 863's first section, superseded.** It read, of the same row: "The row passes the subject as `target/thunk/windows-guest-subject.txt`, and a guest's `fopen` resolves against the process's working directory, so a run started anywhere but the directory the file was written in gets NULL from a correct body. That is a plausible answer with nothing to do with registers, and it had to be ruled out before the ABI was blamed again." The working-directory account was wrong: the file was never written on Windows, so no working directory could have found it. Making the path absolute did what it promised and removed one possible cause, and it converted the symptom rather than the cause - the probe still ran without its input.
+
+**7. A skip that names the environment is a skip.** Two rows on the Windows run printed `skipped unexpectedly` and the gate counted them as failures, so the summary said the run failed about rows that measured nothing and lost nothing; one is the pinned APK that could not be fetched. `scripts/gate-step.sh` now reads `skipped unexpectedly (environment): <reason>` as a skip, prints it with that reason, and counts it in the skipped list; a bare `skipped unexpectedly` still counts as a failure, because a row that was meant to measure on this host and did not is still a hole in the run.
+
+**8. The gate.** 229 rows in 7 chunks, 0 failed, 4 skipped (`guard-null-repro`, `shim windows census`, `windows guest`, `shim host names`), and no `last complete row`. The marker row, `python3 scripts/row-gate-markers.py`, names one tree and one record in every marker it reads, and the tree it names is `4f0b0d322a13ee45`, the executable tree above. The record half is not written here: the record is this document, so a sentence carrying its hash would change the hash it carries, and the number that stands is the one the row wrote into `target/gate.log` when this cut was gated.
+
+**9. The diff, as files and line counts.** The diff is taken against a2b335e9b5db47ed9c191b5dc7137c2291a8735e: `.github/workflows/ci.yml` 2 added, 0 deleted, `crates/shim/build.rs` 35 added, 6 deleted, `docs/DECISIONS.md` 49 added, 0 deleted, `scripts/build-shim-dll.sh` 19 added, 48 deleted, `scripts/gate-step.sh` 11 added, 0 deleted, `scripts/gate.sh` 3 added, 0 deleted, `scripts/row-a5-census.sh` 1 added, 1 deleted, `scripts/row-a5-forwarded.sh` 1 added, 1 deleted, `scripts/row-shim-path-conversion.sh` 31 added, 7 deleted, `scripts/row-windows-cc-discovery.sh` 119 added, 0 deleted, `scripts/row-windows-guest.sh` 11 added, 1 deleted, `scripts/shim-cl-probe.sh` 29 added, 0 deleted, `scripts/windows-cc.sh` 73 added, 0 deleted. That is all 13 file(s) the cut touches: the shared discovery and the probe script that is the one place cl is invoked, the build script and the DLL script that use both, the two rows that guard the handoff, the guest row and its subject, the gate's accounting of an environmental skip, the gate and job lists, and this record.
+
+**What this entry does not establish.** That the Windows job now finds cl, and that `win_cc_include` produces a usable `INCLUDE` on a real Windows host: this host has no Visual Studio, so the row exercises the search against a fabricated layout and refuses a POSIX include path without cygpath, and the runner is the only place both halves run. That the Windows guest now returns 5: this host cannot run it, and the next Windows run is the first real measurement of that boundary. And that an environmental skip never hides a real one: the distinction is the word in the row's own message, which a row could get wrong.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `4f0b0d322a13ee45` over 1202 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

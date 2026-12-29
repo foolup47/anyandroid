@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# The one Windows C compiler discovery both the crate and the DLL use, checked on a host that has no Visual Studio.
+#
+# Why it exists: `crates/shim/build.rs` looked for `cl` on PATH and the runner does not have it there, while
+# `scripts/build-shim-dll.sh` in the same job found it. Both now call `scripts/windows-cc.sh`, and the whole point of one
+# discovery is that a wrong one is caught here rather than on a runner at five in the morning: this row fabricates the
+# Visual Studio layout and the SDK under a scratch root and asks the functions the same questions the build asks
+# (docs/DECISIONS.md entry 864).
+set -Eeuo pipefail
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+failures=0
+
+# Two toolsets, and the older one created first so a plain glob would answer it: the newest has to win, because the object
+# and the link must come from the same toolset (docs/DECISIONS.md entry 523).
+old="$scratch/vs/2022/Community/VC/Tools/MSVC/14.29.30133"
+new="$scratch/vs/2022/Community/VC/Tools/MSVC/14.40.33807"
+mkdir -p "$old/bin/HostX64/x64" "$new/bin/HostX64/x64" "$new/include"
+: > "$old/bin/HostX64/x64/cl.exe"
+: > "$new/bin/HostX64/x64/cl.exe"
+mkdir -p "$scratch/kits/10.0.22621/ucrt" "$scratch/kits/10.0.22621/um" "$scratch/kits/10.0.22621/shared"
+
+found=$(SHIM_VS_ROOTS="$scratch/vs" bash -c '. scripts/windows-cc.sh; win_cc_path') || found=""
+if [ "$found" = "$new/bin/HostX64/x64/cl.exe" ]; then
+  echo "windows cc discovery: the newest toolset wins: $found"
+else
+  echo "windows cc discovery: FAILED: the search answered '$found' and the newest toolset is $new/bin/HostX64/x64/cl.exe" >&2
+  failures=$((failures + 1))
+fi
+
+# The include composition refuses here, and that is the answer on this host: the fabricated directories are POSIX paths, no
+# cygpath is on PATH and they name no drive, so a Windows tool would be handed something it cannot open. The refusal is the
+# point - the alternative is a POSIX list in cl's INCLUDE, which is C1083 on the runner (docs/DECISIONS.md entry 731).
+if SHIM_VS_ROOTS="$scratch/vs" SHIM_SDK_INCLUDE_ROOT="$scratch/kits" bash -c '. scripts/windows-cc.sh; win_cc_include "$1"' _ "$new/bin/HostX64/x64/cl.exe" > "$scratch/inc.out" 2> "$scratch/inc.err"; then
+  echo "windows cc discovery: FAILED: a POSIX include path was accepted where cl needs Windows form: $(cat "$scratch/inc.out")" >&2
+  failures=$((failures + 1))
+else
+  if grep -q 'cannot be converted\|refusing' "$scratch/inc.err"; then
+    echo "windows cc discovery: an include path that cannot be put in Windows form is refused, and the refusal says why"
+  else
+    echo "windows cc discovery: FAILED: the refusal does not say why: $(cat "$scratch/inc.err")" >&2
+    failures=$((failures + 1))
+  fi
+fi
+
+# The form build.rs uses: run it, read two lines. The include is empty here for the reason above, and the compiler is named.
+out=$(SHIM_VS_ROOTS="$scratch/vs" SHIM_SDK_INCLUDE_ROOT="$scratch/kits" bash scripts/windows-cc.sh)
+case "$out" in
+  *"cc=$new/bin/HostX64/x64/cl.exe"*) echo "windows cc discovery: the script form prints the compiler it found" ;;
+  *) echo "windows cc discovery: FAILED: the script form printed: $out" >&2; failures=$((failures + 1)) ;;
+esac
+case "$out" in
+  *"include="*) echo "windows cc discovery: the script form prints an include line even when the path cannot be converted" ;;
+  *) echo "windows cc discovery: FAILED: the script form printed no include line: $out" >&2; failures=$((failures + 1)) ;;
+esac
+
+# The bytes: what the composition hands over has to be what shim-cl-include.sh printed for the same input, compared with
+# cmp rather than described. A cygpath stub is on PATH so the conversion succeeds here, which is the case the runner is in.
+mkdir -p "$scratch/bin"
+cat > "$scratch/bin/cygpath" <<'STUB'
+#!/usr/bin/env bash
+# The stub the row uses to make a POSIX path convertible, so the composition can be compared byte for byte on this host.
+printf 'C:%s' "$2"
+STUB
+chmod +x "$scratch/bin/cygpath"
+want=$(PATH="$scratch/bin:$PATH" bash -c '. scripts/shim-crt.sh; inc=$(shim_crt_include "$1" "$2"); bash scripts/shim-cl-include.sh "$inc"' _ "$new/bin/HostX64/x64/cl.exe" "$scratch/kits")
+got=$(PATH="$scratch/bin:$PATH" SHIM_SDK_INCLUDE_ROOT="$scratch/kits" bash -c '. scripts/windows-cc.sh; win_cc_include "$1"' _ "$new/bin/HostX64/x64/cl.exe")
+printf '%s' "$want" > "$scratch/want.txt"
+printf '%s' "$got" > "$scratch/got.txt"
+if [ -n "$want" ] && cmp -s "$scratch/want.txt" "$scratch/got.txt"; then
+  echo "windows cc discovery: the composition hands over exactly what shim-cl-include.sh printed: $got"
+else
+  echo "windows cc discovery: FAILED: the composition gave '$got' and shim-cl-include.sh printed '$want'" >&2
+  failures=$((failures + 1))
+fi
+
+# The point cl reads. A stub cl first on PATH records the INCLUDE it was handed, scripts/shim-cl-probe.sh is the one place
+# that invokes it, and the bytes recorded are compared with what the composition printed. This is the check the row that
+# guards this property should have had from the start: it fails an overwritten value, an emptied export and an emptied probe
+# in one look at what cl received (docs/DECISIONS.md entry 864).
+cat > "$scratch/bin/cl" <<'STUB'
+#!/usr/bin/env bash
+# Records the INCLUDE cl was handed and produces the object the caller expects, so the probe script's own check passes.
+for a in "$@"; do
+  case "$a" in
+    -Fo*) : > "${a#-Fo}" ;;
+  esac
+done
+printf '%s' "$INCLUDE" > "$CL_INCLUDE_RECORD"
+exit 0
+STUB
+chmod +x "$scratch/bin/cl"
+printf 'int main(void) { return 0; }\n' > "$scratch/probe.c"
+CL_INCLUDE_RECORD="$scratch/recorded.txt" PATH="$scratch/bin:$PATH" \
+  bash scripts/shim-cl-probe.sh "$scratch/bin/cl" "$scratch/probe.c" "$scratch/probe.obj" "$got" > "$scratch/probe.log" 2>&1 || {
+  cat "$scratch/probe.log"; echo "windows cc discovery: FAILED: the probe script did not run against the stub cl" >&2; failures=$((failures + 1)); }
+if [ -f "$scratch/recorded.txt" ] && cmp -s "$scratch/recorded.txt" "$scratch/got.txt"; then
+  echo "windows cc discovery: the INCLUDE cl received is the composition's bytes, recorded by a stub cl and compared with cmp"
+else
+  echo "windows cc discovery: FAILED: cl recorded '$(cat "$scratch/recorded.txt" 2>/dev/null)' and the composition gave '$got'" >&2
+  failures=$((failures + 1))
+fi
+
+# And it has to be able to find nothing: a root with no Visual Studio is an empty answer, not a guess.
+empty=$(SHIM_VS_ROOTS="$scratch/absent" bash -c '. scripts/windows-cc.sh; win_cc_path') || empty=""
+if [ -z "$empty" ]; then
+  echo "windows cc discovery: a root with no Visual Studio answers nothing rather than a path"
+else
+  echo "windows cc discovery: FAILED: a root with no Visual Studio answered '$empty'" >&2
+  failures=$((failures + 1))
+fi
+
+if [ "$failures" -ne 0 ]; then
+  echo "windows cc discovery: $failures case(s) failed"
+  exit 1
+fi
+echo "windows cc discovery: the newest toolset wins, an include path that cannot be put in Windows form is refused with its reason, the script form prints the compiler and an include line, and a host with no Visual Studio answers nothing"
