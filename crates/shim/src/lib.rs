@@ -10,6 +10,7 @@
 pub mod trap;
 
 mod assets;
+mod c_exports;
 mod forward;
 mod locale;
 mod looper;

@@ -8,13 +8,13 @@
  */
 #include <stddef.h>
 
-size_t __strlen_chk(const char *s, size_t bound) {
+size_t anyandroid_c___strlen_chk(const char *s, size_t bound) {
     size_t n = 0;
     while (s[n] && n < bound) n++;
     return n;
 }
 
-size_t strlcpy(char *d, const char *s, size_t n) {
+size_t anyandroid_c_strlcpy(char *d, const char *s, size_t n) {
     size_t len = 0;
     while (s[len]) len++;
     if (n) {
@@ -25,7 +25,7 @@ size_t strlcpy(char *d, const char *s, size_t n) {
     return len;
 }
 
-size_t strlcat(char *d, const char *s, size_t n) {
+size_t anyandroid_c_strlcat(char *d, const char *s, size_t n) {
     size_t dl = 0, sl = 0;
     while (d[dl] && dl < n) dl++;
     while (s[sl]) sl++;
@@ -33,12 +33,12 @@ size_t strlcat(char *d, const char *s, size_t n) {
     return dl + sl;
 }
 
-size_t __strlcpy_chk(char *d, const char *s, size_t n, size_t bound) {
+size_t anyandroid_c___strlcpy_chk(char *d, const char *s, size_t n, size_t bound) {
     if (n > bound) n = bound;
     return strlcpy(d, s, n);
 }
 
-size_t wcslcpy(int *d, const int *s, size_t n) {
+size_t anyandroid_c_wcslcpy(int *d, const int *s, size_t n) {
     size_t len = 0;
     while (s[len]) len++;
     if (n) {
@@ -49,7 +49,7 @@ size_t wcslcpy(int *d, const int *s, size_t n) {
     return len;
 }
 
-size_t wcslcat(int *d, const int *s, size_t n) {
+size_t anyandroid_c_wcslcat(int *d, const int *s, size_t n) {
     size_t dl = 0, sl = 0;
     while (d[dl] && dl < n) dl++;
     while (s[sl]) sl++;

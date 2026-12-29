@@ -523,6 +523,10 @@ step python3 scripts/row-workflow-jobs.py
 # the Windows target here, and VirtualQuery's single declaration is counted even where that target is missing
 # (docs/DECISIONS.md entry 858).
 step bash scripts/row-shim-windows-check.sh
+# The 24 C implementations forward the guest's convention through a Rust sysv64 function, and the two variadic names do
+# not: the pairing is checked in both directions, because a C body under the guest's own name reads the host's registers
+# and returns something plausible rather than trapping (docs/DECISIONS.md entry 859).
+step python3 scripts/row-c-export-abi.py
 # Every chunk summary must have a marker above it naming a tree, and every marker must name the same tree: the markers were
 # written outside the gate and one chunk's was destroyed by the truncation (docs/DECISIONS.md entry 799).
 step python3 scripts/row-gate-markers.py

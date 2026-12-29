@@ -39,7 +39,7 @@ static void shim_fortify_fail(const char *name) {
  * recurse. Each one therefore goes through the CRT entry point that has a different name - the `_nolock` forms and
  * `fopen_s` - rather than through the name being defined here.
  */
-FILE *fopen(const char *path, const char *mode) {
+FILE *anyandroid_c_fopen(const char *path, const char *mode) {
     FILE *stream = NULL;
     if (fopen_s(&stream, path, mode) != 0) {
         return NULL;
@@ -47,13 +47,13 @@ FILE *fopen(const char *path, const char *mode) {
     return stream;
 }
 
-int fclose(FILE *stream) { return _fclose_nolock(stream); }
+int anyandroid_c_fclose(FILE *stream) { return _fclose_nolock(stream); }
 
-size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
+size_t anyandroid_c_fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
     return _fread_nolock(ptr, size, nmemb, stream);
 }
 
-int fgetc(FILE *stream) { return _fgetc_nolock(stream); }
+int anyandroid_c_fgetc(FILE *stream) { return _fgetc_nolock(stream); }
 
 /* `fprintf` used to be defined here as a forwarder to the CRT's `vfprintf`, and that compiled only while the CRT's own
  * headers were unreachable. With them reachable, ucrt's stdio.h defines `fprintf` inline in every translation unit that
@@ -69,9 +69,9 @@ int fgetc(FILE *stream) { return _fgetc_nolock(stream); }
 
 /* `fileno` is the POSIX spelling of the CRT's `_fileno`, and `__errno` is the bionic spelling of `_errno`, which
  * returns the address of the thread's errno rather than a copy. */
-int fileno(FILE *stream) { return _fileno(stream); }
+int anyandroid_c_fileno(FILE *stream) { return _fileno(stream); }
 
-int *__errno(void) { return _errno(); }
+int *anyandroid_c___errno(void) { return _errno(); }
 
 /* ---------------------------------------------------------------- the fortify wrappers
  *
@@ -79,14 +79,14 @@ int *__errno(void) { return _errno(); }
  * operation: a trap or a stub here would break ordinary string handling rather than catch a bug. Each does the check
  * the Linux implementation does and then the operation, and each reads no further than the bound it was given.
  */
-void *__memcpy_chk(void *d, const void *s, size_t n, size_t bound) {
+void *anyandroid_c___memcpy_chk(void *d, const void *s, size_t n, size_t bound) {
     if (n > bound) {
         shim_fortify_fail("__memcpy_chk");
     }
     return memcpy(d, s, n);
 }
 
-char *__strchr_chk(const char *s, int c, size_t bound) {
+char *anyandroid_c___strchr_chk(const char *s, int c, size_t bound) {
     size_t k;
     for (k = 0; k < bound; k++) {
         if (s[k] == (char)c) {
@@ -100,7 +100,7 @@ char *__strchr_chk(const char *s, int c, size_t bound) {
     return NULL;
 }
 
-char *__strncpy_chk2(char *dst, const char *src, size_t n, size_t dst_len, size_t src_len) {
+char *anyandroid_c___strncpy_chk2(char *dst, const char *src, size_t n, size_t dst_len, size_t src_len) {
     size_t k = 0;
     if (n > dst_len) {
         shim_fortify_fail("__strncpy_chk2");
@@ -120,7 +120,7 @@ char *__strncpy_chk2(char *dst, const char *src, size_t n, size_t dst_len, size_
 /* bionic's fd_set is a bit array, and the guest's call passes the size of the set it declared. Windows' fd_set from
  * winsock2 is a different type (a count plus an array of SOCKETs), so this works on the bits the way bionic does and
  * does not include that header: the name's contract is about a bit array, not about this host's sockets. */
-void __FD_SET_chk(int fd, void *set, size_t set_size) {
+void anyandroid_c___FD_SET_chk(int fd, void *set, size_t set_size) {
     if (fd < 0 || (size_t)fd >= set_size * 8) {
         shim_fortify_fail("__FD_SET_chk");
     }
@@ -133,7 +133,7 @@ void __FD_SET_chk(int fd, void *set, size_t set_size) {
  * be guessable, and a stub that returned zero would look like a working call. BCryptGenRandom with the
  * system-preferred RNG is the documented way to ask Windows for that. The link carries bcrypt.lib for it.
  */
-unsigned int arc4random(void) {
+unsigned int anyandroid_c_arc4random(void) {
     unsigned int value = 0;
     if (BCryptGenRandom(NULL, (PUCHAR)&value, (ULONG)sizeof value, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
         fprintf(stderr, "anyandroid-shim: arc4random: BCryptGenRandom failed\n");
@@ -142,7 +142,7 @@ unsigned int arc4random(void) {
     return value;
 }
 
-void arc4random_buf(void *buf, size_t n) {
+void anyandroid_c_arc4random_buf(void *buf, size_t n) {
     if (n == 0) {
         return;
     }
@@ -173,7 +173,7 @@ static void shim_atexit_run(void) {
     }
 }
 
-int __cxa_atexit(void (*fn)(void *), void *arg, void *dso) {
+int anyandroid_c___cxa_atexit(void (*fn)(void *), void *arg, void *dso) {
     (void)dso;
     if (shim_atexit_count >= SHIM_ATEXIT_MAX) {
         return -1;
@@ -187,7 +187,7 @@ int __cxa_atexit(void (*fn)(void *), void *arg, void *dso) {
     return 0;
 }
 
-void __cxa_finalize(void *dso) {
+void anyandroid_c___cxa_finalize(void *dso) {
     (void)dso;
     shim_atexit_run();
 }
@@ -198,7 +198,7 @@ void __cxa_finalize(void *dso) {
  * bionic returns for a property that does not exist. The alternative, a trap or a missing symbol, would make every
  * guest that asks a question about its own build fail at load.
  */
-int __system_property_get(const char *name, char *value) {
+int anyandroid_c___system_property_get(const char *name, char *value) {
     (void)name;
     if (value != NULL) {
         value[0] = '\0';
@@ -210,7 +210,7 @@ int __system_property_get(const char *name, char *value) {
  * at the moment it is set, rather than dropped. */
 static char shim_abort_message[512];
 
-void android_set_abort_message(const char *msg) {
+void anyandroid_c_android_set_abort_message(const char *msg) {
     if (msg == NULL) {
         return;
     }
@@ -285,12 +285,12 @@ static void shim_log_emit_formatted(int prio, const char *tag, const char *fmt, 
     OutputDebugStringA(": (see stderr; the message was formatted by the CRT's formatter)\n");
 }
 
-int __android_log_write(int prio, const char *tag, const char *text) {
+int anyandroid_c___android_log_write(int prio, const char *tag, const char *text) {
     shim_log_emit(prio, tag, text);
     return 0;
 }
 
-int __android_log_vprint(int prio, const char *tag, const char *fmt, va_list ap) {
+int anyandroid_c___android_log_vprint(int prio, const char *tag, const char *fmt, va_list ap) {
     shim_log_emit_formatted(prio, tag, fmt, ap);
     return 0;
 }
