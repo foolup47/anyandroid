@@ -96,6 +96,25 @@ fn main() {
             std::process::exit(1);
         }
     }
+    // The instrument, driven through the guest: sixteen calls to one export from one site, and a recursion eight frames
+    // deep. What these print is what a run that finds a real overflow will read, so the row asserts the lines rather than
+    // the state behind them (docs/DECISIONS.md entry 865).
+    if subject.is_some() {
+        let repeat: unsafe extern "sysv64" fn(*const i8) -> i32 = unsafe {
+            std::mem::transmute::<usize, unsafe extern "sysv64" fn(*const i8) -> i32>(
+                image.symbol("guest_repeat").expect("guest_repeat").0,
+            )
+        };
+        let times = unsafe { repeat(path.as_ptr()) };
+        println!("windows-guest: guest_repeat({:?}) returned {times}", path);
+        let descent: unsafe extern "sysv64" fn(*const i8) -> i32 = unsafe {
+            std::mem::transmute::<usize, unsafe extern "sysv64" fn(*const i8) -> i32>(
+                image.symbol("guest_descent").expect("guest_descent").0,
+            )
+        };
+        let depth = unsafe { descent(path.as_ptr()) };
+        println!("windows-guest: guest_descent({:?}) returned {depth}", path);
+    }
     if returned == 42 && read == 7 {
         println!(
             "windows-guest: every call crossed the boundary and returned what the guest computed, and the guest's \

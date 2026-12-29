@@ -38,3 +38,34 @@ int guest_c_calls(const char *path) {
   fclose(f);
   return (int)n;
 }
+
+// Sixteen calls to one export from one site with nothing in between: the shape the repeat counter exists to name, and the
+// shape a self-recursion has from outside. It leaks the handles on purpose - a `fclose` between two `fopen` calls would put a
+// second export in the sequence, and the counter counts one export arriving again and again with no other in between
+// (docs/DECISIONS.md entry 865).
+int guest_repeat(const char *path) {
+  int i;
+  for (i = 0; i < 16; i++) {
+    if (fopen(path, "rb") == 0) {
+      return -1;
+    }
+  }
+  return i;
+}
+
+// A recursion, so the guest's stack pointer descends one frame per level: the shape the ring exists to name, because no pair
+// of calls repeats there and the counter cannot see it. Each level calls the same export from the same site.
+static int descend(const char *path, int depth) {
+  GuestFile *f = fopen(path, "rb");
+  if (f == 0) {
+    return -1;
+  }
+  if (depth == 0) {
+    return 1;
+  }
+  return descend(path, depth - 1) + 1;
+}
+
+int guest_descent(const char *path) {
+  return descend(path, 8);
+}

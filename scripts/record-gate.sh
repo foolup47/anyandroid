@@ -54,6 +54,7 @@ esac
 
 ROWS=(
   "python3 scripts/row-entry-newest-block.py"
+  "bash scripts/row-entry-tree-once.sh"
   "python3 scripts/entry-cold-gate.py"
   "bash scripts/row-entry-citations.sh"
   "python3 scripts/row-entry-history.py"

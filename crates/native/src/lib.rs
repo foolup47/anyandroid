@@ -13,6 +13,7 @@
 //! for a second module. It is the first increments of 6a and it is additive: nothing in the product
 //! path calls it.
 
+pub mod call_trace;
 pub mod canary;
 pub mod fault;
 pub mod guest_tcb;
@@ -205,6 +206,26 @@ impl Host {
             addr,
         });
         self
+    }
+
+    /// How many symbols the table answers, at every version. A caller sizing anything per entry reads this rather than the
+    /// list it built the table from: a table carries more entries than the export list, because a name is also answered at
+    /// a version and the forward and trap rungs add their own (docs/DECISIONS.md entry 861).
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether the table answers nothing.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Rewrite every address in the table, so a thunk can stand in front of each export. The name is passed because a
+    /// thunk is per name; the version is not, because the thunk reports the name the guest asked for.
+    pub fn map_addresses(&mut self, mut f: impl FnMut(&str, usize) -> usize) {
+        for entry in &mut self.entries {
+            entry.addr = f(&entry.name, entry.addr);
+        }
     }
 
     /// The address this table answers for a name at a version, or `None`. Public so a test can ask the table the same

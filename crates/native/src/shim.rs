@@ -292,6 +292,27 @@ pub fn table() -> Host {
             host.add_version(e.name, "GLIBC_2.38", e.addr);
         }
     }
+    // The export-call trace, when `ANYANDROID_TRACE_CALLS` is set: one thunk per name that prints which export the guest
+    // called and where it returns to, then jumps to the export (docs/DECISIONS.md entry 861). It is a diagnostic, so a
+    // page it cannot reserve leaves the table exactly as it was rather than making every call fail.
+    if crate::call_trace::enabled() {
+        match crate::call_trace::Thunks::new(host.len()) {
+            Ok(mut thunks) => {
+                let mut failure: Option<String> = None;
+                host.map_addresses(|name, addr| match thunks.add(name, addr) {
+                    Ok(at) => at,
+                    Err(e) => {
+                        failure.get_or_insert(e);
+                        addr
+                    }
+                });
+                if let Some(e) = failure {
+                    eprintln!("call trace: a thunk could not be made, so the names after it are untraced: {e}");
+                }
+            }
+            Err(e) => eprintln!("call trace: no page for the thunks, so no call is traced: {e}"),
+        }
+    }
     host
 }
 

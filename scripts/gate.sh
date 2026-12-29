@@ -182,6 +182,27 @@ fi
 # had not tested. That is the same defect as a warm-cache fence and a stale artifact read: state from before the
 # run deciding what the run says. The list below is every directory or file a row downloads rather than builds,
 # and it is a property of this script so that nobody has to remember it.
+# Free space, before any row runs. A row that fails because the disk filled reports its own reason - a missing object, a
+# truncated write, an ENOSPC deep inside a build - and the run it costs is the one that would have said what the tree does.
+# So the floor is measured once, here, and a run that cannot fit refuses by name instead of reddening rows that measured
+# nothing wrong (docs/DECISIONS.md entry 865). GATE_MIN_DISK_KB overrides the floor; the default is two gigabytes, which is
+# the size of the scratch a full pass writes. The prefix is "gate disk:" rather than "gate:" so nothing that parses the
+# chunk summary's lines mistakes this for one of them.
+if [ "$count_only" = 0 ]; then
+  gate_min_disk_kb=${GATE_MIN_DISK_KB:-2097152}
+  gate_disk_kb=$(df -Pk . | awk 'NR == 2 {print $4}')
+  case "${gate_disk_kb:-}" in
+    '' | *[!0-9]*)
+      echo "gate disk: refusing to run: df gave no number for $(pwd), so this run cannot say whether it fits" >&2
+      exit 3
+      ;;
+  esac
+  if [ "$gate_disk_kb" -lt "$gate_min_disk_kb" ]; then
+    echo "gate disk: refusing to run: $(pwd) has $gate_disk_kb kB free and a run needs $gate_min_disk_kb kB, so this is a full disk and not a failing row" >&2
+    exit 3
+  fi
+  echo "gate disk: $gate_disk_kb kB free, floor $gate_min_disk_kb kB"
+fi
 if [ "$cold" = 1 ] && [ "$count_only" = 0 ]; then
   # The guest the fixture job hands over is an input another job owns, and the list below is this script's own property.
   # If a hand-over ever resolves inside a path this run deletes, the run deletes it before the first row and the rows that
@@ -530,6 +551,9 @@ step bash scripts/row-windows-cc-discovery.sh
 # not: the pairing is checked in both directions, because a C body under the guest's own name reads the host's registers
 # and returns something plausible rather than trapping (docs/DECISIONS.md entry 859).
 step python3 scripts/row-c-export-abi.py
+# The export-call trace puts this tree's own code in front of every export, so its thunk has to forward every argument
+# register and jump rather than call; the row runs the tests that prove it (docs/DECISIONS.md entry 861).
+step bash scripts/row-export-call-trace.sh
 # Every chunk summary must have a marker above it naming a tree, and every marker must name the same tree: the markers were
 # written outside the gate and one chunk's was destroyed by the truncation (docs/DECISIONS.md entry 799).
 step python3 scripts/row-gate-markers.py
