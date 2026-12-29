@@ -41765,3 +41765,49 @@ translator_accepted 2581600
 Executable tree: `547e12641c443a35` over 1214 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 879. The handler writes a line before it reads a word, and its buffer is not on the stack that ran out.
+
+**1. What the Windows gate said.** On 0188e002 the gate ran 234 rows, skipped 83 and failed 4, and none of the four was new. The three rows 876 aimed at all passed, including row-windows-cc-discovery on its converting branch. What did change is the instrument: both rows that had printed a ten-frame overflow line on be62a1d7 have an empty fault record on 0188e002, with the same crash underneath - the same shim mutex lines, the same three-line argument dump, the same guard distance of 815717 bytes. A wider walk that writes no line is indistinguishable from a handler that never ran, and no row in this gate could tell them apart.
+
+**2. The buffer was on the stack that ran out.** The handler formatted each line into a `Buffer` local, and 877 grew that buffer from 2048 bytes to 4096: a four-kilobyte local in a function that is running because the thread's stack is exhausted is the handler asking for the thing that just ran out. The two records that printed ten frames stopped printing anything at all once the buffer grew, which is the shape of a handler that faults while formatting the report of a fault. The buffer is a `static` now, outside the faulting stack, with one instance for every line the handler writes and a busy flag: a second thread that faults while it is held gets no line rather than a half-written one, because a refused line is a missing line and a raced one is a corrupt one.
+
+**3. The first line says the handler ran.** Before it touches a frame or reads a word, the handler writes the exception code, the exception address, and the Rsp it is about to read - or, when the record carried no context, that it carried none rather than a zero. A record that does not begin with that line is a handler that did not run, which is a different fact from a handler that ran and resolved nothing; until now both were an empty file.
+
+**4. The read is clamped and says where it stopped.** The walk already tested each page before reading it; it now records the address of the first page that is not committed and readable and the line states it: `the walk read N word(s) from Rsp before it stopped at <address>, a page that is not committed and readable`, or `before it stopped at the end of its range` when it read the whole range. A partial read is visible as a partial read rather than looking like a complete one, and a read that stops early and says why is a measurement.
+
+**5. The cases that hold it.** `the_handler_line_names_the_exception_the_address_and_the_stack_pointer` holds the line's shape and the no-context form. `row-fault-overflow-line` classifies three records it builds itself and requires the classifier to red: an empty record reads as a handler that did not run, a record with the handler line and an early stop reads as partial, and a record that reached the end of its range reads as full. The first of those is the shape this project keeps finding - a check that passes when the thing it measures is absent - and it is now a named case.
+
+**6. The line the last entry got wrong.** 878's section 4 said "At HEAD, whose tree has a log of its own" and then quoted a line naming tree e74f50f9e4a24082, which was HEAD when that was written and is not HEAD now. Corrected here with the commit named: at 0188e002, whose tree is e74f50f9, the resolution read `record gate: the code log it reads is target/gate-e74f50f9e4a24082.log, whose markers name e74f50f9e4a24082`. A verbatim proof quote names the commit it was taken at from this entry on.
+
+**7. The gate.** Eight chunks cover 234 rows and none of them failed; the four skips are `guard-null-repro`, `shim windows census`, `windows guest` and `shim host names`, and no chunk line says `last complete row`. All eight markers name one tree and one record, and that tree appears once in this document, at the foot of this entry. docs/DECISIONS.md is not part of the executable tree, so the markers name the tree this commit ships even though the code gate ran before this paragraph existed; a record hash inside them may predate a docs-only recut, and the record gate's own marker is what names the shipped record.
+
+**8. The diff, as files and line counts.** The diff is taken against 23d4ca72a37b457275919c59c29cc0dd6d791963: `crates/native/src/fault.rs` 241 added, 46 deleted, `docs/DECISIONS.md` 46 added, 0 deleted, `scripts/row-fault-overflow-line.sh` 32 added, 1 deleted. That is all 3 file(s) the cut touches: the handler's first line, its buffer and its clamped read, the row cases that hold them, and this record.
+
+**What this entry does not establish.** That the handler prints again on Windows: this host cannot run a vectored handler, so every case here feeds the line what it prints, and whether the record is non-empty on the runner is the next gate-windows run's to report. That the buffer being static is enough: it removes the stack allocation, and a handler can still fault for reasons this cut does not address - a lock taken inside `VirtualQuery`, or a fault on the line write itself. And that 24 frames reach past the translator: that reading needs a record, and a record is what this cut is trying to produce.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Executable tree: `b5de83c1aa86c75f` over 1214 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

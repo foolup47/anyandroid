@@ -34,7 +34,7 @@ pub struct Buffer {
 }
 
 impl Buffer {
-    pub fn new() -> Buffer {
+    pub const fn new() -> Buffer {
         Buffer {
             bytes: [0; CAPACITY],
             len: 0,
@@ -490,6 +490,44 @@ pub mod load {
     pub const OVERFLOW_FRAMES: usize = 24;
     pub const OVERFLOW_SCAN: usize = 4096;
 
+    /// What the walk did, as the line needs it: the frames it found, the words it read, and where it stopped. Grouped because
+    /// they are one measurement and because a line that takes them apart invites a caller to pass three numbers that do not
+    /// describe the same read (docs/DECISIONS.md entry 879).
+    #[derive(Clone, Copy, Debug)]
+    pub struct Walk {
+        pub found: usize,
+        pub scanned: usize,
+        pub stopped_at: Option<usize>,
+    }
+
+    /// The line the handler writes before it reads anything: that it ran, on what, and from where.
+    ///
+    /// The four Windows reds reported "the handler wrote no line" and no exception code, so nothing in the gate could tell a
+    /// stack overflow from an access violation, and nothing could tell a handler that did not run from one that ran and
+    /// resolved nothing. Those are different facts and this line is what separates them: if a record does not begin with it,
+    /// the handler did not run, whatever the rest of the file says (docs/DECISIONS.md entry 879).
+    pub fn load_handler_line(
+        out: &mut Buffer,
+        code: u32,
+        address: usize,
+        rsp: Option<usize>,
+        line: usize,
+        cap: usize,
+    ) {
+        let _ = write!(
+            out,
+            "loader fault: the handler ran on exception 0x{code:x} at 0x{address:x}, reading Rsp {}",
+            match rsp {
+                Some(rsp) => format!("0x{rsp:x}"),
+                None => "of no context: the record carried none".to_string(),
+            }
+        );
+        let _ = writeln!(
+            out,
+            "; line {line} of at most {cap}, continued to the next handler"
+        );
+    }
+
     /// Which side of the emulation a module path is on, as far as its name says.
     ///
     /// The guest's own images are the Android shared objects it loads; the host's are the Windows modules that carry them.
@@ -533,8 +571,7 @@ pub mod load {
         out: &mut Buffer,
         rsp: usize,
         frames: &[(usize, Option<(&str, usize)>)],
-        frames_found: usize,
-        scanned: usize,
+        walk: Walk,
         line: usize,
         cap: usize,
     ) {
@@ -559,6 +596,15 @@ pub mod load {
         // end of the stack (docs/DECISIONS.md entry 877).
         let mut printed = pieces.len();
         let mut tail = String::new();
+        let scanned = walk.scanned;
+        let found = walk.found;
+        // Where the read stopped is part of the line: a walk that stops at the first unreadable page and says so is a
+        // measurement, and one that reads past it faults inside the handler and writes nothing at all
+        // (docs/DECISIONS.md entry 879).
+        let stop = match walk.stopped_at {
+            Some(at) => format!("0x{at:x}, a page that is not committed and readable"),
+            None => "the end of its range".to_string(),
+        };
         loop {
             let guest = frames[..printed]
                 .iter()
@@ -566,11 +612,11 @@ pub mod load {
                     |(_, owner)| matches!(owner, Some((path, _)) if side_of(path) == Side::Guest),
                 )
                 .count();
-            let omitted = frames_found.saturating_sub(printed);
+            let omitted = found.saturating_sub(printed);
             tail.clear();
             let _ = write!(
                 tail,
-                "; the walk read {scanned} word(s) from Rsp and {frames_found} of them named code, {guest} of the {printed} frame(s) this line prints guest"
+                "; the walk read {scanned} word(s) from Rsp before it stopped at {stop}, and {found} of them named code, {guest} of the {printed} frame(s) this line prints guest"
             );
             if omitted > 0 {
                 let _ = write!(
@@ -582,8 +628,13 @@ pub mod load {
                 tail,
                 "; line {line} of at most {cap}, continued to the next handler"
             );
+            // The sentence before the frames is part of what has to fit: the first version of this reserved the frames and
+            // the tail and forgot the head, and the line lost its tail instead (docs/DECISIONS.md entry 879).
+            let head_len = "loader fault: the stack overflowed at Rsp 0x, and the words above it that name code are".len()
+                + 2 * core::mem::size_of::<usize>()
+                + " none printed: this line had room for none of them".len();
             let frames_len: usize = pieces[..printed].iter().map(|piece| piece.len()).sum();
-            if out.remaining() >= frames_len + tail.len() || printed == 0 {
+            if out.remaining() >= head_len + frames_len + tail.len() || printed == 0 {
                 break;
             }
             printed -= 1;
@@ -1128,8 +1179,11 @@ pub mod load {
                 &mut out,
                 0x1de7545be00,
                 &owners,
-                super::OVERFLOW_FRAMES,
-                4096,
+                Walk {
+                    found: super::OVERFLOW_FRAMES,
+                    scanned: 4096,
+                    stopped_at: None,
+                },
                 1,
                 MAX_LINES,
             );
@@ -1153,6 +1207,33 @@ pub mod load {
             );
         }
 
+        // The line that says the handler ran, and the reason this cut exists: a record that does not begin with it is a
+        // handler that did not run, which is a different fact from a handler that ran and resolved nothing
+        // (docs/DECISIONS.md entry 879).
+        #[test]
+        fn the_handler_line_names_the_exception_the_address_and_the_stack_pointer() {
+            let mut out = Buffer::new();
+            load_handler_line(
+                &mut out,
+                0xc00000fd,
+                0x7ff73950dcd4,
+                Some(0x1de7545be00),
+                1,
+                MAX_LINES,
+            );
+            assert_eq!(
+                String::from_utf8_lossy(out.as_bytes()),
+                "loader fault: the handler ran on exception 0xc00000fd at 0x7ff73950dcd4, reading Rsp 0x1de7545be00; line 1 of at most 24, continued to the next handler\n"
+            );
+            let mut out = Buffer::new();
+            load_handler_line(&mut out, 0xc0000005, 0x7ff6_1234, None, 1, MAX_LINES);
+            assert!(
+                String::from_utf8_lossy(out.as_bytes())
+                    .contains("reading Rsp of no context: the record carried none"),
+                "a record with no context has to say so rather than print a zero"
+            );
+        }
+
         // The dropped-frame branch, on a host that never overflows a stack: frames the walk found beyond the ones printed are
         // counted rather than dropped, and the count is beside the number of words the walk read, so a reader can hold the
         // two against each other instead of trusting the subtraction (docs/DECISIONS.md entries 875 and 877).
@@ -1162,10 +1243,23 @@ pub mod load {
                 .map(|i| (0x1000 + i * 8, Some(("ntdll.dll", i))))
                 .collect();
             let mut out = Buffer::new();
-            load_overflow_line(&mut out, 0x1de7545be00, &owners, 27, 512, 2, MAX_LINES);
+            load_overflow_line(
+                &mut out,
+                0x1de7545be00,
+                &owners,
+                Walk {
+                    found: 27,
+
+                    scanned: 512,
+
+                    stopped_at: None,
+                },
+                2,
+                MAX_LINES,
+            );
             let text = String::from_utf8_lossy(out.as_bytes()).to_string();
             assert!(
-                text.contains("; the walk read 512 word(s) from Rsp and 27 of them named code, 0 of the 24 frame(s) this line prints guest"),
+                text.contains("; the walk read 512 word(s) from Rsp before it stopped at the end of its range, and 27 of them named code, 0 of the 24 frame(s) this line prints guest"),
                 "the scanned and found counts read: {text}"
             );
             assert!(
@@ -1192,14 +1286,19 @@ pub mod load {
                     (0x7ff6f0d31a20, Some(("p0_translate.exe", 0x11a20))),
                     (0x2433710a4f02, Some(("libc++_shared.so", 0x15b6c8))),
                 ],
-                4,
-                4096,
+                Walk {
+                    found: 4,
+
+                    scanned: 4096,
+
+                    stopped_at: None,
+                },
                 1,
                 MAX_LINES,
             );
             let text = String::from_utf8_lossy(out.as_bytes()).to_string();
             assert!(
-                text.contains("4 of them named code, 2 of the 4 frame(s) this line prints guest"),
+                text.contains("before it stopped at the end of its range, and 4 of them named code, 2 of the 4 frame(s) this line prints guest"),
                 "the guest count reads: {text}"
             );
         }
@@ -1218,8 +1317,11 @@ pub mod load {
                 &mut out,
                 0x1de7545be00,
                 &owners,
-                super::OVERFLOW_FRAMES,
-                4096,
+                Walk {
+                    found: super::OVERFLOW_FRAMES,
+                    scanned: 4096,
+                    stopped_at: None,
+                },
                 1,
                 MAX_LINES,
             );
@@ -1248,14 +1350,19 @@ pub mod load {
                     (0x7ffcdfa5fa54, Some(("ntdll.dll", 0x5fa54))),
                     (0x24337109bfb6, None),
                 ],
-                2,
-                4096,
+                Walk {
+                    found: 2,
+
+                    scanned: 4096,
+
+                    stopped_at: None,
+                },
                 1,
                 MAX_LINES,
             );
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: the stack overflowed at Rsp 0x1de7545be00, and the words above it that name code are: 0x7ffcdfa5fa54 [in ntdll.dll + 0x5fa54], 0x24337109bfb6 [in no module]; the walk read 4096 word(s) from Rsp and 2 of them named code, 0 of the 2 frame(s) this line prints guest; line 1 of at most 24, continued to the next handler\n"
+                "loader fault: the stack overflowed at Rsp 0x1de7545be00, and the words above it that name code are: 0x7ffcdfa5fa54 [in ntdll.dll + 0x5fa54], 0x24337109bfb6 [in no module]; the walk read 4096 word(s) from Rsp before it stopped at the end of its range, and 2 of them named code, 0 of the 2 frame(s) this line prints guest; line 1 of at most 24, continued to the next handler\n"
             );
         }
 
@@ -1264,10 +1371,21 @@ pub mod load {
         #[test]
         fn the_overflow_line_says_so_when_no_word_above_the_stack_names_code() {
             let mut out = Buffer::new();
-            load_overflow_line(&mut out, 0x1000, &[], 0, 4096, 2, MAX_LINES);
+            load_overflow_line(
+                &mut out,
+                0x1000,
+                &[],
+                Walk {
+                    found: 0,
+                    scanned: 4096,
+                    stopped_at: None,
+                },
+                2,
+                MAX_LINES,
+            );
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: the stack overflowed at Rsp 0x1000, and the words above it that name code are none: every word read there is data, not a return address; the walk read 4096 word(s) from Rsp and 0 of them named code, 0 of the 0 frame(s) this line prints guest; line 2 of at most 24, continued to the next handler\n"
+                "loader fault: the stack overflowed at Rsp 0x1000, and the words above it that name code are none: every word read there is data, not a return address; the walk read 4096 word(s) from Rsp before it stopped at the end of its range, and 0 of them named code, 0 of the 0 frame(s) this line prints guest; line 2 of at most 24, continued to the next handler\n"
             );
         }
 
@@ -1776,23 +1894,30 @@ pub mod win {
     /// (docs/DECISIONS.md entry 874).
     unsafe fn overflow_words(
         info: *mut ExceptionPointers,
-    ) -> ([usize; 2], [Option<usize>; OVERFLOW_FRAMES], usize, usize) {
+    ) -> (
+        [usize; 2],
+        [Option<usize>; OVERFLOW_FRAMES],
+        usize,
+        usize,
+        Option<usize>,
+    ) {
         let mut frames = [None; OVERFLOW_FRAMES];
         let mut omitted = 0usize;
         let mut scanned = 0usize;
         let mut registers = [0usize; 2];
         let context = unsafe { (*info).context } as *const u8;
         if context.is_null() {
-            return (registers, frames, omitted, scanned);
+            return (registers, frames, omitted, scanned, None);
         }
         // x64 CONTEXT: Rsp at 0x98, Rbp at 0xa0, read as values rather than interpreted.
         let rsp = unsafe { *(context.add(0x98) as *const usize) };
         let rbp = unsafe { *(context.add(0xa0) as *const usize) };
         registers = [rsp, rbp];
         if rsp == 0 {
-            return (registers, frames, omitted, scanned);
+            return (registers, frames, omitted, scanned, None);
         }
         let mut kept = 0;
+        let mut stopped_at = None;
         for index in 0..OVERFLOW_SCAN {
             let at = rsp + index * core::mem::size_of::<usize>();
             // The predicate is the module-level one, so the host that cuts the bundle tests the same condition the handler
@@ -1802,6 +1927,9 @@ pub mod win {
                 None => false,
             };
             if !can_read {
+                // The page, not the word: the walk stops at the first page that is not committed and readable, and the line
+                // says where, so a partial read is visible as one (docs/DECISIONS.md entry 879).
+                stopped_at = Some(at);
                 break;
             }
             let word = unsafe { *(at as *const usize) };
@@ -1818,7 +1946,7 @@ pub mod win {
                 }
             }
         }
-        (registers, frames, omitted, scanned)
+        (registers, frames, omitted, scanned, stopped_at)
     }
 
     /// What the page at `address` is, as `VirtualQuery` reports it, or `None` when the call itself failed.
@@ -1842,6 +1970,37 @@ pub mod win {
             written: *mut u32,
             overlapped: *mut core::ffi::c_void,
         ) -> i32;
+    }
+
+    /// The line buffer, outside the faulting stack.
+    ///
+    /// A 4096-byte local in a handler that is running because the stack ran out is the handler asking for the thing that just
+    /// ran out: on the runner the two rows that had printed a ten-frame overflow line stopped printing anything at all once
+    /// the buffer grew, which is a handler that faults while formatting the report of a fault (docs/DECISIONS.md entry 879).
+    /// One buffer serves every line the handler writes; a second thread that faults while it is held is refused rather than
+    /// racing, and a refused line is a missing line rather than a corrupt one.
+    static mut LINE_BUFFER: Buffer = Buffer::new();
+    static LINE_BUSY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+    fn line_buffer() -> Option<&'static mut Buffer> {
+        if LINE_BUSY.swap(true, core::sync::atomic::Ordering::Acquire) {
+            return None;
+        }
+        Some(unsafe { &mut *core::ptr::addr_of_mut!(LINE_BUFFER) })
+    }
+
+    fn line_buffer_release() {
+        LINE_BUSY.store(false, core::sync::atomic::Ordering::Release);
+    }
+
+    /// The stack pointer the handler is reading from, or `None` when the record carried no context.
+    unsafe fn handler_rsp(info: *mut ExceptionPointers) -> Option<usize> {
+        let context = unsafe { (*info).context } as *const u8;
+        if context.is_null() {
+            return None;
+        }
+        // x64 CONTEXT: Rsp at 0x98, the same slot `overflow_words` reads.
+        Some(unsafe { *(context.add(0x98) as *const usize) })
     }
 
     /// # Safety
@@ -1870,6 +2029,16 @@ pub mod win {
         };
         let (code, address, flags) =
             unsafe { ((*record).code, (*record).address as usize, (*record).flags) };
+        // Before it touches a frame or reads a word: the line that says the handler ran, on what, and from where. A record
+        // that does not begin with it is a handler that did not run, which is a different fact from a handler that ran and
+        // resolved nothing, and the four Windows reds could not tell them apart because both looked like an empty file
+        // (docs/DECISIONS.md entry 879).
+        if let Some(out) = line_buffer() {
+            let rsp = unsafe { handler_rsp(info) };
+            super::load::load_handler_line(out, code, address, rsp, line, MAX_LINES);
+            write_line_to_log(out);
+            line_buffer_release();
+        }
         let reported = unsafe { (*record).number_parameters } as usize;
         // From the raw parts rather than by indexing the dereferenced record: an implicit autoref of a dereferenced raw
         // pointer is what the Windows clippy refuses, and it is right to - the reference would outlive the guarantee that the
@@ -1877,9 +2046,11 @@ pub mod win {
         let information =
             unsafe { core::slice::from_raw_parts((*record).parameters.as_ptr(), reported.min(15)) };
         let owner = owner_of(address).or_else(|| owner_in_snapshot(address));
-        let mut out = Buffer::new();
+        let Some(out) = line_buffer() else {
+            return CONTINUE_SEARCH;
+        };
         load_fault_line(
-            &mut out,
+            out,
             super::load::Record {
                 code,
                 at: address,
@@ -1892,7 +2063,8 @@ pub mod win {
             line,
             MAX_LINES,
         );
-        write_line_to_log(&mut out);
+        write_line_to_log(out);
+        line_buffer_release();
         // The stack, resolved word by word, when there is a line left in the cap: a single word is not a caller, and the
         // one-word form produced a value in no module at all (docs/DECISIONS.md entry 781).
         let (registers, words) = unsafe { stack_words(info) };
@@ -1920,16 +2092,19 @@ pub mod win {
                         count += 1;
                     }
                 }
-                let mut out = Buffer::new();
+                let Some(out) = line_buffer() else {
+                    return CONTINUE_SEARCH;
+                };
                 super::load::load_stack_line(
-                    &mut out,
+                    out,
                     registers[0],
                     registers[1],
                     &kept[..count],
                     next,
                     MAX_LINES,
                 );
-                write_line_to_log(&mut out);
+                write_line_to_log(out);
+                line_buffer_release();
             }
         }
         // A stack overflow gets its own line, because the one above reads the words at Rsp and at an overflow those are the
@@ -1937,8 +2112,13 @@ pub mod win {
         // from Rsp and names the code it finds, which is the fact that says whether the descent was guest or host
         // (docs/DECISIONS.md entry 874).
         if code == super::STACK_OVERFLOW {
-            let (overflow_registers, overflow, overflow_omitted, overflow_scanned) =
-                unsafe { overflow_words(info) };
+            let (
+                overflow_registers,
+                overflow,
+                overflow_omitted,
+                overflow_scanned,
+                overflow_stopped,
+            ) = unsafe { overflow_words(info) };
             if let Some(next) = claim_line() {
                 let mut resolved: [(usize, Option<(String, usize)>); OVERFLOW_FRAMES] =
                     std::array::from_fn(|_| (0usize, None));
@@ -1962,17 +2142,23 @@ pub mod win {
                         count += 1;
                     }
                 }
-                let mut out = Buffer::new();
+                let Some(out) = line_buffer() else {
+                    return CONTINUE_SEARCH;
+                };
                 super::load::load_overflow_line(
-                    &mut out,
+                    out,
                     overflow_registers[0],
                     &kept[..count],
-                    count + overflow_omitted,
-                    overflow_scanned,
+                    super::load::Walk {
+                        found: count + overflow_omitted,
+                        scanned: overflow_scanned,
+                        stopped_at: overflow_stopped,
+                    },
                     next,
                     MAX_LINES,
                 );
-                write_line_to_log(&mut out);
+                write_line_to_log(out);
+                line_buffer_release();
             }
         }
         // What the registers held at the fault, when there is a line left in the cap: the stack says who called and this says
@@ -1981,9 +2167,12 @@ pub mod win {
         // (docs/DECISIONS.md entry 800).
         if let Some(next) = claim_line() {
             let args = unsafe { call_arguments(info) };
-            let mut out = Buffer::new();
-            super::load::load_call_line(&mut out, &args, address, next, MAX_LINES);
-            write_line_to_log(&mut out);
+            let Some(out) = line_buffer() else {
+                return CONTINUE_SEARCH;
+            };
+            super::load::load_call_line(out, &args, address, next, MAX_LINES);
+            write_line_to_log(out);
+            line_buffer_release();
         }
         // What the page the write was aimed at is, when there is a line left in the cap: the four Windows reds write into two
         // different kinds of address, and whether the destination is committed and read-only or not mapped at all is the fact
@@ -2000,14 +2189,19 @@ pub mod win {
                 let Some((state, protect, region)) = super::win::page_of(destination) else {
                     // The line is already taken, so it is written: a spent line with nothing to show for it is the defect this
                     // entry is about, one level down.
-                    let mut out = Buffer::new();
-                    super::load::load_page_unqueryable_line(&mut out, destination, next, MAX_LINES);
-                    write_line_to_log(&mut out);
+                    let Some(out) = line_buffer() else {
+                        return CONTINUE_SEARCH;
+                    };
+                    super::load::load_page_unqueryable_line(out, destination, next, MAX_LINES);
+                    write_line_to_log(out);
+                    line_buffer_release();
                     return CONTINUE_SEARCH;
                 };
-                let mut out = Buffer::new();
+                let Some(out) = line_buffer() else {
+                    return CONTINUE_SEARCH;
+                };
                 load_page_line(
-                    &mut out,
+                    out,
                     destination,
                     super::load::Page {
                         state,
@@ -2018,7 +2212,8 @@ pub mod win {
                     next,
                     MAX_LINES,
                 );
-                write_line_to_log(&mut out);
+                write_line_to_log(out);
+                line_buffer_release();
             }
         }
         CONTINUE_SEARCH

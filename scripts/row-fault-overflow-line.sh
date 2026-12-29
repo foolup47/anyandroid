@@ -22,10 +22,41 @@ out=$(cargo test -p anyandroid-native --lib fault 2>&1) || { printf '%s\n' "$out
 # failed and that every case this row is about is present by name.
 grep -qE 'test result: ok\. [0-9]+ passed; 0 failed' <<< "$out" || { printf '%s\n' "$out"; echo "fault overflow: the module's tests did not all pass on this host"; exit 1; }
 listed=$(cargo test -p anyandroid-native --lib fault -- --list 2>&1) || { printf '%s\n' "$listed"; echo "fault overflow: the module's cases could not be listed"; exit 1; }
-for case in the_overflow_line_names_each_frame_and_the_side_it_is_on the_overflow_line_says_so_when_no_word_above_the_stack_names_code the_overflow_line_counts_the_frames_it_does_not_print every_frame_the_walk_keeps_fits_the_buffer_with_the_longest_owner the_overflow_line_names_the_guest_frames_among_the_printed_ones the_overflow_line_keeps_its_tail_when_the_frames_do_not_fit a_committed_readable_page_is_readable an_uncommitted_page_is_not_readable a_noaccess_page_is_not_readable a_guard_page_is_not_readable_whatever_its_protection; do
+for case in the_overflow_line_names_each_frame_and_the_side_it_is_on the_overflow_line_says_so_when_no_word_above_the_stack_names_code the_overflow_line_counts_the_frames_it_does_not_print every_frame_the_walk_keeps_fits_the_buffer_with_the_longest_owner the_handler_line_names_the_exception_the_address_and_the_stack_pointer the_overflow_line_names_the_guest_frames_among_the_printed_ones the_overflow_line_keeps_its_tail_when_the_frames_do_not_fit a_committed_readable_page_is_readable an_uncommitted_page_is_not_readable a_noaccess_page_is_not_readable a_guard_page_is_not_readable_whatever_its_protection; do
   grep -q "$case" <<< "$listed" || { printf '%s\n' "$listed"; echo "fault overflow: $case is not among the module's cases"; exit 1; }
 done
 source=crates/native/src/fault.rs
+# The handler line is the first thing a record carries, and the check that holds it has to red when it is absent: an empty
+# record and a record whose walk resolved nothing are the same file today, and that is how four rows failed with "the handler
+# wrote no line" and no exception code between them (docs/DECISIONS.md entry 879).
+classify_record() {
+  first=$(head -1 "$1" 2>/dev/null || true)
+  case "$first" in
+    "loader fault: the handler ran on exception 0x"*)
+      if grep -q 'before it stopped at the end of its range' "$1"; then echo full; else echo partial; fi ;;
+    *) echo "no handler" ;;
+  esac
+}
+scratch=$(mktemp -d)
+: > "$scratch/empty"
+printf '%s\n' "loader fault: the handler ran on exception 0xc00000fd at 0x7ff73950dcd4, reading Rsp 0x1de7545be00; line 1 of at most 24, continued to the next handler" > "$scratch/partial"
+printf '%s\n' "loader fault: the handler ran on exception 0xc00000fd at 0x7ff73950dcd4, reading Rsp 0x1de7545be00; line 1 of at most 24, continued to the next handler" "loader fault: the stack overflowed at Rsp 0x1de7545be00, and the words above it that name code are: 0x1 [in ntdll.dll + 0x1]; the walk read 4096 word(s) from Rsp before it stopped at the end of its range, and 1 of them named code, 0 of the 1 frame(s) this line prints guest; line 2 of at most 24, continued to the next handler" > "$scratch/full"
+if [ "$(classify_record "$scratch/empty")" != "no handler" ]; then
+  echo "fault overflow: an empty record was not read as a handler that did not run, which is the failure this row exists for" >&2; failures=$((failures + 1))
+else
+  echo "fault overflow: an empty record reads as a handler that did not run rather than as a walk that resolved nothing"
+fi
+if [ "$(classify_record "$scratch/partial")" != "partial" ]; then
+  echo "fault overflow: a record whose walk stopped early was read as $(classify_record "$scratch/partial") rather than a partial read" >&2; failures=$((failures + 1))
+else
+  echo "fault overflow: a record whose walk stopped early reads as a partial read, not as a complete one"
+fi
+if [ "$(classify_record "$scratch/full")" != "full" ]; then
+  echo "fault overflow: a complete record was not read as full" >&2; failures=$((failures + 1))
+else
+  echo "fault overflow: a record whose walk reached the end of its range reads as full"
+fi
+rm -rf "$scratch"
 grep -q 'code == super::STACK_OVERFLOW' "$source" || { echo "fault overflow: the handler does not branch on the overflow code, so the walk would run for every exception"; exit 1; }
 grep -q 'fn overflow_words' "$source" || { echo "fault overflow: the module carries no overflow walk"; exit 1; }
 grep -q 'super::readable' "$source" || { echo "fault overflow: the walk does not call the module-level guard predicate, so the condition the tests hold is not the one the handler applies"; exit 1; }
