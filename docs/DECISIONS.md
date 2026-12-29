@@ -40589,3 +40589,46 @@ translator_accepted 2581600
 Executable tree: `1e8b48670dafc2c1` over 1196 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 851. One line per address from the mutex trace, and the relocation trace moved onto the rows that read it
+
+**1. What the trace bought, and what it cost.** The trace named the caller. The destination is `libc++_shared` base + 0xfbe00, the loader calls `DT_INIT_ARRAY entry 0 of 1` at base + 0xfbef0, and the next line is the mutex trace on base + 0xfbe00: the library's initialiser hands the shim a pointer exactly 0xf0 bytes before itself, and no relocation wrote it into any slot because it is computed in that code. That is a region a reader can disassemble without a run, and the verifier is doing that from the pinned APK. What the trace also did was change the run's character: two rows that had failed in seconds died on the 600s budget with no output, and `row-guard-null-repro` went from forty clean attempts to red on attempt 1. A run where the evidence costs the rows their own failure messages is worse than no evidence, so this cut narrows both instruments rather than removing either.
+
+**2. The mutex trace prints one line per distinct address.** `trace_mutex` now holds a process-wide set of the addresses it has already described and returns on a repeat, so a lock called a thousand times on one mutex prints once. The not-writable sentence is inside that gate too, because it is a statement about the address and not about the call. What the line carries is unchanged and is exactly what the reds needed: the address, the module that owns it, the offset into that module, the protection committed there, and the digest of the file the mapping names. The row that keeps this honest gained a case: it locks and unlocks the same buffer twice and requires exactly one line naming that address, so the trace is per address by test rather than by comment. The case can fail: with the dedupe gated off in the shim, the row reds naming four lines for one address.
+
+**3. The relocation trace is moved off the job and onto the two rows that need it.** `ANYANDROID_TRACE_RELOC` was set at job level in `gate-windows`, where it printed 20097 relocation lines into every row that ran, including rows that neither read a relocation nor faulted. It is now set where the question is asked: on both branches of `run_example` in `scripts/row-luanti-value-host.sh`, and on the three loads in `scripts/row-p0-control-stops.sh` that already set it. The workflow keeps the mutex trace at job level, because that trace is now bounded by the number of distinct addresses a run touches, and a comment says where the relocation trace went and why it is not there.
+
+**4. What this cut does not settle about the guard.** `row-guard-null-repro` skips on Linux with its own reason, so the red it took on the last Windows run cannot be reproduced or cleared here. What changed is the volume of stderr the run produces, which is the plausible cause and not a demonstrated one: the row that reds on attempt 1 on a host where it was green for forty attempts outranks the translator work if it persists, and the next Windows run is the one that answers it. Saying that it is fixed would be a claim this host cannot make.
+
+**5. The pass.** The tree changed in four files: the shim's trace, its row, the luanti row's environment, and the workflow's comment. 226 rows over 7 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row` in the log.
+
+**6. The diff, as files and line counts.** The diff is taken against fbfb474dcc0d3d9b55760897d0de75215ff44b0c: `.github/workflows/native-loader.yml` 4 added, 5 deleted, `crates/shim/src/pthread.rs` 15 added, 0 deleted, `docs/DECISIONS.md` 43 added, 0 deleted, `scripts/row-luanti-value-host.sh` 4 added, 2 deleted, `scripts/row-mutex-trace.sh` 10 added, 0 deleted. That is all 5 file(s) the cut touches: the record, the shim's trace, the two rows that read it, and the workflow whose comment says where the relocation trace went.
+
+**What this entry does not establish.** That the guard's red is gone: it cannot be observed on this host, and the next Windows run is the one that answers it. That the initialiser's pointer is understood: the region is named and the disassembly is the verifier's, and this cut changes nothing about it. And that the relocation trace is cheap on the two rows that now carry it: it is the same 20097 lines on a row that reads them, which is the point, and a row that times out under it would put the trace behind a run that prints once rather than on every row that faults.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `01c6ae19e3177513` over 1196 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

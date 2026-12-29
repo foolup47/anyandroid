@@ -48,6 +48,11 @@ try:
     address = ctypes.addressof(word)
     library.pthread_mutex_lock(ctypes.byref(word))
     library.pthread_mutex_unlock(ctypes.byref(word))
+    # A second lock and unlock on the same address, so the row proves the trace prints one line per distinct address
+    # rather than one per call: a per-call trace is what buried the evidence and cost two rows their output on the run
+    # that carried it (docs/DECISIONS.md entry 851).
+    library.pthread_mutex_lock(ctypes.byref(word))
+    library.pthread_mutex_unlock(ctypes.byref(word))
 finally:
     os.dup2(saved, 2)
     os.close(handle)
@@ -68,6 +73,11 @@ with open("/proc/self/maps") as maps:
         sys.exit(1)
 
 text = open(capture).read()
+named = [line for line in text.splitlines() if ("%#x" % address) in line]
+if len(named) != 1:
+    print("mutex trace: FAILED: %d line(s) name %#x, and the trace must print one line per distinct address rather than one per call" % (len(named), address))
+    sys.exit(1)
+print("mutex trace: two locks on the same address printed one line, so the trace is per distinct address and not per call")
 print("mutex trace: the process's map says %s + %#x, %s" % expected)
 for line in text.splitlines():
     print("mutex trace: the shim said: " + line)

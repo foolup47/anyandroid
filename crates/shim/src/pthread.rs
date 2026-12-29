@@ -119,6 +119,21 @@ fn trace_mutex(what: &str, m: *mut Mutex) {
         return;
     }
     let address = m as usize;
+    // One line per distinct address, and the not-writable sentence once for that address: the trace exists to answer
+    // "where did this pointer come from", and a line per lock call buries the answer in volume. The run that carried it
+    // per call lost two rows to the 600s budget with no output at all, which is the opposite of evidence
+    // (docs/DECISIONS.md entry 851).
+    static SEEN: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+    {
+        let mut seen = match SEEN.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if seen.contains(&address) {
+            return;
+        }
+        seen.push(address);
+    }
     let described = describe_address(address);
     // The not-writable line is outside the branch that names a module on purpose. It sat inside it once, which made it
     // unreachable on every host whose lookup answered nothing - the line that says "this is not a mutex" could not fire

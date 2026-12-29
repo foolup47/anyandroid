@@ -387,10 +387,12 @@ export ANYANDROID_ZLIB=$zlib
 run_example() {
   local label=$1 shimfile=$2
   rc=0
+  # The relocation trace is set here and not on the job: it printed 20097 lines on the last run, which turned the bench row
+  # into a silence with no output of its own, and this row is one of the two that need it (docs/DECISIONS.md entry 851).
   if [ -n "$shimfile" ]; then
-    out=$(ANYANDROID_SHIM="$shimfile" cargo run -q -p anyandroid-native --example luanti_value -- "$luanti" "$text_vaddr" "$text_size" 2>&1) || rc=$?
+    out=$(ANYANDROID_SHIM="$shimfile" ANYANDROID_TRACE_RELOC=1 cargo run -q -p anyandroid-native --example luanti_value -- "$luanti" "$text_vaddr" "$text_size" 2>&1) || rc=$?
   else
-    out=$(cargo run -q -p anyandroid-native --example luanti_value -- "$luanti" "$text_vaddr" "$text_size" 2>&1) || rc=$?
+    out=$(ANYANDROID_TRACE_RELOC=1 cargo run -q -p anyandroid-native --example luanti_value -- "$luanti" "$text_vaddr" "$text_size" 2>&1) || rc=$?
   fi
   # The image this row runs is built here, so its map is placed here rather than by another row's instrument: a fault
   # record's `luanti_value.exe + 0x...` has to resolve whether or not the row that places a map for its own image ran in
