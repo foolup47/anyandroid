@@ -41673,3 +41673,49 @@ translator_accepted 2581600
 Executable tree: `c1994c4a7f130d52` over 1214 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 877. The overflow walk reads thirty-two kilobytes and says how many of its frames are the guest's.
+
+**1. What the ten-frame line could not answer.** On the runner's two records the line printed ntdll, p0_translate.exe and anyandroid_shim.dll with one recurring guest offset between them - `libc++_shared.so + 0x15b6c8` at frames 3, 7 and 9 on the bench record and twice on the ceiling record - and then dropped 91 and 77 frames. That is one guest offset seen through the translator's frames, which leaves two different defects behind one line: the guest's own frames sit below the translator and the cut landed too early to reach them, or the translator is recursing on itself and the guest's frames are not on the stack at all. The first is a walk that stops too soon; the second is a translator bug. A wider walk has to tell them apart rather than print more of the same.
+
+**2. The widening.** `OVERFLOW_FRAMES` is 24 and `OVERFLOW_SCAN` is 4096: thirty-two kilobytes of stack read from Rsp, which is more than a recursion of this shape puts between two calls, and 24 frames kept, which is what the buffer holds with the longest owner a Windows path can be. The two constants moved out of the Windows-only module into `load`, where the line's format lives, so a host that cannot run a vectored handler still measures the numbers that shape the line: the Windows module imports them rather than declaring its own.
+
+**3. The two numbers that keep the dropped count honest.** The dropped count was the walk's own subtraction, and nothing recorded what it had read to produce it. The line now states both: how many words the walk read from Rsp, and how many of them named code, so a reader can hold the pair against each other instead of trusting the subtraction. `overflow_words` returns the scanned count with the frames, and the case that holds the count passes 27 found over 512 read and asserts the tail verbatim.
+
+**4. The guest count, by name.** `side_of` reads a module path for the side it is on - `.so` and `.so.` are the guest's images, `.dll` and `.exe` are the host's, anything else is `Unknown` rather than guessed - and the line states how many of the frames it prints are on the guest's side. The row requires that phrase by name, because a line of host frames is complete and useless: the shape a widening bug takes is a full line that never reaches the guest. `the_overflow_line_names_the_guest_frames_among_the_printed_ones` puts two `libc++_shared.so` frames between ntdll and p0_translate.exe and asserts `2 of the 4 frame(s) this line prints guest`.
+
+**5. The tail is guaranteed, not likely.** The buffer is 4096 bytes now, and the overflow line reserves its tail before it writes a single frame: each frame's text is built first, its length known, and the number of frames printed is chosen so that the frames and the tail both fit. A line that runs out of room drops frames and still ends in a newline with the count of what it did not print. `the_overflow_line_keeps_its_tail_when_the_frames_do_not_fit` gives 24 frames a 190-byte owner each, which cannot fit, and holds the newline, the tail and the dropped count. `every_frame_the_walk_keeps_fits_the_buffer_with_the_longest_owner` holds the other side: at the longest owner a real Windows path produces, all 24 frames reach the line.
+
+**6. The wording the last entry left open.** Entry 876's section 2 wrote the alignment assertion as `addr_of!(anyandroid_trace_probe_seen) % 8 == 0`; the file holds `let seen_at = ...; assert_eq!(seen_at % 8, ...)` - the same fact, the pointer's address bound to a local and then asserted, not `addr_of!` written inline. The shipped entry's sentence is a paraphrase of the file rather than a quote from it, and this is the sentence that says so.
+
+**7. The gate.** 234 rows, 8 chunks, no failure, four skips - `guard-null-repro`, `shim windows census`, `windows guest`, `shim host names` - and no `last complete row`; the eight markers name one tree and one record, and that tree is written once, at the foot of this entry. The code gate ran before this paragraph was added and docs/DECISIONS.md is excluded from the executable tree, so the markers name the same tree the commit ships; the record hash in them can predate a docs-only recut, and the record gate's own marker is the one that names the shipped record.
+
+**8. The diff, as files and line counts.** The diff is taken against fbc4dda9ffa43710b9f9db0c22b094f8c8fa1776: `crates/native/src/fault.rs` 218 added, 60 deleted, `docs/DECISIONS.md` 46 added, 0 deleted, `scripts/row-fault-overflow-line.sh` 7 added, 2 deleted. That is all 3 file(s) the cut touches: the wider walk and the counts it states, the row that requires the guest count by name, and this record.
+
+**What this entry does not establish.** That the walk finds the guest's frames on a real overflow: this host cannot overflow a stack, so every case here feeds the line frames it was given, and whether 24 frames and thirty-two kilobytes reach the guest is the next gate-windows run's measurement. That 24 frames are enough: 32 kilobytes is more stack than this recursion shape puts between two calls on the evidence of one record pair, and a translator that recurses deeper would need a wider read, which the omitted count will say. And that `side_of` places every module: it reads a name, not an image, so a guest image that does not end in `.so` is `Unknown` and is counted as neither side.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Executable tree: `e74f50f9e4a24082` over 1214 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

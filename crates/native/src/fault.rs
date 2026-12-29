@@ -18,13 +18,14 @@ pub const PREFIX: &str = "jni: fault: ";
 
 /// A fixed buffer a handler can write into without touching the heap. Text past its end is dropped.
 ///
-/// The capacity is 2048, and that is a measurement rather than a round number. The overflow line prints ten frames, each
-/// with its owner: a Windows module path is the longest owner there is - `C:\Windows\SYSTEM32\ntdll.dll` is 31 bytes and a
-/// scratch path under a user profile runs past 80 - so ten frames cost up to 900 bytes with their offsets, and the sentence
-/// around them about 150. At 512 the line was cut mid-token and the next line was written onto its end, which is what the
-/// runner reported as `0x151abcloader fault: ...`: a line that cannot hold what it promises (docs/DECISIONS.md entry 875).
-/// Two bytes are held back so the newline always fits, because a line without one is a line the next one joins.
-pub const CAPACITY: usize = 2048;
+/// The capacity is 4096, and that is a measurement rather than a round number. The overflow line prints up to
+/// `OVERFLOW_FRAMES` frames, each with its owner: a Windows module path is the longest owner there is - a scratch path under
+/// a user profile runs past 100 - so 24 frames cost up to 3,700 bytes with their offsets and separators, and the sentence
+/// around them about 300. At 512 the line was cut mid-token and the next line was written onto its end, which is what the
+/// runner reported as `0x151abcloader fault: ...` (docs/DECISIONS.md entry 875); at 2048 the same cut would have come back at
+/// 24 frames. Two bytes are held back so the newline always fits, and the tail is reserved before any frame is written, so
+/// the count of unprinted frames survives a line that runs out of room (docs/DECISIONS.md entry 877).
+pub const CAPACITY: usize = 4096;
 /// The bytes a write leaves free, so the terminating newline always has somewhere to go.
 const RESERVED: usize = 2;
 pub struct Buffer {
@@ -42,6 +43,11 @@ impl Buffer {
     /// The bytes to write, always ending in one newline: a line that is cut is a line the next one joins, and the runner
     /// saw exactly that - `0x151abcloader fault:` - when the overflow line filled the buffer before its own `writeln!`
     /// (docs/DECISIONS.md entry 875).
+    /// The bytes a writer may still use without eating the reserved newline. A writer that reserves its tail against this
+    /// number writes that tail whatever came before it (docs/DECISIONS.md entry 877).
+    pub fn remaining(&self) -> usize {
+        self.bytes.len().saturating_sub(self.len + RESERVED)
+    }
     pub fn as_bytes(&mut self) -> &[u8] {
         // The reserved bytes are why this cannot run out of room: a buffer full to its last byte would leave the newline
         // out, and the next line would be written onto this one's end.
@@ -312,7 +318,8 @@ mod tests {
 /// handler prints is built by [`load_fault_line`], which is pure and has a test in this file: the format is checked where the
 /// bundle is cut, which is not where the handler runs.
 pub mod load {
-    use super::{access_kind, ACCESS_VIOLATION};
+    use super::{access_kind, Buffer, ACCESS_VIOLATION};
+    use std::fmt::Write;
 
     /// The record's facts the line reports, in one value: the code, the address the exception names, and the
     /// `ExceptionInformation` words the record says are valid. Grouped because they are one thing - the record - and because a
@@ -474,6 +481,38 @@ pub mod load {
         );
     }
 
+    /// How many code-naming frames the overflow walk keeps, and how many words it reads to find them. The ten-frame cut put
+    /// the translator's own frames in the line and stopped before the guest's: on the runner's two records the walk printed
+    /// ntdll, p0_translate.exe and anyandroid_shim.dll with one recurring guest offset between them, and dropped 91 and 77
+    /// more, which cannot say whether the guest's frames sit below the translator or the translator is recursing on itself.
+    /// Twenty-four frames fit the buffer with their owners, and 4,096 words is 32 kilobytes of stack, which is more than a
+    /// recursion of this shape puts between two calls (docs/DECISIONS.md entry 877).
+    pub const OVERFLOW_FRAMES: usize = 24;
+    pub const OVERFLOW_SCAN: usize = 4096;
+
+    /// Which side of the emulation a module path is on, as far as its name says.
+    ///
+    /// The guest's own images are the Android shared objects it loads; the host's are the Windows modules that carry them.
+    /// A path is all the walk has, so this is a reading of the name rather than of the image, and it says so: a name that is
+    /// neither is `Unknown` rather than guessed (docs/DECISIONS.md entry 877).
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Side {
+        Guest,
+        Host,
+        Unknown,
+    }
+
+    pub fn side_of(path: &str) -> Side {
+        let lower = path.to_ascii_lowercase();
+        if lower.ends_with(".so") || lower.contains(".so.") {
+            Side::Guest
+        } else if lower.ends_with(".dll") || lower.ends_with(".exe") {
+            Side::Host
+        } else {
+            Side::Unknown
+        }
+    }
+
     /// The line a stack overflow gets: where the stack ran out, and the words above it that name code.
     ///
     /// Why its own line: on 0xc00000fd the ordinary stack line is the one that cannot help. It reads the eight words at Rsp,
@@ -483,18 +522,72 @@ pub mod load {
     /// was on: guest image, host module, or neither (docs/DECISIONS.md entry 874).
     ///
     /// The frames are capped by the caller, not here, and the count it found comes with them: this function prints what it
-    /// was given and subtracts to say how many it did not print. The subtraction lives here rather than at the call site so
+    /// was given and subtracts to say how many it did not print. Two numbers beside that one keep the subtraction honest:
+    /// how many words the walk read from Rsp, and how many of the printed frames are on the guest's side. A count of dropped
+    /// frames that only the walk itself produced is a number nothing else checks, which is how a widening that prints host
+    /// frames and calls the line complete would pass (docs/DECISIONS.md entry 877). The subtraction lives here rather than at the call site so
     /// there is one number to get wrong instead of two - a dropped count computed by the caller is a count nothing on a host
     /// without a stack overflow can hold, which is how the first version of this shipped with the branch never run
     /// (docs/DECISIONS.md entry 875).
     pub fn load_overflow_line(
-        out: &mut impl std::fmt::Write,
+        out: &mut Buffer,
         rsp: usize,
         frames: &[(usize, Option<(&str, usize)>)],
         frames_found: usize,
+        scanned: usize,
         line: usize,
         cap: usize,
     ) {
+        // Each frame is built once, so its length is known before anything is written: the tail below is reserved against
+        // the buffer's remaining room rather than hoped into it (docs/DECISIONS.md entry 877).
+        let mut pieces: Vec<String> = Vec::with_capacity(frames.len());
+        for (index, (word, owner)) in frames.iter().enumerate() {
+            let mut piece = String::new();
+            let _ = write!(piece, "{} 0x{word:x}", if index == 0 { ":" } else { "," });
+            match owner {
+                Some((path, offset)) => {
+                    let _ = write!(piece, " [in {path} + 0x{offset:x}]");
+                }
+                None => {
+                    let _ = write!(piece, " [in no module]");
+                }
+            }
+            pieces.push(piece);
+        }
+        // How many frames this line prints, chosen so that the frames and the tail both fit: the tail carries the count of
+        // frames the walk found and this line does not print, so a line that dropped frames without saying so reads as the
+        // end of the stack (docs/DECISIONS.md entry 877).
+        let mut printed = pieces.len();
+        let mut tail = String::new();
+        loop {
+            let guest = frames[..printed]
+                .iter()
+                .filter(
+                    |(_, owner)| matches!(owner, Some((path, _)) if side_of(path) == Side::Guest),
+                )
+                .count();
+            let omitted = frames_found.saturating_sub(printed);
+            tail.clear();
+            let _ = write!(
+                tail,
+                "; the walk read {scanned} word(s) from Rsp and {frames_found} of them named code, {guest} of the {printed} frame(s) this line prints guest"
+            );
+            if omitted > 0 {
+                let _ = write!(
+                    tail,
+                    ", and {omitted} more frame(s) this line does not print"
+                );
+            }
+            let _ = writeln!(
+                tail,
+                "; line {line} of at most {cap}, continued to the next handler"
+            );
+            let frames_len: usize = pieces[..printed].iter().map(|piece| piece.len()).sum();
+            if out.remaining() >= frames_len + tail.len() || printed == 0 {
+                break;
+            }
+            printed -= 1;
+        }
         let _ = write!(
             out,
             "loader fault: the stack overflowed at Rsp 0x{rsp:x}, and the words above it that name code are"
@@ -504,32 +597,13 @@ pub mod load {
                 out,
                 " none: every word read there is data, not a return address"
             );
+        } else if printed == 0 {
+            let _ = write!(out, " none printed: this line had room for none of them");
         }
-        for (index, (word, owner)) in frames.iter().enumerate() {
-            let _ = write!(out, "{} 0x{word:x}", if index == 0 { ":" } else { "," });
-            match owner {
-                Some((path, offset)) => {
-                    let _ = write!(out, " [in {path} + 0x{offset:x}]");
-                }
-                None => {
-                    let _ = write!(out, " [in no module]");
-                }
-            }
+        for piece in pieces.iter().take(printed) {
+            let _ = out.write_str(piece);
         }
-        // Frames the walk found and this line does not print are counted rather than dropped: a line that stops without
-        // saying so reads as the end of the stack, and the subtraction is here so the caller cannot pass a number that
-        // disagrees with the frames beside it (docs/DECISIONS.md entry 875).
-        let omitted = frames_found.saturating_sub(frames.len());
-        if omitted > 0 {
-            let _ = write!(
-                out,
-                ", and {omitted} more frame(s) this line does not print"
-            );
-        }
-        let _ = writeln!(
-            out,
-            "; line {line} of at most {cap}, continued to the next handler"
-        );
+        let _ = out.write_str(&tail);
     }
 
     /// The caller's line: the address the faulting function returns to, resolved the same way the faulting address is.
@@ -1039,18 +1113,26 @@ pub mod load {
             );
         }
 
-        // The worst case the overflow line has to hold: ten frames, each with a Windows module path for its owner, and the
-        // sentence around them. The runner's line was cut at six frames in a 512-byte buffer, which is what a number nobody
-        // measured buys (docs/DECISIONS.md entry 875).
+        // The worst case the overflow line has to hold: every frame the walk keeps, each with a Windows module path for its
+        // owner, and the sentence around them. The runner's line was cut at six frames in a 512-byte buffer, and the same cut
+        // would have come back at the frame count this case measures (docs/DECISIONS.md entries 875 and 877).
         #[test]
-        fn ten_frames_with_the_longest_owner_still_fit_the_buffer() {
+        fn every_frame_the_walk_keeps_fits_the_buffer_with_the_longest_owner() {
             let long = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\anyandroid\\build\\shim\\target\\x86_64\\anyandroid_shim.dll";
             let mut owners = Vec::new();
-            for _ in 0..10 {
+            for _ in 0..super::OVERFLOW_FRAMES {
                 owners.push((0x7ffcdfa5fa54usize, Some((long, 0x5fa54usize))));
             }
             let mut out = Buffer::new();
-            load_overflow_line(&mut out, 0x1de7545be00, &owners, 10, 1, MAX_LINES);
+            load_overflow_line(
+                &mut out,
+                0x1de7545be00,
+                &owners,
+                super::OVERFLOW_FRAMES,
+                4096,
+                1,
+                MAX_LINES,
+            );
             let bytes = out.as_bytes();
             assert_eq!(
                 *bytes.last().unwrap(),
@@ -1059,27 +1141,100 @@ pub mod load {
             );
             assert!(
                 bytes.len() < crate::fault::CAPACITY,
-                "ten frames at {} bytes an owner printed {} bytes, which is at the buffer's limit",
+                "{} frames at {} bytes an owner printed {} bytes, which is at the buffer's limit",
+                super::OVERFLOW_FRAMES,
                 long.len(),
                 bytes.len()
             );
-            assert_eq!(String::from_utf8_lossy(bytes).matches("[in ").count(), 10);
+            assert_eq!(
+                String::from_utf8_lossy(bytes).matches("[in ").count(),
+                super::OVERFLOW_FRAMES,
+                "every frame the walk keeps has to reach the line"
+            );
         }
 
-        // The only case that runs the dropped-frame branch on a host that never overflows a stack: thirteen found, ten
-        // printed, and the tail asserted verbatim. An off-by-one in either direction reds it, which is what the first
-        // version of this line needed and did not have (docs/DECISIONS.md entry 875).
+        // The dropped-frame branch, on a host that never overflows a stack: frames the walk found beyond the ones printed are
+        // counted rather than dropped, and the count is beside the number of words the walk read, so a reader can hold the
+        // two against each other instead of trusting the subtraction (docs/DECISIONS.md entries 875 and 877).
         #[test]
         fn the_overflow_line_counts_the_frames_it_does_not_print() {
-            let owners: Vec<(usize, Option<(&str, usize)>)> = (0..10)
+            let owners: Vec<(usize, Option<(&str, usize)>)> = (0..super::OVERFLOW_FRAMES)
                 .map(|i| (0x1000 + i * 8, Some(("ntdll.dll", i))))
                 .collect();
             let mut out = Buffer::new();
-            load_overflow_line(&mut out, 0x1de7545be00, &owners, 13, 2, MAX_LINES);
+            load_overflow_line(&mut out, 0x1de7545be00, &owners, 27, 512, 2, MAX_LINES);
             let text = String::from_utf8_lossy(out.as_bytes()).to_string();
+            assert!(
+                text.contains("; the walk read 512 word(s) from Rsp and 27 of them named code, 0 of the 24 frame(s) this line prints guest"),
+                "the scanned and found counts read: {text}"
+            );
             assert!(
                 text.contains(", and 3 more frame(s) this line does not print; line 2 of at most 24, continued to the next handler\n"),
                 "the tail reads: {text}"
+            );
+        }
+
+        // The question a wider walk is for: are the guest's own frames in the line, or is every printed frame on the host's
+        // side? A line of host frames is complete and useless, so the count of guest frames is stated by name and the case
+        // that holds it counts the same list the line printed (docs/DECISIONS.md entry 877).
+        #[test]
+        fn the_overflow_line_names_the_guest_frames_among_the_printed_ones() {
+            let mut out = Buffer::new();
+            load_overflow_line(
+                &mut out,
+                0x1de7545be00,
+                &[
+                    (
+                        0x7ffcdfa5fa54,
+                        Some(("C:\\Windows\\SYSTEM32\\ntdll.dll", 0x5fa54)),
+                    ),
+                    (0x24337109bfb6, Some(("libc++_shared.so", 0x15b6c8))),
+                    (0x7ff6f0d31a20, Some(("p0_translate.exe", 0x11a20))),
+                    (0x2433710a4f02, Some(("libc++_shared.so", 0x15b6c8))),
+                ],
+                4,
+                4096,
+                1,
+                MAX_LINES,
+            );
+            let text = String::from_utf8_lossy(out.as_bytes()).to_string();
+            assert!(
+                text.contains("4 of them named code, 2 of the 4 frame(s) this line prints guest"),
+                "the guest count reads: {text}"
+            );
+        }
+
+        // The tail is reserved rather than hoped into: with more frame text than the buffer holds, the line prints the frames
+        // that fit, still ends in a newline, and still carries the count of the ones it did not print (docs/DECISIONS.md
+        // entry 877).
+        #[test]
+        fn the_overflow_line_keeps_its_tail_when_the_frames_do_not_fit() {
+            let long = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\anyandroid\\build\\shim\\target\\x86_64\\a_very_long_module_name_for_this_case_only_padded_out_so_that_twenty_four_of_them_cannot_fit_the_buffer_at_all.dll";
+            let owners: Vec<(usize, Option<(&str, usize)>)> = (0..super::OVERFLOW_FRAMES)
+                .map(|i| (0x7ffcdfa5fa54 + i * 8, Some((long, 0x5fa54usize))))
+                .collect();
+            let mut out = Buffer::new();
+            load_overflow_line(
+                &mut out,
+                0x1de7545be00,
+                &owners,
+                super::OVERFLOW_FRAMES,
+                4096,
+                1,
+                MAX_LINES,
+            );
+            let text = String::from_utf8_lossy(out.as_bytes()).to_string();
+            assert!(
+                text.ends_with("continued to the next handler\n"),
+                "the tail reads: {text}"
+            );
+            assert!(
+                text.contains("more frame(s) this line does not print"),
+                "a line that dropped frames has to say so: {text}"
+            );
+            assert!(
+                text.matches("[in ").count() < super::OVERFLOW_FRAMES,
+                "this case is only a case if the buffer could not hold every frame: {text}"
             );
         }
 
@@ -1094,12 +1249,13 @@ pub mod load {
                     (0x24337109bfb6, None),
                 ],
                 2,
+                4096,
                 1,
                 MAX_LINES,
             );
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: the stack overflowed at Rsp 0x1de7545be00, and the words above it that name code are: 0x7ffcdfa5fa54 [in ntdll.dll + 0x5fa54], 0x24337109bfb6 [in no module]; line 1 of at most 24, continued to the next handler\n"
+                "loader fault: the stack overflowed at Rsp 0x1de7545be00, and the words above it that name code are: 0x7ffcdfa5fa54 [in ntdll.dll + 0x5fa54], 0x24337109bfb6 [in no module]; the walk read 4096 word(s) from Rsp and 2 of them named code, 0 of the 2 frame(s) this line prints guest; line 1 of at most 24, continued to the next handler\n"
             );
         }
 
@@ -1108,10 +1264,10 @@ pub mod load {
         #[test]
         fn the_overflow_line_says_so_when_no_word_above_the_stack_names_code() {
             let mut out = Buffer::new();
-            load_overflow_line(&mut out, 0x1000, &[], 0, 2, MAX_LINES);
+            load_overflow_line(&mut out, 0x1000, &[], 0, 4096, 2, MAX_LINES);
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: the stack overflowed at Rsp 0x1000, and the words above it that name code are none: every word read there is data, not a return address; line 2 of at most 24, continued to the next handler\n"
+                "loader fault: the stack overflowed at Rsp 0x1000, and the words above it that name code are none: every word read there is data, not a return address; the walk read 4096 word(s) from Rsp and 0 of them named code, 0 of the 0 frame(s) this line prints guest; line 2 of at most 24, continued to the next handler\n"
             );
         }
 
@@ -1365,7 +1521,10 @@ pub mod load {
 /// table stay testable on a host that cannot run a vectored handler.
 #[cfg(windows)]
 pub mod win {
-    use super::load::{claim_line, load_fault_line, load_page_line, owner_of, MAX_LINES};
+    use super::load::{
+        claim_line, load_fault_line, load_page_line, owner_of, MAX_LINES, OVERFLOW_FRAMES,
+        OVERFLOW_SCAN,
+    };
     use super::Buffer;
 
     #[repr(C)]
@@ -1553,11 +1712,6 @@ pub mod win {
     /// How many words off the stack are reported. Four is enough to see a return address and its neighbours, and few enough
     /// that the line stays one line.
     const STACK_WORDS: usize = 8;
-    /// How many code-naming frames the overflow walk keeps, and how many words it reads to find them. Ten frames fit the
-    /// 512-byte line buffer with their owners; the scan is four kilobytes of stack, which is more than the frames a recursion
-    /// of this shape puts between two calls (docs/DECISIONS.md entry 874).
-    const OVERFLOW_FRAMES: usize = 10;
-    const OVERFLOW_SCAN: usize = 512;
 
     /// The four argument registers as the x64 CONTEXT holds them **at the fault**, not at entry.
     ///
@@ -1622,20 +1776,21 @@ pub mod win {
     /// (docs/DECISIONS.md entry 874).
     unsafe fn overflow_words(
         info: *mut ExceptionPointers,
-    ) -> ([usize; 2], [Option<usize>; OVERFLOW_FRAMES], usize) {
+    ) -> ([usize; 2], [Option<usize>; OVERFLOW_FRAMES], usize, usize) {
         let mut frames = [None; OVERFLOW_FRAMES];
         let mut omitted = 0usize;
+        let mut scanned = 0usize;
         let mut registers = [0usize; 2];
         let context = unsafe { (*info).context } as *const u8;
         if context.is_null() {
-            return (registers, frames, omitted);
+            return (registers, frames, omitted, scanned);
         }
         // x64 CONTEXT: Rsp at 0x98, Rbp at 0xa0, read as values rather than interpreted.
         let rsp = unsafe { *(context.add(0x98) as *const usize) };
         let rbp = unsafe { *(context.add(0xa0) as *const usize) };
         registers = [rsp, rbp];
         if rsp == 0 {
-            return (registers, frames, omitted);
+            return (registers, frames, omitted, scanned);
         }
         let mut kept = 0;
         for index in 0..OVERFLOW_SCAN {
@@ -1650,6 +1805,7 @@ pub mod win {
                 break;
             }
             let word = unsafe { *(at as *const usize) };
+            scanned = index + 1;
             if word == 0 {
                 continue;
             }
@@ -1662,7 +1818,7 @@ pub mod win {
                 }
             }
         }
-        (registers, frames, omitted)
+        (registers, frames, omitted, scanned)
     }
 
     /// What the page at `address` is, as `VirtualQuery` reports it, or `None` when the call itself failed.
@@ -1781,7 +1937,8 @@ pub mod win {
         // from Rsp and names the code it finds, which is the fact that says whether the descent was guest or host
         // (docs/DECISIONS.md entry 874).
         if code == super::STACK_OVERFLOW {
-            let (overflow_registers, overflow, overflow_omitted) = unsafe { overflow_words(info) };
+            let (overflow_registers, overflow, overflow_omitted, overflow_scanned) =
+                unsafe { overflow_words(info) };
             if let Some(next) = claim_line() {
                 let mut resolved: [(usize, Option<(String, usize)>); OVERFLOW_FRAMES] =
                     std::array::from_fn(|_| (0usize, None));
@@ -1811,6 +1968,7 @@ pub mod win {
                     overflow_registers[0],
                     &kept[..count],
                     count + overflow_omitted,
+                    overflow_scanned,
                     next,
                     MAX_LINES,
                 );
