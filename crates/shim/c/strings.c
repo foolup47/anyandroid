@@ -29,13 +29,13 @@ size_t anyandroid_c_strlcat(char *d, const char *s, size_t n) {
     size_t dl = 0, sl = 0;
     while (d[dl] && dl < n) dl++;
     while (s[sl]) sl++;
-    if (dl < n - 1) strlcpy(d + dl, s, n - dl);
+    if (dl < n - 1) anyandroid_c_strlcpy(d + dl, s, n - dl);
     return dl + sl;
 }
 
 size_t anyandroid_c___strlcpy_chk(char *d, const char *s, size_t n, size_t bound) {
     if (n > bound) n = bound;
-    return strlcpy(d, s, n);
+    return anyandroid_c_strlcpy(d, s, n);
 }
 
 size_t anyandroid_c_wcslcpy(int *d, const int *s, size_t n) {
@@ -53,6 +53,6 @@ size_t anyandroid_c_wcslcat(int *d, const int *s, size_t n) {
     size_t dl = 0, sl = 0;
     while (d[dl] && dl < n) dl++;
     while (s[sl]) sl++;
-    if (dl < n - 1) wcslcpy(d + dl, s, n - dl);
+    if (dl < n - 1) anyandroid_c_wcslcpy(d + dl, s, n - dl);
     return dl + sl;
 }
