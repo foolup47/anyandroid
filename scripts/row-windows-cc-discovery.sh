@@ -22,7 +22,27 @@ mkdir -p "$old/bin/HostX64/x64" "$new/bin/HostX64/x64" "$new/include"
 : > "$new/bin/HostX64/x64/cl.exe"
 mkdir -p "$scratch/kits/10.0.22621/ucrt" "$scratch/kits/10.0.22621/um" "$scratch/kits/10.0.22621/shared"
 
-found=$(SHIM_VS_ROOTS="$scratch/vs" bash -c '. scripts/windows-cc.sh; win_cc_path') || found=""
+# The fabricated-root cases ask what the search answers when the only Visual Studio is the one this row built. On a host that
+# has a real one, PATH and vswhere answer first and the case measures the machine instead of the code - which is what happened
+# on the Windows runner, where the search answered C:\Program Files\Microsoft Visual Studio\18\Enterprise\.../cl.exe from
+# the runner's own installation. So those cases run with this row's own stub directory and the shell's tools and nothing else,
+# and the row asserts that none of those directories holds a cl or a vswhere: a directory added here that does would put the
+# host back inside the case (docs/DECISIONS.md entry 867).
+isolated_path="$scratch/bin:/usr/bin:/bin:/usr/local/bin"
+# The shell's own tools with none of this row's stubs: the case that asks for an empty answer needs a PATH with no cl at all,
+# and the stub cl this row puts first is itself an answer the search would find.
+shell_path="/usr/bin:/bin:/usr/local/bin"
+for dir in $(printf '%s' "$isolated_path" | tr ':' ' '); do
+  for tool in cl.exe vswhere.exe; do
+    if [ -e "$dir/$tool" ]; then
+      echo "windows cc discovery: FAILED: $dir/$tool is on the isolated PATH, so the fabricated-root cases would read the host" >&2
+      failures=$((failures + 1))
+    fi
+  done
+done
+echo "windows cc discovery: the fabricated-root cases run with a PATH of this row's stubs and the shell's tools, and none of its directories holds cl.exe or vswhere.exe"
+
+found=$(PATH="$isolated_path" SHIM_VS_ROOTS="$scratch/vs" bash -c '. scripts/windows-cc.sh; win_cc_path') || found=""
 if [ "$found" = "$new/bin/HostX64/x64/cl.exe" ]; then
   echo "windows cc discovery: the newest toolset wins: $found"
 else
@@ -33,7 +53,7 @@ fi
 # The include composition refuses here, and that is the answer on this host: the fabricated directories are POSIX paths, no
 # cygpath is on PATH and they name no drive, so a Windows tool would be handed something it cannot open. The refusal is the
 # point - the alternative is a POSIX list in cl's INCLUDE, which is C1083 on the runner (docs/DECISIONS.md entry 731).
-if SHIM_VS_ROOTS="$scratch/vs" SHIM_SDK_INCLUDE_ROOT="$scratch/kits" bash -c '. scripts/windows-cc.sh; win_cc_include "$1"' _ "$new/bin/HostX64/x64/cl.exe" > "$scratch/inc.out" 2> "$scratch/inc.err"; then
+if PATH="$isolated_path" SHIM_VS_ROOTS="$scratch/vs" SHIM_SDK_INCLUDE_ROOT="$scratch/kits" bash -c '. scripts/windows-cc.sh; win_cc_include "$1"' _ "$new/bin/HostX64/x64/cl.exe" > "$scratch/inc.out" 2> "$scratch/inc.err"; then
   echo "windows cc discovery: FAILED: a POSIX include path was accepted where cl needs Windows form: $(cat "$scratch/inc.out")" >&2
   failures=$((failures + 1))
 else
@@ -46,7 +66,7 @@ else
 fi
 
 # The form build.rs uses: run it, read two lines. The include is empty here for the reason above, and the compiler is named.
-out=$(SHIM_VS_ROOTS="$scratch/vs" SHIM_SDK_INCLUDE_ROOT="$scratch/kits" bash scripts/windows-cc.sh)
+out=$(PATH="$isolated_path" SHIM_VS_ROOTS="$scratch/vs" SHIM_SDK_INCLUDE_ROOT="$scratch/kits" bash scripts/windows-cc.sh)
 case "$out" in
   *"cc=$new/bin/HostX64/x64/cl.exe"*) echo "windows cc discovery: the script form prints the compiler it found" ;;
   *) echo "windows cc discovery: FAILED: the script form printed: $out" >&2; failures=$((failures + 1)) ;;
@@ -104,7 +124,7 @@ else
 fi
 
 # And it has to be able to find nothing: a root with no Visual Studio is an empty answer, not a guess.
-empty=$(SHIM_VS_ROOTS="$scratch/absent" bash -c '. scripts/windows-cc.sh; win_cc_path') || empty=""
+empty=$(PATH="$shell_path" SHIM_VS_ROOTS="$scratch/absent" bash -c '. scripts/windows-cc.sh; win_cc_path') || empty=""
 if [ -z "$empty" ]; then
   echo "windows cc discovery: a root with no Visual Studio answers nothing rather than a path"
 else

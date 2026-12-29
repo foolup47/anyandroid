@@ -287,6 +287,9 @@ fn futex_number() -> Option<u32> {
 /// has no compiler that can read it, and nothing links it in a check-only build either.
 fn compile_the_c_bodies(root: &Path) {
     use std::process::Command;
+
+    #[path = "src/msys.rs"]
+    mod msys;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     let host = std::env::var("HOST").unwrap_or_default();
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
@@ -309,7 +312,17 @@ fn compile_the_c_bodies(root: &Path) {
     // needs an INCLUDE built from the SDK (docs/DECISIONS.md entry 864).
     let mut include: Option<String> = None;
     let cc = if windows_host {
-        let found = Command::new("bash")
+        // The shell, resolved rather than inherited: `bash` on PATH is the WSL launcher on the Windows runner, and that
+        // launcher fails in a way that reads like a missing compiler, so scripts/windows-cc.sh never ran at all
+        // (docs/DECISIONS.md entry 867).
+        let bash = msys::resolve(
+            std::env::var(msys::ENV_VAR).ok(),
+            msys_program_files(),
+            msys_path_dirs(),
+            &|p| p.exists(),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let found = Command::new(&bash)
             .arg(root.join("scripts/windows-cc.sh"))
             .current_dir(root)
             .output()
@@ -397,4 +410,36 @@ fn compile_the_c_bodies(root: &Path) {
     }
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=anyandroid_shim_c");
+}
+
+/// The directories a Git-for-Windows installation lives under, in the order the search tries them.
+fn msys_program_files() -> Vec<std::path::PathBuf> {
+    let mut roots = Vec::new();
+    for key in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+        if let Ok(value) = std::env::var(key) {
+            if !value.trim().is_empty() {
+                roots.push(std::path::PathBuf::from(value));
+            }
+        }
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        if !local.trim().is_empty() {
+            roots.push(std::path::PathBuf::from(local).join("Programs"));
+        }
+    }
+    roots
+}
+
+/// PATH, in order, with the WSL launcher's directory left for `msys::resolve` to refuse and name rather than filtered here:
+/// a directory removed silently is a directory a refusal cannot report.
+fn msys_path_dirs() -> Vec<std::path::PathBuf> {
+    std::env::var("PATH")
+        .map(|value| {
+            value
+                .split(';')
+                .filter(|part| !part.trim().is_empty())
+                .map(std::path::PathBuf::from)
+                .collect()
+        })
+        .unwrap_or_default()
 }

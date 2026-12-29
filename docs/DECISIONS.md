@@ -41213,3 +41213,50 @@ translator_accepted 2581600
 Executable tree: `cdb6309693d2bf4c` over 1205 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 867. build: the shell is resolved, the discovery row reads itself, and the Windows gate is named.
+
+**1. The shell build.rs ran, decided rather than inherited.** The Windows gate on 3a802992 failed eleven rows, and nine of them had one cause: `crates/shim/build.rs` ran `Command::new("bash")`, and on the runner `bash` on PATH is `C:\Windows\System32\bash.exe`, the WSL launcher. It starts, it fails in a way that reads like a missing compiler, and `scripts/windows-cc.sh` never ran at all, so the shim DLL was never built. `crates/shim/src/msys.rs` now decides which shell to run, in the order a Windows host actually needs: `ANYANDROID_BASH` if it names one, then the Git and MSYS installations under the program-files directories, then PATH with the WSL launcher's own directory skipped whole. `System32\bash.exe` is never accepted whatever PATH says, and a refusal names every path the search looked at, so a builder reads where it looked instead of a message about a compiler.
+
+**2. The decision is a pure function, tested where there is no Windows.** `resolve` takes the environment value, the candidate roots, the PATH entries and a predicate for what exists, so the four cases are driven on this host with a fabricated filesystem: a System32 bash on PATH refused by name, a System32 bash refused even when it is the only bash that exists while the Git installation is taken instead, the environment variable winning and being refused when it names the launcher, and a Git installation found with no PATH at all plus a refusal that names the environment variable, both program-files candidates and the PATH entry it tried.
+
+**3. The row proves the rejection, not the find.** `scripts/row-msys-bash.sh` runs those four tests, requires the refusal the resolver prints to name the search and to say that the System32 bash is the WSL launcher, and then checks the call site: `msys::resolve(` appears once in `crates/shim/build.rs` and `Command::new("bash")` appears zero times. The acceptance is what was broken, so the acceptance is not what the row measures.
+
+**4. The discovery row was reading the host.** `scripts/row-windows-cc-discovery.sh` fabricates a Visual Studio under a scratch root and asks what the search answers. On a host that has a real one, `win_cc_path` answers from PATH or vswhere before `SHIM_VS_ROOTS` is consulted, so on the Windows runner those cases read `C:\Program Files\Microsoft Visual Studio\18\Enterprise\.../cl.exe` - the runner's own installation - and measured the machine instead of the code. The fabricated-root cases now run with a PATH of this row's stub directory and the shell's own tools, and the row refuses if any of those directories holds a `cl.exe` or a `vswhere.exe`, which is the guard that keeps the host out. The case that asks for an empty answer uses a PATH with none of this row's stubs, because a stub `cl` first on PATH is itself an answer the search would find. What the code does was not changed to make the row green.
+
+**5. The Windows gate was already red before 864, and this cut does not make it green.** This is the sentence the separated reporting exists for, so it gets its own paragraph. The job was red before 864 with `crates/shim/build.rs` saying cl could not be run. 864 did not change the colour; it changed which thing was missing, from a compiler to a shell, and the shell was the reason the discovery script never got to run at all. The half of 864 that could only be checked on the runner - whether the Windows job now finds cl and whether the guest returns 5 there - is exactly the half that broke. A cut that says "green now" would be wrong about what was measured where; what this cut establishes is that the cause is named and that the row measuring the discovery is measuring the code.
+
+**6. What the shell defect was hiding.** The guest row passed on Windows for the first time on 3a802992, measured rather than inferred: the subject file was present before the probe at 5 bytes, `guest_c_calls` returned 5 with the path in the `\\?\` form `canonicalize` gives it, and both calls returned what the guest computes. That boundary had read -1 for three runs because the subject file was never written, and behind it the shell defect was making nine rows report a compiler they never reached.
+
+**7. The gate.** The gate ran 231 rows in 7 chunks, 0 failed, 4 skipped (`guard-null-repro`, `shim windows census`, `windows guest`, `shim host names`), and no `last complete row`. Its seven markers each name one tree and one record, and the record gate's own line names 21 rows over 851 headings at the executable tree. That tree is written in one place in this document, at the foot of this entry, which is where a reader who wants it should look; the record's hash is not written here, because the record is this document and a sentence carrying its hash would change the hash it carries. The two hashes in the two logs differ by design for the same reason: the code gate ran before the last edits to this entry, and docs/DECISIONS.md is excluded from the executable tree, so an edit to the record moves the record gate's hash and not the code gate's.
+
+**8. The diff, as files and line counts.** The diff is taken against efb9a45667d5848fde4eaf5ebd03d5fbc3ba3083: `.github/workflows/ci.yml` 2 added, 0 deleted, `crates/shim/build.rs` 46 added, 1 deleted, `crates/shim/src/lib.rs` 1 added, 0 deleted, `crates/shim/src/msys.rs` 176 added, 0 deleted, `docs/DECISIONS.md` 47 added, 0 deleted, `scripts/gate.sh` 1 added, 0 deleted, `scripts/row-msys-bash.sh` 27 added, 0 deleted, `scripts/row-windows-cc-discovery.sh` 24 added, 4 deleted. That is all 8 file(s) the cut touches: the resolver and its module, the build script that now runs it, the row that proves the rejection, the discovery row and its isolation, the gate and job lists, and this record.
+
+**What this entry does not establish.** That the Windows gate is green: this cut names the cause and isolates the row, and the next run of the job is the only thing that can say whether the shim DLL builds there. That the resolver finds the shell a Windows host actually has: the cases are driven against a fabricated filesystem, and the runner is where a real installation answers. And that the discovery row now reads the code on a host with a real Visual Studio: the guard refuses a `cl` or a `vswhere` on its isolated PATH, and whether that is enough on the runner is the runner's to report.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `3c993154fb61fb17` over 1207 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
