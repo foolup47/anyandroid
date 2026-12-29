@@ -54,9 +54,26 @@ fi
 # cygpath is on PATH and they name no drive, so a Windows tool would be handed something it cannot open. The refusal is the
 # point - the alternative is a POSIX list in cl's INCLUDE, which is C1083 on the runner (docs/DECISIONS.md entry 731).
 # The refusal case runs with no cygpath on PATH at all: on a host where the fabricated path already converts, the refusal it
-# asserts cannot happen, and a case that only holds on one host is measuring that host. Without cygpath the path names no
-# drive on either host, so the refusal is the answer on both (docs/DECISIONS.md entry 870).
-if PATH="$shell_path" SHIM_VS_ROOTS="$scratch/vs" SHIM_SDK_INCLUDE_ROOT="$scratch/kits" bash -c '. scripts/windows-cc.sh; win_cc_include "$1"' _ "$new/bin/HostX64/x64/cl.exe" > "$scratch/inc.out" 2> "$scratch/inc.err"; then
+# asserts cannot happen, and a case that only holds on one host is measuring that host (docs/DECISIONS.md entry 870). Removing
+# cygpath was not enough. `scripts/shim-path.sh` converts `/[A-Za-z]/*` inline with no external program at all, so on the
+# runner - where `mktemp -d` lands under `/c/Users/...` - the fabricated path still converted and this case reported a POSIX
+# include path being accepted, while on a host whose temp directory is `/tmp` it refused. The fabricated tree is built under
+# `/tmp` now, whose first component is longer than one character, so the inline rewrite does not match it and the refusal is
+# the answer on both hosts; the case asserts that premise first, so a host that could convert it says so by name instead of
+# reporting the composition's success (docs/DECISIONS.md entry 874).
+posix_root=$(mktemp -d /tmp/anyandroid-discovery.XXXXXX)
+trap 'rm -rf "$scratch" "$posix_root"' EXIT
+mkdir -p "$posix_root/kits/10.0.22621/ucrt" "$posix_root/kits/10.0.22621/um" "$posix_root/kits/10.0.22621/shared"
+mkdir -p "$posix_root/vs"
+# The premise: this host cannot put the fabricated list in Windows form. Without this, a host that can convert it fails the
+# case below with the composition's success as the only clue, which is exactly what the runner reported.
+if PATH="$shell_path" bash -c '. scripts/shim-path.sh; shim_win_path_list "$1"' _ "$posix_root/kits/10.0.22621/um" >/dev/null 2>&1; then
+  echo "windows cc discovery: FAILED: this host converts $posix_root/kits/10.0.22621/um to Windows form with no cygpath, so the refusal case cannot hold here" >&2
+  failures=$((failures + 1))
+else
+  echo "windows cc discovery: the fabricated include root is a path no host here can convert, so the refusal case measures the composition rather than the host"
+fi
+if PATH="$shell_path" SHIM_VS_ROOTS="$posix_root/vs" SHIM_SDK_INCLUDE_ROOT="$posix_root/kits" bash -c '. scripts/windows-cc.sh; win_cc_include "$1"' _ "$new/bin/HostX64/x64/cl.exe" > "$scratch/inc.out" 2> "$scratch/inc.err"; then
   echo "windows cc discovery: FAILED: a POSIX include path was accepted where cl needs Windows form: $(cat "$scratch/inc.out")" >&2
   failures=$((failures + 1))
 else

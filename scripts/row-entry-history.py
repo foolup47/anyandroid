@@ -57,6 +57,10 @@ def compare(base, path="docs/DECISIONS.md"):
         return None, 0
     with open(path, encoding="utf-8") as f:
         current = f.read()
+    # Module level, because main() reads them after this returns: they were local here, and the row crashed with
+    # `NameError: name 'old' is not defined` the first time an older entry was edited, which is the only path that reaches
+    # that line (docs/DECISIONS.md entry 874).
+    global old, new
     old, new = previous.splitlines(), current.splitlines()
     if old == new:
         return [], 0

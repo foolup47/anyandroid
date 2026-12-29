@@ -10,6 +10,8 @@ use std::fmt::{self, Write};
 
 /// `STATUS_ACCESS_VIOLATION`, which Windows reports as the child's exit code `0xc0000005`.
 pub const ACCESS_VIOLATION: u32 = 0xc000_0005;
+/// `STATUS_STACK_OVERFLOW`, which Windows reports as the child's exit code `0xc00000fd`.
+pub const STACK_OVERFLOW: u32 = 0xc000_00fd;
 /// Every line the handler prints starts with this, so a fault line can be told from the last line a child
 /// reached.
 pub const PREFIX: &str = "jni: fault: ";
@@ -122,6 +124,20 @@ pub fn thread_id() -> u32 {
 #[cfg(not(windows))]
 pub fn thread_id() -> u32 {
     0
+}
+
+/// Whether a page the system reports can be read from inside the handler: committed, not `PAGE_NOACCESS`, not `PAGE_GUARD`.
+///
+/// A pure predicate on the two numbers `VirtualQuery` returns, and it lives here rather than inside the Windows module
+/// because a guard that only the Windows build can test is a guard nothing on the host that cuts the bundle measures. The
+/// row that held this one checked the constant's name, and deleting the condition left it green: the constant is declared
+/// where the row looked, so a grep for it passes with the logic gone (docs/DECISIONS.md entry 874). The cases below are the
+/// four answers this predicate has, and they run on every host.
+pub fn readable(state: u32, protect: u32) -> bool {
+    const MEM_COMMIT: u32 = 0x1000;
+    const PAGE_NOACCESS: u32 = 0x01;
+    const PAGE_GUARD: u32 = 0x100;
+    state & MEM_COMMIT != 0 && protect & PAGE_NOACCESS == 0 && protect & PAGE_GUARD == 0
 }
 
 #[cfg(test)]
@@ -420,6 +436,50 @@ pub mod load {
         );
         for (index, (word, owner)) in words.iter().enumerate() {
             let _ = write!(out, "{} 0x{word:x}", if index == 0 { "" } else { "," });
+            match owner {
+                Some((path, offset)) => {
+                    let _ = write!(out, " [in {path} + 0x{offset:x}]");
+                }
+                None => {
+                    let _ = write!(out, " [in no module]");
+                }
+            }
+        }
+        let _ = writeln!(
+            out,
+            "; line {line} of at most {cap}, continued to the next handler"
+        );
+    }
+
+    /// The line a stack overflow gets: where the stack ran out, and the words above it that name code.
+    ///
+    /// Why its own line: on 0xc00000fd the ordinary stack line is the one that cannot help. It reads the eight words at Rsp,
+    /// and at an overflow Rsp sits at the guard page, so those words are the end of the stack rather than a chain of callers -
+    /// the runner's two records carried the exception and the registers and no stack at all. Walking *up* from Rsp reads the
+    /// frames that are still there, and this line states which of them name code, so a reader can see the side the descent
+    /// was on: guest image, host module, or neither (docs/DECISIONS.md entry 874).
+    ///
+    /// The frames are capped by the caller, not here: the buffer is 512 bytes and a handler line is a line the cap of 24
+    /// pays for, so the caller keeps the ones that fit rather than this function truncating a sentence.
+    pub fn load_overflow_line(
+        out: &mut impl std::fmt::Write,
+        rsp: usize,
+        frames: &[(usize, Option<(&str, usize)>)],
+        line: usize,
+        cap: usize,
+    ) {
+        let _ = write!(
+            out,
+            "loader fault: the stack overflowed at Rsp 0x{rsp:x}, and the words above it that name code are"
+        );
+        if frames.is_empty() {
+            let _ = write!(
+                out,
+                " none: every word read there is data, not a return address"
+            );
+        }
+        for (index, (word, owner)) in frames.iter().enumerate() {
+            let _ = write!(out, "{} 0x{word:x}", if index == 0 { ":" } else { "," });
             match owner {
                 Some((path, offset)) => {
                     let _ = write!(out, " [in {path} + 0x{offset:x}]");
@@ -907,6 +967,72 @@ pub mod load {
             );
         }
 
+        // The overflow line is the one a stack overflow gets, and its job is the distinction the mutex line already makes:
+        // a word that names a module with an offset, and a word that names none with an offset. Both are here, so a reader
+        // sees which side a frame is on rather than a list of numbers (docs/DECISIONS.md entry 874).
+        // The guard predicate, in four answers, on every host. A guard page is the one that matters: reading it inside the
+        // handler that reports the fault would fault again, and the page it reads is exactly the one the overflow left Rsp
+        // on (docs/DECISIONS.md entry 874).
+        #[test]
+        fn a_committed_readable_page_is_readable() {
+            assert!(crate::fault::readable(0x1000, 0x04), "PAGE_READWRITE");
+            assert!(crate::fault::readable(0x1000, 0x20), "PAGE_EXECUTE_READ");
+        }
+
+        #[test]
+        fn an_uncommitted_page_is_not_readable() {
+            assert!(!crate::fault::readable(0x2000, 0x04), "MEM_RESERVE");
+            assert!(!crate::fault::readable(0x10000, 0x04), "MEM_FREE");
+        }
+
+        #[test]
+        fn a_noaccess_page_is_not_readable() {
+            assert!(!crate::fault::readable(0x1000, 0x01));
+        }
+
+        #[test]
+        fn a_guard_page_is_not_readable_whatever_its_protection() {
+            assert!(
+                !crate::fault::readable(0x1000, 0x04 | 0x100),
+                "PAGE_READWRITE | PAGE_GUARD"
+            );
+            assert!(
+                !crate::fault::readable(0x1000, 0x01 | 0x100),
+                "PAGE_NOACCESS | PAGE_GUARD"
+            );
+        }
+
+        #[test]
+        fn the_overflow_line_names_each_frame_and_the_side_it_is_on() {
+            let mut out = Buffer::new();
+            load_overflow_line(
+                &mut out,
+                0x1de7545be00,
+                &[
+                    (0x7ffcdfa5fa54, Some(("ntdll.dll", 0x5fa54))),
+                    (0x24337109bfb6, None),
+                ],
+                1,
+                MAX_LINES,
+            );
+            assert_eq!(
+                String::from_utf8_lossy(out.as_bytes()),
+                "loader fault: the stack overflowed at Rsp 0x1de7545be00, and the words above it that name code are: 0x7ffcdfa5fa54 [in ntdll.dll + 0x5fa54], 0x24337109bfb6 [in no module]; line 1 of at most 24, continued to the next handler\n"
+            );
+        }
+
+        // A walk that finds nothing is a fact too, and it is the fact that says the frames were overwritten rather than that
+        // the walk failed: the line says so instead of printing an empty list (docs/DECISIONS.md entry 874).
+        #[test]
+        fn the_overflow_line_says_so_when_no_word_above_the_stack_names_code() {
+            let mut out = Buffer::new();
+            load_overflow_line(&mut out, 0x1000, &[], 2, MAX_LINES);
+            assert_eq!(
+                String::from_utf8_lossy(out.as_bytes()),
+                "loader fault: the stack overflowed at Rsp 0x1000, and the words above it that name code are none: every word read there is data, not a return address; line 2 of at most 24, continued to the next handler\n"
+            );
+        }
+
         #[test]
         fn the_load_fault_line_names_the_code_the_address_and_the_module_offset() {
             let mut out = Buffer::new();
@@ -1345,6 +1471,11 @@ pub mod win {
     /// How many words off the stack are reported. Four is enough to see a return address and its neighbours, and few enough
     /// that the line stays one line.
     const STACK_WORDS: usize = 8;
+    /// How many code-naming frames the overflow walk keeps, and how many words it reads to find them. Ten frames fit the
+    /// 512-byte line buffer with their owners; the scan is four kilobytes of stack, which is more than the frames a recursion
+    /// of this shape puts between two calls (docs/DECISIONS.md entry 874).
+    const OVERFLOW_FRAMES: usize = 10;
+    const OVERFLOW_SCAN: usize = 512;
 
     /// The four argument registers as the x64 CONTEXT holds them **at the fault**, not at entry.
     ///
@@ -1399,6 +1530,55 @@ pub mod win {
             }
         }
         (registers, words)
+    }
+
+    /// The frames still on the stack when it overflowed: from Rsp upward, only words that name code.
+    ///
+    /// Upward, because the stack grows down: at an overflow Rsp is the lowest live address, the guard page is below it, and
+    /// everything above it is committed stack. Every read is gated on the page being committed and readable, so a walk that
+    /// meets the guard page or an uncommitted hole stops rather than faulting inside the handler that is reporting the fault
+    /// (docs/DECISIONS.md entry 874).
+    unsafe fn overflow_words(
+        info: *mut ExceptionPointers,
+    ) -> ([usize; 2], [Option<usize>; OVERFLOW_FRAMES]) {
+        let mut frames = [None; OVERFLOW_FRAMES];
+        let mut registers = [0usize; 2];
+        let context = unsafe { (*info).context } as *const u8;
+        if context.is_null() {
+            return (registers, frames);
+        }
+        // x64 CONTEXT: Rsp at 0x98, Rbp at 0xa0, read as values rather than interpreted.
+        let rsp = unsafe { *(context.add(0x98) as *const usize) };
+        let rbp = unsafe { *(context.add(0xa0) as *const usize) };
+        registers = [rsp, rbp];
+        if rsp == 0 {
+            return (registers, frames);
+        }
+        let mut kept = 0;
+        for index in 0..OVERFLOW_SCAN {
+            let at = rsp + index * core::mem::size_of::<usize>();
+            // The predicate is the module-level one, so the host that cuts the bundle tests the same condition the handler
+            // applies rather than a copy of it (docs/DECISIONS.md entry 874).
+            let can_read = match page_of(at) {
+                Some((state, protect, _)) => super::readable(state, protect),
+                None => false,
+            };
+            if !can_read {
+                break;
+            }
+            let word = unsafe { *(at as *const usize) };
+            if word == 0 {
+                continue;
+            }
+            if owner_of(word).is_some() || owner_in_snapshot(word).is_some() {
+                frames[kept] = Some(word);
+                kept += 1;
+                if kept == OVERFLOW_FRAMES {
+                    break;
+                }
+            }
+        }
+        (registers, frames)
     }
 
     /// What the page at `address` is, as `VirtualQuery` reports it, or `None` when the call itself failed.
@@ -1505,6 +1685,46 @@ pub mod win {
                     &mut out,
                     registers[0],
                     registers[1],
+                    &kept[..count],
+                    next,
+                    MAX_LINES,
+                );
+                write_line_to_log(&out);
+            }
+        }
+        // A stack overflow gets its own line, because the one above reads the words at Rsp and at an overflow those are the
+        // end of the stack: the runner's records carried the exception and the registers and no stack at all. This walks up
+        // from Rsp and names the code it finds, which is the fact that says whether the descent was guest or host
+        // (docs/DECISIONS.md entry 874).
+        if code == super::STACK_OVERFLOW {
+            let (overflow_registers, overflow) = unsafe { overflow_words(info) };
+            if let Some(next) = claim_line() {
+                let mut resolved: [(usize, Option<(String, usize)>); OVERFLOW_FRAMES] =
+                    std::array::from_fn(|_| (0usize, None));
+                for (index, word) in overflow.iter().enumerate() {
+                    if let Some(word) = word {
+                        resolved[index] =
+                            (*word, owner_of(*word).or_else(|| owner_in_snapshot(*word)));
+                    }
+                }
+                let mut kept: [(usize, Option<(&str, usize)>); OVERFLOW_FRAMES] =
+                    [(0usize, None); OVERFLOW_FRAMES];
+                let mut count = 0;
+                for (word, owner) in resolved.iter() {
+                    if *word != 0 {
+                        kept[count] = (
+                            *word,
+                            owner
+                                .as_ref()
+                                .map(|(path, offset)| (path.as_str(), *offset)),
+                        );
+                        count += 1;
+                    }
+                }
+                let mut out = Buffer::new();
+                super::load::load_overflow_line(
+                    &mut out,
+                    overflow_registers[0],
                     &kept[..count],
                     next,
                     MAX_LINES,
