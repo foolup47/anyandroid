@@ -16,7 +16,16 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let subject = std::env::args().nth(2);
+    // The subject's path is made absolute before the guest sees it. A guest's `fopen` resolves against the process's
+    // working directory, and the row that writes the file and the run that opens it are not always started from the same
+    // one - a relative path then returns NULL for a reason that has nothing to do with the boundary this probe measures
+    // (docs/DECISIONS.md entry 863).
+    let subject = std::env::args().nth(2).map(|path| {
+        std::fs::canonicalize(&path)
+            .unwrap_or_else(|e| panic!("the subject {path} cannot be made absolute, so the guest would open it relative to whatever directory this run started in: {e}"))
+            .to_string_lossy()
+            .into_owned()
+    });
     println!("windows-guest: host {}", std::env::consts::OS);
     let data = match std::fs::read(&object) {
         Ok(data) => data,
