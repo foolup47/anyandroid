@@ -40677,3 +40677,48 @@ translator_accepted 2581600
 Executable tree: `c40b48f4ff6084bd` over 1196 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 853. The module's base, the three slots the record names, and two comments that said the opposite of the code
+
+**1. Why a module base is a different question from an offset.** `describe_address` answers with an offset into the mapping that holds the address, which is what a reader needs to place an address in a protection, and it is not what a slot needs: a slot's offset is measured from the module's base, and a library has several mappings, only the first of which starts at the base. So `module_base_for` answers the other question - on Linux by taking the lowest mapping of the same file, on Windows from the page's own `allocation_base`, which is the module's base for an image - and the two answers stay separate rather than one being stretched to cover both.
+
+**2. The three slots, with the value found and the value expected.** For the build whose digest the run itself printed, the trace now prints one line per slot the record names: the GOT slot for `_ZNSt6__ndk18ios_base4InitC1Ev` at base+0x156598 expected base+0xface0, the GOT slot for `_ZNSt6__ndk18ios_base4initEPv` at base+0x156440 expected base+0xe96e0, and the `.data.rel.ro` vtable slot for `__stdoutbuf<wchar_t>::overflow` at base+0x1522b8 expected base+0xfbdd0. Each line carries the address, the word it found, the address the record expects and a verdict, so a correct run and a broken one are different lines rather than two readings a person has to compare. The offsets belong to one build, so the block is gated on that build's digest - the x86_64 `libc++_shared.so` the trace named on 850's run - and a run whose module is a different copy prints the caller and says nothing about slots rather than printing three numbers about a library it is not.
+
+**3. The lines are tested where they can be tested.** No host in this tree has the library, so the slot printing is a function of a base and a reader, and the reader is a parameter: the test supplies a closure over a table of words and gets the same lines a run would print. One case fills all three slots with the expected addresses and requires all three to say so; the second fills the first slot with base+0xfbe00, which is the defect's own value, and requires the line to say the word is not what the record expects and to carry both numbers. A host that printed the verdict without reading the word passes the first case and fails the second.
+
+**4. The dedupe mutation, run here rather than stubbed.** The last cut's claim was that the row's per-address case can fail, and the verifier could only stub it. It is executed in this tree: with the dedupe's condition gated off in the shim, `row-mutex-trace.sh` prints "mutex trace: FAILED: 4 line(s) name 0x7fd77acac290, and the trace must print one line per distinct address rather than one per call" and the row exits non-zero; with the shim restored it prints the one-line case and passes. The shim is rebuilt in the row's own build, so this is the row's evidence and not a note about it.
+
+**5. Two comments that said the opposite of the code.** The first said the Windows build "reaches the body directly", which reads as no capture on Windows when the COFF stub at the same place captures and jumps; it now says both copies capture and only the directives differ. The second selected the ELF stub with `not(target_os = "windows")`, which also selects Mach-O, whose assembler refuses `.type` and `.size` exactly as COFF does - a build break waiting for the first macOS job. The cfg now names the formats that take the directives instead of the one that does not.
+
+**6. The pass.** The tree changed in two files: the shim's trace and its tests, and this record. 226 rows over 7 chunks, 4 skipped (guard-null-repro, shim windows census, windows guest, shim host names), the merge's verdict line naming all seven ranges it accepted, and no `last complete row` in the log.
+
+**7. The diff, as files and line counts.** The diff is taken against 42440d85a05ed6be0310576c7739c8cf3bbdc9ae: `crates/shim/src/pthread.rs` 213 added, 4 deleted, `docs/DECISIONS.md` 45 added, 0 deleted. That is all 2 file(s) the cut touches: the record and the shim.
+
+**What this entry does not establish.** That a slot was ever read: no run has printed a slot line, and the digest gate means the first such run must be the build the record names. That the digest is the file it claims: it is quoted from the run's own trace and this tree does not hold the library, so the constant is a claim the next run checks rather than one this cut measured. And that the Windows `allocation_base` is the module's base for every mapping of an image: it is for an image mapping, and the trace prints nothing rather than a wrong base when the query answers nothing.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `783068b38fbcf370` over 1196 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
