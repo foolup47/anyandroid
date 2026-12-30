@@ -46,3 +46,31 @@ grep -q '^a5 sha256: skipped, the APK could not be fetched$' "$GATE_LOG" || {
 grep -q '^note: a5 sha256: skipped' "$GATE_LOG" || {
   echo "gate skip count: the noise line the counter must ignore is not in the log"; exit 1; }
 echo "gate skip count: $got"
+
+# The second sentence, and the one this row exists for since entry 894: a row that runs, exits 0 and prints that a
+# measurement did not happen is not a pass for that measurement. Before the counter, this stub's line went into a run
+# whose summary said every row passed, and nothing in the sentence said a measurement was missing.
+printf '#!/bin/sh\necho "arm64 b6b: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 clang"\necho "arm64 b6b: the compiled code'"'"'s TLS offsets: NOT RUN, they are read from an object this host did not produce"\nexit 0\n' > "$d/notrun.sh"
+chmod +x "$d/notrun.sh"
+out2=$(
+  set -euo pipefail
+  . scripts/gate-step.sh
+  step "$d/notrun.sh"
+  gate_summary
+)
+want2="gate: no row failed (1 rows, 0 skipped, 1 row(s) printed 2 NOT RUN line(s): arm64 b6b)"
+got2=$(printf '%s\n' "$out2" | tail -1)
+if [ "$got2" != "$want2" ]; then
+  echo "gate skip count: a row that printed NOT RUN produced the summary"
+  printf '  %s\n' "$got2"
+  echo "gate skip count: and it should have been"
+  printf '  %s\n' "$want2"
+  exit 1
+fi
+# And the old sentence must not be reachable from that log: "all rows passed" is the claim the counter exists to stop
+# making about a row that said it did not measure.
+if grep -q 'all rows passed' <<<"$out2"; then
+  echo "gate skip count: a run with a NOT RUN line still said all rows passed"
+  exit 1
+fi
+echo "gate skip count: $got2"

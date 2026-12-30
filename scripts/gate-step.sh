@@ -48,6 +48,12 @@ skipped_names=""
 # the gate never reached row parity or the tree-hash row (docs/DECISIONS.md entry 429).
 failed=0
 failed_names=""
+# A row can run, exit 0 and still print that a measurement did not happen. Those lines were counted as part of a pass, so a
+# run whose own log said nine measurements were not made read "all rows passed" with nothing to notice (docs/DECISIONS.md
+# entry 894). They are counted here, named, and the summary says them out loud.
+notrun=0
+notrun_lines=0
+notrun_names=""
 # Where a row's fault record goes: one directory for the job, one file per row inside it (docs/DECISIONS.md entry 815).
 fault_root() {
   printf '%s' "${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
@@ -221,6 +227,17 @@ step() {
     failed=$((failed + 1))
     failed_names="${failed_names:+$failed_names; }$unexpected (skipped unexpectedly)"
   fi
+  # NOT RUN is a measurement the row did not make, printed by the row itself. It is not a skip - the row ran - and it is
+  # not a pass for the thing it did not measure, so it is counted on its own line and named in the summary.
+  local nr_rows nr_lines
+  nr_rows=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): .*NOT RUN.*/\1/p' "$out" | sort -u | paste -sd', ' -)
+  nr_lines=$(grep -c 'NOT RUN' "$out" 2>/dev/null) || nr_lines=0
+  if [ -n "$nr_rows" ]; then
+    echo "==== NOT RUN (a measurement did not run): $nr_rows - $nr_lines line(s)" | tee -a "$GATE_LOG"
+    notrun=$((notrun + 1))
+    notrun_lines=$((notrun_lines + nr_lines))
+    notrun_names="${notrun_names:+$notrun_names, }$nr_rows"
+  fi
   rm -f "$out"
   # Always zero: the row's exit status is recorded above and reported by gate_summary, so the next row still runs.
   return 0
@@ -292,7 +309,13 @@ gate_summary() {
     echo "gate: ${chunk}$rows rows, $skipped skipped, $failed failed: $failed_names" | tee -a "$GATE_LOG"
     return 1
   fi
-  if [ "$skipped" -eq 0 ]; then
+  # A run whose rows printed NOT RUN did not measure everything it ran, so the sentence does not say every row passed:
+  # it says no row failed and names the rows whose own output says a measurement did not happen. The older sentence is
+  # kept for the case where every row measured, so a log that holds no NOT RUN line reads exactly as it did
+  # (docs/DECISIONS.md entry 894).
+  if [ "$notrun" -gt 0 ]; then
+    echo "gate: ${chunk}no row failed ($rows rows, $skipped skipped, $notrun row(s) printed $notrun_lines NOT RUN line(s): $notrun_names)" | tee -a "$GATE_LOG"
+  elif [ "$skipped" -eq 0 ]; then
     echo "gate: ${chunk}all rows passed ($rows rows, 0 skipped)" | tee -a "$GATE_LOG"
   else
     echo "gate: ${chunk}all rows passed ($rows rows, $skipped skipped: $skipped_names)" | tee -a "$GATE_LOG"
