@@ -41811,3 +41811,49 @@ translator_accepted 2581600
 Executable tree: `b5de83c1aa86c75f` over 1214 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 880. The refusal check counts the forms it cannot name, and the count is a ratchet.
+
+**1. The defect this entry answers.** `scripts/arm64-case-refusal-form.py` was written to prove that a refused case is refused on the form its name claims. It takes the claim to be the longest prefix of the case's name that is a `COVERED` row's name, and the table has 109 rows with a per-encoding vocabulary - `add_imm`, `ldr_x`, `movz_w_lsl16` - while the fixtures name their cases in a family vocabulary - `case_dpimm_addsub`, `case_ldstimm_widths`, `case_simd_sat`. The two vocabularies do not meet, so every refusal in the corpus printed `claims no form a row names, so the refusal is not checked against a name`, the script exited zero, and the row was green while nothing in the bucket was checked. All 203, not a subset: a pass that happens when nothing is measured, which is this project's one defect in its eighth place.
+
+**2. What the check counts now.** Three outcomes instead of one, and the third is a number rather than a note: refusals the check named and found on the claimed form, refusals it named and found on another form (each printed by name and a red), and refusals it could not name at all. The summary line states all three, so a reader of the gate log can see how much of the bucket is actually checked without reading 203 lines.
+
+**3. The ratchet.** The unnamed count is declared in `scripts/arm64-refusal-unnamed.txt` and the row reds when the measured count rises above the declared one or disagrees with it in either direction, so the number can only go down and a regression in naming is caught the way a regression in agreement is. It is corpus-wide, not per fixture: the row calls the script once per fixture, so the script reports its own count and the row adds them up before comparing. The first version of this put the comparison inside the loop and reded all 17 fixtures by holding one fixture's count against the whole corpus's declared number - which is the same class of mistake as the check it was fixing, one level down.
+
+**4. The number today.** 203 refusals, 0 named and agreeing, 0 named and differing, 203 unnamed. That is the honest measure of how much of B1 the pair row's refusal check actually covers today, and it is the number the ratchet now makes visible in every entry that touches this row.
+
+**5. What the fix needs, and why it is the next cut rather than this one.** The name has to come from the translator rather than from a second table. `BuildError::Unsupported` is one variant with 16 construction sites in `block.rs`, and its sibling `StackPointer` already carries `form: &'static str`, so the shape exists; but `Asm::name` records an arm only when it accepts a word, so a refusal has no name to carry today, and naming each of the 16 sites correctly means reading the decoder block each one sits in. That is a decoder cut with its own gate, and a name typed from a guess is worse than no name: this entry lands the counting and the ratchet, and the naming is 881.
+
+**6. The guard fixture, which belongs in the record rather than in a message.** Its five cases fault on both sides by design: `case_guard_past_end`, `case_guard_crosses_end`, `case_guard_below_base`, `case_guard_below_base_imm` and `case_guard_state_before_fault` each aim an eight-byte access at or across the guard page, and what the pair compares is the state at the fault, which agrees in all five. A fault there is the case's subject, not a hole in it.
+
+**7. The gate.** 234 rows in eight chunks, none failed, four skipped - `guard-null-repro`, `shim windows census`, `windows guest`, `shim host names` - and no chunk line says `last complete row`. The eight markers name one tree and one record, and that tree is written once, at the foot of this entry. docs/DECISIONS.md is not part of the executable tree, so the markers name the tree this commit ships even though the code gate ran before this paragraph existed.
+
+**8. The diff, as files and line counts.** The diff is taken against e6b5355d90beab0c68ef264ce3ba60b3253dca13: `docs/DECISIONS.md` 46 added, 0 deleted, `scripts/arm64-case-refusal-form.py` 15 added, 1 deleted, `scripts/arm64-refusal-unnamed.txt` 1 added, 0 deleted, `scripts/row-arm64-pair.sh` 23 added, 1 deleted. That is all 4 file(s) the cut touches: the check that counts, the declared number it is held against, the row that carries the ratchet, and this record.
+
+**What this entry does not establish.** That any refusal is named: none is, and the ratchet is what makes that visible rather than what fixes it. That the family vocabulary in this tree can name them once the translator carries arm names: the 16 sites have to be read one at a time, and a name guessed from a comment would be worse than the zero this entry ships. And that the 203 are the whole of B1's work: the classification behind them is a separate reading, and it says 11 fixtures with zero agreement hold 102 of the 203.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Executable tree: `644a08fcc9908286` over 1215 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

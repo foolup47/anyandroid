@@ -39,6 +39,8 @@ listed=${#dirs[@]}
 echo "arm64 pair: $listed fixture director(ies) listed from fixtures/arm64/*/prebuilt"
 
 cases_total=0; agreed_total=0; refused_total=0; differed_total=0; faulted_total=0; paired=0; unpaired=0
+unnamed_total=0
+refusal_failed=""
 for d in "${dirs[@]}"; do
   blob="$d/cases.text"; syms="$d/cases.syms"
   if [ ! -f "$blob" ] || [ ! -f "$syms" ]; then
@@ -112,7 +114,14 @@ for d in "${dirs[@]}"; do
   # case's name claims a form, so the refusal has to be on that form: `case_stur_s` refused on a word that is `fmov s1, w1`
   # is a case testing nothing while every count stays green (docs/DECISIONS.md entry 677). The form is the longest prefix
   # of the case's name that is a row's name; a case whose name claims no row is reported and skipped.
-  if ! printf '%s\n' "$out" | python3 scripts/arm64-case-refusal-form.py; then
+  # The unnamed count is corpus-wide, so this script reports its own per fixture and the row adds the numbers up below: a
+  # ratchet checked inside the loop would compare one fixture's count against the whole corpus's declared number
+  # (docs/DECISIONS.md entry 880).
+  refusal_report=$(printf '%s\n' "$out" | python3 scripts/arm64-case-refusal-form.py) || refusal_failed=1
+  printf '%s\n' "$refusal_report"
+  unnamed_here=$(printf '%s\n' "$refusal_report" | sed -n 's/.*cannot name at all \([0-9]*\)$/\1/p')
+  unnamed_total=$((unnamed_total + ${unnamed_here:-0}))
+  if [ -n "${refusal_failed:-}" ]; then
     fail "$rung has a case refused on a form other than the one its name claims (above)"
   fi
   cases_total=$((cases_total + n)); agreed_total=$((agreed_total + a)); faulted_total=$((faulted_total + f))
@@ -158,5 +167,18 @@ fi
 if [ "$failures" -ne 0 ]; then
   echo "arm64 pair: $failures failure(s)"
   exit 1
+fi
+# The ratchet: the entry declares how many refusals this check cannot name, and the row reds when the measured count rises
+# above it or disagrees with it in either direction, so the number can only go down (docs/DECISIONS.md entry 880).
+declared_file=scripts/arm64-refusal-unnamed.txt
+if [ -f "$declared_file" ]; then
+  declared=$(awk 'NR==1 {print $1}' "$declared_file")
+  if [ "$unnamed_total" != "$declared" ]; then
+    fail "the refusal check could not name $unnamed_total case(s) and the entry declares $declared: the unnamed count is a ratchet, so it has to be declared before it is measured"
+  else
+    echo "arm64 pair: the refusal check named every refusal it could and left $unnamed_total unnamed, which is the declared count"
+  fi
+else
+  fail "$declared_file is missing, so the unnamed count $unnamed_total has nothing to be held against"
 fi
 echo "arm64 pair: every enumerated case is accounted for as agreed, refused, both faulted or differed, and the probe can see a difference"
