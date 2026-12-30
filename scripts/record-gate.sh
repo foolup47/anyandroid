@@ -83,6 +83,10 @@ if [ "${1:-}" = "--list" ]; then
   exit 0
 fi
 
+# The pass sentence is written and read in one place, shared with the gate that writes it: a reader that knows
+# only the form written when every row measured refuses the form the gate now writes whenever a row printed NOT RUN
+# (docs/DECISIONS.md entry 895).
+. "$(dirname "$0")/gate-sentence.sh"
 LOG=${RECORD_GATE_LOG:-target/record-gate.log}
 tree=$(python3 scripts/entry-tree-recipe.py HEAD 2>/dev/null | cut -d' ' -f1)
 headings=$(grep -c '^## [0-9]*\. ' docs/DECISIONS.md || true)
@@ -119,8 +123,17 @@ if [ ! -f "$code_log" ]; then
   echo "record gate: FAILED: there is no code log at $code_log, so the figures row has no evidence to compare the entry with" >&2
   exit 1
 fi
-if ! grep -q '^gate: all rows passed' "$code_log"; then
-  echo "record gate: FAILED: $code_log carries no 'gate: all rows passed' line, so it is a pass that did not finish and the figures row would compare the entry with a fragment" >&2
+# A CI job log prefixes every line with an ISO timestamp, and the gate's own lines are what this gate reads. Stripping the
+# prefix here rather than asking the operator to is the difference between a record gate that can read CI's log and one that
+# never can (docs/DECISIONS.md entry 895).
+if grep -qm1 -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ' "$code_log"; then
+  code_log_stripped=$(mktemp)
+  gate_log_strip_ci_prefix "$code_log" "$code_log_stripped"
+  code_log=$code_log_stripped
+  trap 'rm -f "$code_log_stripped"' EXIT
+fi
+if ! gate_sentence_is_pass "$code_log"; then
+  echo "record gate: FAILED: $code_log carries no pass line in either form ('all rows passed' or 'no row failed'), so it is a pass that did not finish and the figures row would compare the entry with a fragment" >&2
   exit 1
 fi
 # A log is evidence for the tree it was cut at and for no other. Without this check the resolution above would still let a run

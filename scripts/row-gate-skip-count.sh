@@ -130,3 +130,25 @@ if [ -n "${GATE_LOG:-}" ] && [ -f "${GATE_LOG:-/nonexistent}" ]; then
   fi
   echo "gate skip count: the pass's own log carries no unmeasured-line marker naming this row"
 fi
+# The reader's side. A log is a pass in either form, and a CI job log is only readable after its timestamp prefix is
+# stripped, so both halves are measured here rather than trusted to the record gate's own run (docs/DECISIONS.md entry 895).
+. scripts/gate-sentence.sh
+printf 'gate: chunk rows 1-2, all rows passed (2 rows, 0 skipped)\n' > "$d/pass-old.log"
+printf 'gate: no row failed (2 rows, 0 skipped, 1 row(s) printed 1 NOT RUN line(s): arm64 b6b)\n' > "$d/pass-new.log"
+printf 'gate: chunk rows 1-2, all rows passed (2 rows, 0 skipped)\ngate: 2 rows, 0 skipped, 1 failed: x\n' > "$d/fragment.log"
+gate_sentence_is_pass "$d/pass-old.log" && gate_sentence_is_pass "$d/pass-new.log" \
+  || { echo "gate skip count: the reader refused a form the gate writes"; exit 1; }
+if gate_sentence_is_pass "$d/fragment.log"; then
+  echo "gate skip count: the reader accepted a log whose last line is a failure"; exit 1
+fi
+echo "gate skip count: the reader accepts both pass forms and refuses a log that ends in a failure"
+# The CI form: the same two logs with a timestamp on every line must be unreadable raw and readable stripped, which is what
+# makes the normalisation load-bearing rather than decorative.
+sed -E 's/^/2026-12-30T12:20:13.2784527Z /' "$d/pass-new.log" > "$d/ci.log"
+if gate_sentence_is_pass "$d/ci.log"; then
+  echo "gate skip count: a CI-form log was readable without stripping, so the normalisation is not proved"; exit 1
+fi
+gate_log_strip_ci_prefix "$d/ci.log" "$d/ci-stripped.log"
+gate_sentence_is_pass "$d/ci-stripped.log" \
+  || { echo "gate skip count: the stripped CI-form log is still unreadable"; exit 1; }
+echo "gate skip count: a CI-form log is unreadable raw and a pass once its timestamp prefix is stripped"
