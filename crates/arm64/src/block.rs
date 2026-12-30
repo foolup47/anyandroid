@@ -268,6 +268,10 @@ pub const ARMS: &[&str] = &[
     "msr_fpcr",
     "msr_fpsr",
     "msr_tpidr_el0",
+    "cmgt_s",
+    "cmgt_b",
+    "srshr_h",
+    "urshr_h",
     "addp_s",
     "addv_s",
     "cmge_s",
@@ -492,6 +496,16 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // trip, which puts the sum in lane 0 and zeroes the lanes beside it, the way the scalar write does.
     ("addp_s", 0xffe0_fc00, 0x4ea0_bc00, RD | RN | RM | ZR_OK),
     ("addv_s", 0xffff_fc00, 0x4eb1_b800, RD | RN | ZR_OK),
+    // The compare aliases and the rounding shifts (docs/DECISIONS.md entry 891). `cmle` is not here because it has no
+    // encoding of its own: the assembler writes it as `cmge` with the operands swapped, which 889 already answers, so the
+    // alias is covered by the word rather than by an arm. `cmlt` assembles to `cmgt`, which is one opcode bit away and is
+    // answered by the same emission without the inversion.
+    ("cmgt_s", 0xffe0_fc00, 0x4ea0_3400, RD | RN | RM | ZR_OK),
+    ("cmgt_b", 0xffe0_fc00, 0x4e20_3400, RD | RN | RM | ZR_OK),
+    // The rounding shifts carry the shift in immh:immb, which this form does not own as a register, so the rows pin those
+    // bits and declare only Rd and Rn.
+    ("srshr_h", 0xff7f_fc00, 0x4f1e_2400, RD | RN | ZR_OK),
+    ("urshr_h", 0xff7f_fc00, 0x6f1e_2400, RD | RN | ZR_OK),
     ("cmge_s", 0xffe0_fc00, 0x4ea0_3c00, RD | RN | RM | ZR_OK),
     ("cmge_b", 0xffe0_fc00, 0x4e20_3c00, RD | RN | RM | ZR_OK),
 ];
@@ -2159,6 +2173,69 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         emit::phaddd(&mut a.bytes, 0, 0);
         emit::movd_from_xmm(&mut a.bytes, Reg::RAX, 0);
         emit::movd_to_xmm(&mut a.bytes, 0, Reg::RAX);
+        emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
+        return Ok(Flow::Next);
+    }
+
+    // The strict compare (docs/DECISIONS.md entry 891): `cmgt Vd.T, Vn.T, Vm.T`, which is what `cmlt` assembles to with the
+    // operands swapped. It is the cmge emission without the inversion, because x86's pcmpgtd already means "greater than".
+    if word & 0xbf20_fc00 == 0x0e20_3400 {
+        let q = (word >> 30) & 1 == 1;
+        let size = (word >> 22) & 3;
+        if !q || (size != 0 && size != 2) {
+            return Err(unsupported);
+        }
+        a.name(if size == 2 { "cmgt_s" } else { "cmgt_b" });
+        let rm = (word >> 16) & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let rd = word & 0x1f;
+        let lhs = CTX_V + (rn as i32) * 16;
+        let rhs = CTX_V + (rm as i32) * 16;
+        let dst = CTX_V + (rd as i32) * 16;
+        emit::movdqu_load(&mut a.bytes, 0, Reg::RSI, lhs);
+        emit::movdqu_load(&mut a.bytes, 1, Reg::RSI, rhs);
+        if size == 2 {
+            emit::pcmpgtd(&mut a.bytes, 0, 1);
+        } else {
+            emit::pcmpgtb(&mut a.bytes, 0, 1);
+        }
+        emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
+        return Ok(Flow::Next);
+    }
+
+    // The rounding shifts (docs/DECISIONS.md entry 891): `srshr`/`urshr Vd.8h, Vn.8h, #imm` add half a unit before shifting,
+    // so the arm builds 1 << (shift - 1) in every 16-bit lane out of an all-ones register, adds it, and shifts: arithmetic for
+    // `srshr`, logical for `urshr`. The 8h form only; the other widths are refused rather than given a reading.
+    if word & 0xbf78_fc00 == 0x0f18_2400 || word & 0xbf78_fc00 == 0x2f18_2400 {
+        let u = (word >> 29) & 1 == 1;
+        let q = (word >> 30) & 1 == 1;
+        let immh = (word >> 19) & 0xf;
+        let immb = (word >> 16) & 0x7;
+        let packed = (immh << 3) | immb;
+        if !q || immh != 0b0011 {
+            return Err(unsupported);
+        }
+        let shift = 32 - packed;
+        if !(1..=16).contains(&shift) {
+            return Err(unsupported);
+        }
+        a.name(if u { "urshr_h" } else { "srshr_h" });
+        let rn = (word >> 5) & 0x1f;
+        let rd = word & 0x1f;
+        let src = CTX_V + (rn as i32) * 16;
+        let dst = CTX_V + (rd as i32) * 16;
+        emit::movdqu_load(&mut a.bytes, 0, Reg::RSI, src);
+        emit::pcmpeqd(&mut a.bytes, 1, 1);
+        emit::psrlw(&mut a.bytes, 1, 15);
+        if shift > 1 {
+            emit::psllw(&mut a.bytes, 1, (shift - 1) as u8);
+        }
+        emit::paddw(&mut a.bytes, 0, 1);
+        if u {
+            emit::psrlw(&mut a.bytes, 0, shift as u8);
+        } else {
+            emit::psraw(&mut a.bytes, 0, shift as u8);
+        }
         emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
         return Ok(Flow::Next);
     }

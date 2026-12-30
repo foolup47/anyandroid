@@ -70,6 +70,9 @@ NOT_A_REGISTER = {
     # addv writes a scalar and its bits 20:16 are part of the opcode, so sweeping Rm there would emit a word that is not
     # this form at all (docs/DECISIONS.md entry 890).
     "addv_s": {RM},
+    # The rounding shifts carry the shift in immh:immb, so Rm is not a register there either (docs/DECISIONS.md entry 891).
+    "srshr_h": {RM},
+    "urshr_h": {RM},
     "ushll_s": {RM},
     "movi": {RM},
     # The unscaled loads and stores (docs/DECISIONS.md entry 676) carry imm9 at 20:16: a case that set those bits to 31

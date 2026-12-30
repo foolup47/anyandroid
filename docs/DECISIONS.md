@@ -42305,3 +42305,51 @@ translator_accepted 2582931
 Executable tree: `f743a5bc3454b119` over 1220 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 891. cmle answered by the word, cmlt as cmgt, and the rounding shifts
+
+**1. cmle is answered by the word, not by an arm.** `cmle v2.4s, v0.4s, v1.4s` has no encoding of its own: the assembler writes it as `cmge v2.4s, v1.4s, v0.4s`, and `llvm-mc` prints exactly that with the encoding `[0x22,0x3c,0xa0,0x4e]`. The arm 889 added answers it already, so this cut adds nothing for `cmle` and the fixture's `case_cmle_s` passes through the `cmge` arm. An arm for the alias would have been a second name for one word, and the coverage table would then have counted one form twice.
+
+**2. cmlt assembles to cmgt, which is the same emission without the inversion.** `cmlt v2.4s, v0.4s, v1.4s` assembles to `cmgt v2.4s, v1.4s, v0.4s`, one opcode bit away from `cmge`, and x86's `pcmpgtd` already means "greater than", so the arm is the `cmge` body with the `pcmpeqd` and `pxor` dropped. Both widths are answered: `cmgt_s` for 4s with `pcmpgtd` and `cmgt_b` for 16b with `pcmpgtb`, and any other size is refused.
+
+**3. The rounding shifts.** `srshr`/`urshr Vd.8h, Vn.8h, #imm` add half a unit before shifting, so the arm builds `1 << (shift - 1)` in every 16-bit lane out of an all-ones register - `pcmpeqd` for the ones, `psrlw` by 15 for a one in each lane, `psllw` by `shift - 1` for the addend - then `paddw` and finally `psraw` for `srshr` or `psrlw` for `urshr`. That is seven instructions for the whole vector when the shift is greater than 1 - the load, `pcmpeqd`, `psrlw`, `psllw`, `paddw`, the shift itself and the store - and six when the shift is 1, because `psllw` by zero is skipped. The addend is built rather than loaded, so the arm carries no constant pool. The 8h form only: the other widths are refused rather than given a reading. Four encoders are added for it: `paddw`, `psrlw`, `psraw` and `psllw`.
+
+**4. Two masks that had to be narrowed, and one that had to be told.** The rounding shifts share their top bits with `sshr`, and the first decode mask let a `sshr` word through to this arm, which then refused it where an older arm had answered it; the crate test `the_vector_immediate_case_writes_the_right_bytes_in_each_lane` said so, naming `0x4f0727e0` - the word the fixture `fixtures/arm64/block-b1a/prebuilt/case-imm.bin` holds at byte offset 4, which the test reads at 0x1004 because it loads the code at 0x1000 - and `llvm-mc` disassembles that word as `movi v0.4s, #255, lsl #8`, a vector-immediate word rather than a shift. That is worth stating as a lesson: a number that names an encoding is evidence in the same way a quoted log line is, and this entry first carried the same digits transposed, with a shift reasoned out by hand from the wrong word. Nothing checks a number in prose, so the only guard is that the word comes from a command and the disassembly is quoted beside it. The decode now pins the 8h `immh` (`0b0011`) as well as the opcode byte, so the 4s layout falls through to the arms that already answer it. Separately, the generator refused the sweep with `srshr_h with Rm = 31 is no longer that form`, because the shift lives in `immh:immb` and bits 20:16 are not a register there: `srshr_h` and `urshr_h` are in `NOT_A_REGISTER` now, which is the third time that trap has fired and the second time this row caught it before the fixture was generated.
+
+**5. b5g closes.** The rung's own row reports `4 cases, groups covered: cmle cmlt srshr urshr (4 of 4)`, the committed bytes, the symbols and the golden all equal, and the live oracle in agreement on every case. With b5e and b5f already green, all three small fixtures have green rows, and only b5f is at zero refusals: b5e is 4 cases, 2 agreed and 2 refused, b5g is 4, 3 and 1, and b5f is 4, 4 and 0.
+
+**6. The numbers, each with the row that prints it.** The pair row moves from 487 enumerated, 287 agreed and 195 refused to 497, 300 and 192, and the agreed count rises by thirteen while the refused count falls by three. The two groups are different: sp-sweep goes from 211 cases, 209 agreed and 2 refused to 221, 219 and 2, so its ten are new cases and all ten agree, while b5d goes from 8, 0 and 8 to 8, 1 and 7 and b5g from 4, 1 and 3 to 4, 3 and 1, so exactly three cases that were refused now agree, one in b5d and two in b5g. With 5 faulted, 0 differed and a floor of 4. The histogram row moves from `arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 115 top10 3907 (94.600%)` to `arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 119 top10 3907 (94.600%)`, because it counts the arms list. The generator's line moves from `generated 210 case(s) from 115 form(s)` to `generated 220 case(s) from 119 form(s)`. The pair row's declared unnamed count moves from 195 to 192, declared before the gate.
+
+**7. The performance marker: the rounding shift is vector emission too.** Seven instructions for a 16-lane vector when the shift is greater than 1 and six when it is 1, and the addend costs three of them because it is built in a register instead of loaded from a pool. A per-lane loop would be sixteen extracts, sixteen adds, sixteen shifts and sixteen inserts, so sixty-four instructions and a lane-width dependence the vector form does not have. `srshr` and `urshr` are not exercised by the p0 corpus - `forms_executed` stays at 19 of 119 - so the emission is proved by the sp sweep, by b5g's row and by the crate tests.
+
+**8. The gate.** 238 rows in fourteen chunks, none failed, five skipped: `guard-null-repro`, `shim windows census`, `windows guest`, `fault symbolize records` and `shim host names`. The merged log names one tree and one record, `f6555e83`, in all fourteen markers, and no row left a `last complete row` line behind.
+
+**9. The diff, as files and line counts.** The diff is taken against f230fddbbfdd6afb9eb4c7d7bb151a87ab4dcb61 (the commit this cut sits on): `crates/arm64/src/block.rs` 77 added, 0 deleted; `crates/arm64/src/emit.rs` 40 added, 0 deleted; `docs/DECISIONS.md` 48 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 294 added, 14 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 229 added, 219 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, no counts; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 16 added, 6 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-refusal-unnamed.txt` 1 added, 1 deleted; `scripts/arm64-sp-sweep-gen.py` 3 added, 0 deleted; `scripts/entry-block-supersessions.txt` 13 added, 12 deleted. That is all 11 file(s). The 14 deletions in `cases.s` are moves: the four new rows sit in the middle of the table, so the case labels after them are renumbered, and the case count rises from 210 to 220.
+
+**What this entry does not establish.** That `cmle` has a row of its own in the covered table: it does not, because it has no encoding of its own and the word it assembles to is already there. That the rounding shifts answer any width but 8h: 4s, 2s and 16b are refused. That `sshr` and `ushr` are covered by these arms: they are different words and are refused here, and whatever answers them is unchanged by this cut. That the p0 corpus exercises this family: `forms_executed` stays at 19 of 119. That the cold gate has run: the CI jobs on the pushed sha are the run's to report.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 119
+b5c_cases 66
+crate_tests_linux 61
+drift_covered 2590739
+drift_net +7800
+drift_over 19267
+drift_under 11467
+form_covered 119
+form_forms 26
+object_covered 2590739
+object_percent 81.868
+object_rows 119
+object_words 3164528
+pair_agreed 300
+pair_differed 0
+pair_enumerated 497
+pair_faulted 5
+pair_floor 4
+pair_refused 192
+translator_accepted 2582939
+<!-- /entry-figures -->
+Executable tree: `bd855785a6e77754` over 1220 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

@@ -516,6 +516,46 @@ pub fn phaddd(out: &mut Vec<u8>, dst: u8, src: u8) {
     out.push(modrm(0b11, dst, src));
 }
 
+/// `paddw xmm, xmm` - 66 0F FD /r: sixteen 16-bit lanes added, which is how the rounding constant is folded in.
+pub fn paddw(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xfd);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// The 66 0F 71 group: a shift of one xmm register by an immediate byte. `/2` is `psrlw`, `/4` is `psraw`, `/6` is `psllw`.
+fn shift_word_imm(out: &mut Vec<u8>, group: u8, xmm: u8, imm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, 0, xmm);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x71);
+    out.push(modrm(0b11, group, xmm));
+    out.push(imm);
+}
+
+/// `psrlw xmm, imm8` - 66 0F 71 /2 ib: sixteen 16-bit lanes shifted right, zeroes in.
+pub fn psrlw(out: &mut Vec<u8>, xmm: u8, imm: u8) {
+    shift_word_imm(out, 2, xmm, imm);
+}
+
+/// `psraw xmm, imm8` - 66 0F 71 /4 ib: sixteen 16-bit lanes shifted right, the sign copied in.
+pub fn psraw(out: &mut Vec<u8>, xmm: u8, imm: u8) {
+    shift_word_imm(out, 4, xmm, imm);
+}
+
+/// `psllw xmm, imm8` - 66 0F 71 /6 ib: sixteen 16-bit lanes shifted left.
+pub fn psllw(out: &mut Vec<u8>, xmm: u8, imm: u8) {
+    shift_word_imm(out, 6, xmm, imm);
+}
+
 /// `jcc rel32` - 0F 8x rel32, the displacement measured from the end of the jump.
 pub fn jcc(out: &mut Vec<u8>, cond: Cond, rel32: i32) {
     out.push(0x0f);
