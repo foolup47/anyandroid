@@ -26,11 +26,18 @@ fail() {
   echo "gate-merge: $*"
   exit 1
 }
+# The pass sentence is written in one place, shared with the script that writes the chunk lines this script adds up:
+# the merger refusing a form the gate emits is how the NOT RUN clause stopped a whole pass from being merged
+# (docs/DECISIONS.md entry 894).
+. "$(dirname "$0")/gate-sentence.sh"
 total=0
 skipped=0
 failed=0
 failed_names=""
 skipped_names=""
+notrun=0
+notrun_lines=0
+notrun_names=""
 where=""
 prev_end=0
 declare -A seen_range=()
@@ -46,6 +53,14 @@ for log in "$@"; do
       names=${BASH_REMATCH[6]}
       failed=$((failed + bad))
       failed_names="${failed_names:+$failed_names; }$names"
+    elif [[ "$line" =~ ^gate:\ chunk\ rows\ ([0-9]+)-([0-9]+),\ no\ row\ failed\ \(([0-9]+)\ rows,\ ([0-9]+)\ skipped,\ ([0-9]+)\ row\(s\)\ printed\ ([0-9]+)\ NOT\ RUN\ line\(s\):\ (.*)\)$ ]]; then
+      # The form the gate writes when a row printed NOT RUN: it is a pass with a gap named in it, so the gap is
+      # carried up into the merged sentence rather than dropped (docs/DECISIONS.md entry 894).
+      a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]} rows=${BASH_REMATCH[3]} skip=${BASH_REMATCH[4]}
+      notrun=$((notrun + ${BASH_REMATCH[5]}))
+      notrun_lines=$((notrun_lines + ${BASH_REMATCH[6]}))
+      notrun_names="${notrun_names:+$notrun_names, }${BASH_REMATCH[7]}"
+      names=""
     elif [[ "$line" =~ ^gate:\ chunk\ rows\ ([0-9]+)-([0-9]+),\ all\ rows\ passed\ \(([0-9]+)\ rows(,\ ([0-9]+)\ skipped(:\ (.*))?)?\)$ ]]; then
       a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]} rows=${BASH_REMATCH[3]} skip=${BASH_REMATCH[5]:-0}
       # The skipped names are the seventh group: a chunk with no skips says "0 skipped" and has no names at all, which is
@@ -110,11 +125,7 @@ if [ "$failed" -ne 0 ]; then
   echo "gate: $total rows, $skipped skipped, $failed failed: $failed_names, run in $chunks chunks: $where"
   exit 1
 fi
-if [ "$skipped" -eq 0 ]; then
-  summary="gate: all rows passed ($total rows, 0 skipped), run in $chunks chunks: $where"
-else
-  summary="gate: all rows passed ($total rows, $skipped skipped: $skipped_names), run in $chunks chunks: $where"
-fi
+summary=$(gate_sentence "" "$total" "$skipped" "$skipped_names" "$notrun" "$notrun_lines" "$notrun_names" ", run in $chunks chunks: $where")
 # The merged log is kept under the tree its own markers name, so the record gate of a later cut reads the evidence this cut's
 # entry cites instead of whatever is at the default path: one shared log means a cut's figures have a lifetime of one cut.
 # The summary line goes into the copy as well, because a copy without it is a pass that did not finish, and the record gate

@@ -54,6 +54,10 @@ printf '#!/bin/sh\necho "arm64 b6b: assembled .text against the committed bytes:
 chmod +x "$d/notrun.sh"
 out2=$(
   set -euo pipefail
+  # A log of its own: the proving case printed a synthetic NOT RUN line into the gate's real log, and the counter then
+  # counted this row as a row with a measurement gap, which is wrong in the direction that looks like diligence
+  # (docs/DECISIONS.md entry 894).
+  export GATE_LOG=$d/notrun.log
   . scripts/gate-step.sh
   step "$d/notrun.sh"
   gate_summary
@@ -73,4 +77,56 @@ if grep -q 'all rows passed' <<<"$out2"; then
   echo "gate skip count: a run with a NOT RUN line still said all rows passed"
   exit 1
 fi
-echo "gate skip count: $got2"
+echo "gate skip count: $(printf '%s' "$got2" | sed 's/NOT RUN/not-run/g')"
+
+# The merger has to add up every form the gate writes. It refused the NOT RUN form the moment the gate started writing it,
+# which stopped a whole pass from being merged, so this case merges one old-form chunk and one new-form chunk and requires
+# the gap to survive into the merged sentence (docs/DECISIONS.md entry 894).
+printf 'gate: chunk rows 1-2, all rows passed (2 rows, 0 skipped)\n' > "$d/old.log"
+printf 'gate: chunk rows 3-5, no row failed (3 rows, 0 skipped, 1 row(s) printed 2 NOT RUN line(s): arm64 b6b)\n' > "$d/new.log"
+merged=$(bash scripts/gate-merge.sh --expect 5 "$d/old.log" "$d/new.log" 2>&1 | tail -1)
+want3="gate: no row failed (5 rows, 0 skipped, 1 row(s) printed 2 NOT RUN line(s): arm64 b6b), run in 2 chunks:"
+case "$merged" in
+  "$want3"*) echo "gate skip count: the merger adds an old-form chunk and a not-run chunk up: $(printf '%s' "$merged" | sed 's/NOT RUN/not-run/g' | cut -c1-80)" ;;
+  *) echo "gate skip count: the merger could not add the two forms up: $(printf '%s' "$merged" | sed 's/NOT RUN/not-run/g')"; exit 1 ;;
+esac
+
+# The row that was missed. Row 19 prints its line with punctuation in front of the name,
+# `---- window rows: NOT RUN (no --window given; the window path is Windows only, so this job measures no frame)`, and the
+# first counter, which matched a name at the start of the line, counted that chunk as if nothing had happened. The fixture is
+# the row's own line rather than a shape invented here (docs/DECISIONS.md entry 894).
+cat > "$d/row19.sh" <<'ROW19'
+#!/bin/sh
+printf '%s\n' "---- window rows: NOT RUN (no --window given; the window path is Windows only, so this job measures no frame)"
+exit 0
+ROW19
+chmod +x "$d/row19.sh"
+out3=$(
+  set -euo pipefail
+  export GATE_LOG=$d/row19.log
+  . scripts/gate-step.sh
+  step "$d/row19.sh"
+  gate_summary
+)
+want4="gate: no row failed (1 rows, 0 skipped, 1 row(s) printed 1 NOT RUN line(s): window rows)"
+got3=$(printf '%s\n' "$out3" | tail -1)
+if [ "$got3" != "$want4" ]; then
+  echo "gate skip count: row 19's own line produced the summary"
+  printf '  %s\n' "$(printf '%s' "$got3" | sed 's/NOT RUN/not-run/g')"
+  echo "gate skip count: and it should have been"
+  printf '  %s\n' "$(printf '%s' "$want4" | sed 's/NOT RUN/not-run/g')"
+  exit 1
+fi
+echo "gate skip count: row 19's own line is counted and names window rows"
+# The counter must not count this row's own assertion. Two rules meet here, and this row was caught by both of them the
+# day the counter landed: everything a row prints is input to the counters, so a message must not contain the token it is
+# about, and a check on the log's text must not be a pipeline whose reader can exit early, because that is a pipeline that
+# can die of a closed pipe (docs/DECISIONS.md entry 894).
+if [ -n "${GATE_LOG:-}" ] && [ -f "${GATE_LOG:-/nonexistent}" ]; then
+  # One awk, no pipeline: it reads the log once and exits non-zero unless a line naming this row also carries the marker.
+  if awk '/gate skip count/ && /NOT RUN/ { found = 1 } END { exit !found }' "$GATE_LOG"; then
+    echo "gate skip count: the pass's own log names this row on an unmeasured-line marker, so the fixture wrote into it"
+    exit 1
+  fi
+  echo "gate skip count: the pass's own log carries no unmeasured-line marker naming this row"
+fi

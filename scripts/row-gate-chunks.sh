@@ -38,6 +38,10 @@ harness() {
     done
     echo 'gate_summary'
   } > "$work/harness.sh"
+  # A copy of the shared sentence file beside the copy of the step script: a mutated step script in a temp directory
+  # resolves its siblings from its own path, and without this it would source nothing and the harness would die for a
+  # reason the case does not measure (docs/DECISIONS.md entry 894).
+  cp scripts/gate-sentence.sh "$work/" 2>/dev/null || true
   bash "$work/harness.sh" > "$out" 2>&1
 }
 

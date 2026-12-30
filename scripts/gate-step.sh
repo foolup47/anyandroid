@@ -39,6 +39,9 @@ next_row() {
 }
 # A count-only run walks the rows without running any of them, so the number a chunk set has to add up to comes from the
 # script rather than from whoever is cutting the bundle (scripts/gate.sh --count).
+# The pass sentence this script writes is shared with the merger that adds chunk lines up, so there is one copy of it
+# and a change to the clause cannot reach one writer and miss the other (docs/DECISIONS.md entry 894).
+. "$(dirname "${BASH_SOURCE[0]}")/gate-sentence.sh"
 count_only=${GATE_COUNT_ONLY:-0}
 rows=0
 skipped=0
@@ -230,7 +233,11 @@ step() {
   # NOT RUN is a measurement the row did not make, printed by the row itself. It is not a skip - the row ran - and it is
   # not a pass for the thing it did not measure, so it is counted on its own line and named in the summary.
   local nr_rows nr_lines
-  nr_rows=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): .*NOT RUN.*/\1/p' "$out" | sort -u | paste -sd', ' -)
+  # Total over what rows print: a row's line may start with punctuation, and row 19's own form is
+  # `---- window rows: NOT RUN (...)`, so the name is the text before the first colon with leading punctuation stripped
+  # rather than a shape this script chose. A row that says NOT RUN in a form this misses is a bug here, not in the row
+  # (docs/DECISIONS.md entry 894).
+  nr_rows=$( { grep -F 'NOT RUN' "$out" || true; } | sed -E 's/^[^A-Za-z0-9]+//; s/:.*$//' | sed -E 's/[[:space:]]+$//' | sort -u | paste -sd', ' -)
   nr_lines=$(grep -c 'NOT RUN' "$out" 2>/dev/null) || nr_lines=0
   if [ -n "$nr_rows" ]; then
     echo "==== NOT RUN (a measurement did not run): $nr_rows - $nr_lines line(s)" | tee -a "$GATE_LOG"
@@ -313,12 +320,6 @@ gate_summary() {
   # it says no row failed and names the rows whose own output says a measurement did not happen. The older sentence is
   # kept for the case where every row measured, so a log that holds no NOT RUN line reads exactly as it did
   # (docs/DECISIONS.md entry 894).
-  if [ "$notrun" -gt 0 ]; then
-    echo "gate: ${chunk}no row failed ($rows rows, $skipped skipped, $notrun row(s) printed $notrun_lines NOT RUN line(s): $notrun_names)" | tee -a "$GATE_LOG"
-  elif [ "$skipped" -eq 0 ]; then
-    echo "gate: ${chunk}all rows passed ($rows rows, 0 skipped)" | tee -a "$GATE_LOG"
-  else
-    echo "gate: ${chunk}all rows passed ($rows rows, $skipped skipped: $skipped_names)" | tee -a "$GATE_LOG"
-  fi
+  gate_sentence "$chunk" "$rows" "$skipped" "$skipped_names" "$notrun" "$notrun_lines" "$notrun_names" "" | tee -a "$GATE_LOG"
   return 0
 }
