@@ -152,3 +152,32 @@ gate_log_strip_ci_prefix "$d/ci.log" "$d/ci-stripped.log"
 gate_sentence_is_pass "$d/ci-stripped.log" \
   || { echo "gate skip count: the stripped CI-form log is still unreadable"; exit 1; }
 echo "gate skip count: a CI-form log is unreadable raw and a pass once its timestamp prefix is stripped"
+# One summary line per name. A row can print NOT RUN lines under two different prefixes - the fixture provenance row did, and
+# the merged summary joined them into one unreadable name - so this case requires two summary lines and both names in the
+# sentence (docs/DECISIONS.md entry 897).
+cat > "$d/twonames.sh" <<'TWONAMES'
+#!/bin/sh
+printf '%s\n' "fixture provenance split: NOT RUN, the pins leg is not measured here"
+printf '%s\n' "live oracle against the committed golden: NOT RUN, this fixture has no golden"
+exit 0
+TWONAMES
+chmod +x "$d/twonames.sh"
+out4=$(
+  set -euo pipefail
+  export GATE_LOG=$d/twonames.log
+  . scripts/gate-step.sh
+  step "$d/twonames.sh"
+  gate_summary
+)
+lines=$(grep -c '^==== NOT RUN (a measurement did not run): ' "$d/twonames.log" || true)
+if [ "$lines" -ne 2 ]; then
+  echo "gate skip count: a row with two differently-prefixed unmeasured lines produced $lines summary line(s), not 2"
+  grep '^==== NOT RUN' "$d/twonames.log" | sed 's/NOT RUN/not-run/g'
+  exit 1
+fi
+got4=$(printf '%s\n' "$out4" | tail -1)
+case "$got4" in
+  *"fixture provenance split"*"live oracle against the committed golden"*) ;;
+  *) echo "gate skip count: the sentence does not name both rows: $(printf '%s' "$got4" | sed 's/NOT RUN/not-run/g')"; exit 1 ;;
+esac
+echo "gate skip count: a row that prints two differently-prefixed unmeasured lines produces one summary line per name, and the sentence names both"

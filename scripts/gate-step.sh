@@ -233,18 +233,19 @@ step() {
   # NOT RUN is a measurement the row did not make, printed by the row itself. It is not a skip - the row ran - and it is
   # not a pass for the thing it did not measure, so it is counted on its own line and named in the summary.
   local nr_rows nr_lines
-  # Total over what rows print: a row's line may start with punctuation, and row 19's own form is
-  # `---- window rows: NOT RUN (...)`, so the name is the text before the first colon with leading punctuation stripped
-  # rather than a shape this script chose. A row that says NOT RUN in a form this misses is a bug here, not in the row
-  # (docs/DECISIONS.md entry 894).
-  nr_rows=$( { grep -F 'NOT RUN' "$out" || true; } | sed -E 's/^[^A-Za-z0-9]+//; s/:.*$//' | sed -E 's/[[:space:]]+$//' | sort -u | paste -sd', ' -)
-  nr_lines=$(grep -c 'NOT RUN' "$out" 2>/dev/null) || nr_lines=0
-  if [ -n "$nr_rows" ]; then
-    echo "==== NOT RUN (a measurement did not run): $nr_rows - $nr_lines line(s)" | tee -a "$GATE_LOG"
+  # Total over what rows print, and one line per name: a row can print NOT RUN lines under two different prefixes, and
+  # joining them into one comma-separated string made one unreadable name out of two facts, which the merged sentence then
+  # carried (docs/DECISIONS.md entry 897). The name is the text before the first colon with leading punctuation stripped, so a
+  # row that says NOT RUN in a form this misses is a bug here and not in the row.
+  local nr_name nr_lines
+  while IFS= read -r nr_name; do
+    [ -n "$nr_name" ] || continue
+    nr_lines=$(grep -F "$nr_name" "$out" | grep -cF 'NOT RUN' || true)
+    echo "==== NOT RUN (a measurement did not run): $nr_name - $nr_lines line(s)" | tee -a "$GATE_LOG"
     notrun=$((notrun + 1))
     notrun_lines=$((notrun_lines + nr_lines))
-    notrun_names="${notrun_names:+$notrun_names, }$nr_rows"
-  fi
+    notrun_names="${notrun_names:+$notrun_names, }$nr_name"
+  done < <( { grep -F 'NOT RUN' "$out" || true; } | sed -E 's/^[^A-Za-z0-9]+//; s/:.*$//' | sed -E 's/[[:space:]]+$//' | awk '!seen[$0]++' )
   rm -f "$out"
   # Always zero: the row's exit status is recorded above and reported by gate_summary, so the next row still runs.
   return 0
