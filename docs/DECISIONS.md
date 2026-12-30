@@ -42046,7 +42046,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **4. The check that would have caught it.** `scripts/arm64-fixture-regen.sh --check` runs the write path over the source as committed, requires the row's written-from-this-run marker, and then requires every file in the fixture directory to come back byte for byte the same. A regenerator that cannot reproduce the fixture it is standing on cannot be trusted to produce new ones. It is proved rather than assumed: with the row's write path stashed, `bash scripts/arm64-fixture-regen.sh sp-sweep --check` exits 1 and says `scripts/row-arm64-sp-sweep.sh wrote nothing under FIXTURE_WRITE=1, so this rung has no write path and every pin this script writes describes bytes it did not rebuild`. With the path in place it prints `the write path rebuilt fixtures/arm64/sp-sweep/prebuilt from fixtures/arm64/sp-sweep/cases.s as committed and every artifact came back byte for byte the same`, and `git status --porcelain fixtures/` is empty afterwards. The regenerator also refuses to write pins after a write run whose log carries no written-from-this-run line, so the pin cannot be written over bytes nobody rebuilt even if a future rung forgets the flag.
 
-**5. The row is in the gate and in a workflow.** `scripts/row-arm64-fixture-regen-check.sh` runs the check for sp-sweep, skips on a host that is not Linux and says so, and is the 237th row of `scripts/gate.sh` and a step of `native-loader.yml`. `python3 scripts/row-parity.py` reds when the gate runs a row no workflow runs, and it named the new row until the workflow step was added.
+**5. The row is in the gate and in a workflow.** `scripts/row-arm64-fixture-regen-check.sh` runs the check for sp-sweep, skips on a host that is not Linux and says so, and is the 67th row of `scripts/gate.sh` and a step of `native-loader.yml`. `python3 scripts/row-parity.py` reds when the gate runs a row no workflow runs, and it named the new row until the workflow step was added.
 
 **6. The gate.** 237 rows in eight chunks, none failed, five skipped: `guard-null-repro`, `shim windows census`, `windows guest`, `fault symbolize records` and `shim host names`. The merge is `scripts/gate-merge.sh --expect 237`, and `scripts/row-gate-markers.py` prints 8 markers naming one tree and one record, the tree the footer line below carries.
 
@@ -42546,3 +42546,57 @@ translator_accepted 2583493
 Executable tree: `4c2c3f7ba7a1e0c1` over 1224 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - this cut changes the record gate's own reader, and the pass that certifies it is CI's `gate-linux` job at the sha it lands on, because a record gate needs a merged pass at this cut's tree and this host cannot merge one. The merged line it will quote is in `target/gate-4c2c3f7ba7a1e0c1.log` in that job.
+
+
+## 896. A tool that is present is not a tool that runs, and two rows that said the wrong thing
+
+**1. What is built.** `scripts/tool-runs.sh` answers the question the four rows were not asking. `tool_runs <command>` is zero only when the command starts and exits zero, and `tool_why_not <command>` gives the first line it printed when it did not, so a row can say "present and cannot run, here is why" instead of "this host has no compiler". `scripts/row-tls-surface.sh` now chooses its disassembler by running it rather than by finding it on PATH, and its skip line separates the two facts: nothing installed, or installed and unstartable with the error that says so. `scripts/row-windows-guest.sh` asks the same question of clang before it names it as the compiler.
+
+**2. Two of the four were already right, and saying so is part of the finding.** The wrong sentence, not the wrong check, was the defect. `scripts/row-luanti-value-host.sh:331` and `scripts/row-loader-guest-tcb.sh:37` do not choose by presence: the first requires the command to succeed before it accepts the reader, and the second actually compiles a fixture and checks the ELF magic before it accepts the compiler. Their sentences were already about whether the tool worked. So the defect was two rows, not four, and the difference is worth recording because a list of four sites invites four edits and two of them would have changed a correct check into a different correct check.
+
+**3. Row 164 says which host it measured on.** `scripts/row-thunk-throw.sh` reds on this builder's host under g++ 11.4.0, 12.0.1 and 15.2.0 and passes on CI's runner with 15.2.0, and until this cut nothing in its output distinguished them: the same lines, the same red, on every host. It now prints one line before it measures, `thunk throw: this row measured on Linux x86_64, /usr/bin/g++ (g++ (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0)` here, so a reader of a log can tell a host red from a code red without remembering which machine produced it.
+
+**4. The dead copy is gone.** `scripts/gate-step-request-mutation.sh` was a stale copy of the step script that nothing named: no row, no workflow and no entry referred to it, so its copy of the pass sentence was unreachable code rather than the third writer 895's entry listed it as. It is deleted, and the proof is the gate itself: a script that something still names cannot be deleted without that row failing with the missing path, so the run at this cut is the check.
+
+**5. A forward citation is honest about intent and false as a citation.** Entry 894 wrote that 895 carried the record gate's repair, and at 894's commit no entry 895 existed, so the record's own citation row refused it on main. The row is right: a citation is a claim that the thing exists where it says, and a promise about a later cut is a different claim. It is the same class as a number written before it was measured, and the fix, land the entry you cite, is obvious only after the row has caught you at it.
+
+**6. Entry 890's ordinal, corrected here.** This entry amends entry 890. Its section 5 said of `scripts/row-arm64-fixture-regen-check.sh` that it is the 237th row of `scripts/gate.sh`; counting the step lines in order, it is the 67th of 239. The line read:
+
+> **5. The row is in the gate and in a workflow.** `scripts/row-arm64-fixture-regen-check.sh` runs the check for sp-sweep, skips on a host that is not Linux and says so, and is the 237th row of `scripts/gate.sh` and a step of `native-loader.yml`. `python3 scripts/row-parity.py` reds when the gate runs a row no workflow runs, and it named the new row until the workflow step was added.
+
+and it now reads:
+
+> > `scripts/row-arm64-fixture-regen-check.sh` runs the check for sp-sweep, skips on a host that is not Linux and says so, and is the 67th row of `scripts/gate.sh`
+
+**7. What 897 carries.** The two that need design: the b6b, b6c and b6f goldens pinned to clang 14.0.0-1ubuntu1.1 while the daily runner has 21.1.8, where the question is what the right answer is when the golden cannot be regenerated on the host that compares it; and the supersession mechanism, name the row and the field, assert the relation the row means, with the ten frozen refusal lines left frozen.
+
+**8. The diff, as files and line counts.** The diff is taken against cf13bb50a9cf92cad5f51c02e9e1dea15df30f53, which is main and the commit this cut sits on: `docs/DECISIONS.md` `docs/DECISIONS.md` 55 added, 1 deleted; `scripts/gate-step-request-mutation.sh` 0 added, 189 deleted; `scripts/row-thunk-throw.sh` 7 added, 0 deleted; `scripts/row-tls-surface.sh` 14 added, 2 deleted; `scripts/row-windows-guest.sh` 3 added, 1 deleted; `scripts/tool-runs.sh` 21 added, 0 deleted. That is all 6 file(s).
+
+**What this entry does not establish.** That an unstartable tool has been seen on a host that has one: this host's tools run, so the new branch is proved by construction and by the row's own run, not by a host in that state. That row 164 passes here: it reds here and on CI it passes, and the new line is what makes those two logs tell themselves apart. That the deletion of the dead copy is safe beyond the gate's own run: nothing named it in the tree, which is evidence from a search, and the run is the check.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 127
+b5c_cases 66
+crate_tests_linux 61
+drift_covered 2591293
+drift_net +7800
+drift_over 19267
+drift_under 11467
+form_covered 127
+form_forms 26
+object_covered 2591293
+object_percent 81.886
+object_rows 127
+object_words 3164528
+pair_agreed 326
+pair_differed 0
+pair_enumerated 515
+pair_faulted 5
+pair_floor 4
+pair_refused 184
+translator_accepted 2583493
+<!-- /entry-figures -->
+
+Executable tree: `7a3451b0f30db77d` over 1224 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - this cut changes four rows and deletes a script, and the pass that certifies it is CI's `gate-linux` job at the sha it lands on, because this host reds row 164 and cannot produce a merged pass. The merged line it will quote is in `target/gate-7a3451b0f30db77d.log` in that job.

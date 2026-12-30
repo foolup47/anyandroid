@@ -75,12 +75,24 @@ INNER
   [ "$(stat -c%s "$object")" = "$object_size" ] || { echo "tls surface: FAILED: the extracted object is $(stat -c%s "$object") bytes, the pin says $object_size"; exit 1; }
   [ "$(sha256sum "$object" | cut -d' ' -f1)" = "$object_sha" ] || { echo "tls surface: FAILED: the extracted object does not match its pin"; exit 1; }
 fi
+# A tool that is present and a tool that can run are different facts. This row chose its disassembler by `command -v` and then
+# ran it with its error thrown away, so a binary that is on PATH and cannot start - a toolchain unpacked under a prefix whose
+# loader path is not set - produced an empty disassembly and a sentence saying the host has no disassembler, which is a
+# different fact from the one measured (docs/DECISIONS.md entry 896).
+. "$(dirname "$0")/tool-runs.sh"
 disassembler=""
+present_but_dead=""
 for candidate in objdump llvm-objdump; do
-  if command -v "$candidate" >/dev/null 2>&1; then disassembler=$candidate; break; fi
+  command -v "$candidate" >/dev/null 2>&1 || continue
+  if tool_runs "$candidate" --version; then disassembler=$candidate; break; fi
+  present_but_dead="${present_but_dead:+$present_but_dead; }$candidate is on this host and cannot run: $(tool_why_not "$candidate" --version)"
 done
 if [ -z "$disassembler" ]; then
-  echo "tls surface: skipped, neither objdump nor llvm-objdump is on this host, so the object cannot be disassembled here"
+  if [ -n "$present_but_dead" ]; then
+    echo "tls surface: skipped, no disassembler could run on this host: $present_but_dead"
+  else
+    echo "tls surface: skipped, neither objdump nor llvm-objdump is on this host, so the object cannot be disassembled here"
+  fi
   exit 0
 fi
 

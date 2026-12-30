@@ -61,7 +61,9 @@ pick_compiler() {
     printf '%s' "$WINDOWS_GUEST_CC"
     return 0
   fi
-  if command -v clang >/dev/null 2>&1; then
+  # Present is not the same as runs: a clang that cannot start would be chosen here and every build below it would fail for a
+  # reason this function had already been given the chance to see (docs/DECISIONS.md entry 896).
+  if command -v clang >/dev/null 2>&1 && clang --version >/dev/null 2>&1; then
     printf 'clang'
     return 0
   fi

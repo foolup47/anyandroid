@@ -15,6 +15,13 @@ export PATH="$HOME/.cargo/bin:$PATH"
 out=target/thunk
 mkdir -p "$out"
 host=$(uname -s 2>/dev/null || echo "unknown")
+# A row whose result depends on which host ran it has to say which host that was, in its own output. This one reds on a
+# builder host under g++ 11.4.0, 12.0.1 and 15.2.0 and passes on CI's runner with 15.2.0, and until this line existed nothing
+# in the log distinguished them: the row printed the same lines either way, so the only way to tell a host red from a code red
+# was to remember which machine produced the log (docs/DECISIONS.md entry 896).
+cxx=$(command -v g++ 2>/dev/null || true)
+cxx_version=$(if [ -n "$cxx" ]; then "$cxx" --version 2>/dev/null | head -1 || true; else echo "no g++ on PATH"; fi)
+printf 'thunk throw: this row measured on %s, %s (%s)\n' "$(uname -s -m 2>/dev/null || echo unknown)" "${cxx:-no g++ on PATH}" "${cxx_version:-version unreadable}"
 claims="$out/thunk-throw-claims.txt"
 failures=0
 : > "$claims"
