@@ -425,6 +425,7 @@ step bash scripts/row-arm64-body-call.sh
 step bash scripts/row-arm64-sp-sweep.sh
 step bash scripts/row-arm64-fixture-regen-check.sh
 step bash scripts/row-arm64-fixture-bootstrap.sh
+step bash scripts/row-arm64-refusal-census.sh
 step bash scripts/row-arm64-stops.sh
 step bash scripts/row-arm64-pair.sh
 step bash scripts/row-arm64-pair-histogram.sh

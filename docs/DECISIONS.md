@@ -42353,3 +42353,48 @@ translator_accepted 2582939
 Executable tree: `bd855785a6e77754` over 1220 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 892. The refusal census committed, and a row that asserted presence over evidence of absence
+
+**1. The census is committed and reproducible.** `scripts/arm64-refusal-census.py` runs the pair row, reads the refused cases it names, and prints them per fixture with the mnemonics of the case and its family; the family comes from `scripts/arm64-refusal-families.txt`, one line per case, because a case block holds the loads, the `adr` and the `ret` that set the case up beside the form it is about, and a family inferred from a block's words would be the family of the setup as often as of the refusal. Until this cut the count that decided the plan existed only as an ad-hoc CSV that nothing could reproduce, so in January nobody could have re-derived the number.
+
+**2. The check that would have caught the drift.** The census prints its own sum and the pair row's own total on one line, and `scripts/row-arm64-refusal-census.sh` reds when they disagree, when the family totals do not add up to that same number, or when any refused case's mnemonic has no family. That is the shape the count needed: it was eleven refusals behind the tree when I first measured it from the old CSV, and nothing in the record could have told me. It reads 192 refused cases over 15 fixtures this run, and the pair row reads 192.
+
+**3. What it measures now.** By family: FP arithmetic 28, SIMD permute 20, load/store single 18, FP move 17, SIMD saturating 16, integer data-processing 14, FP convert 12, SIMD shift 7. By fixture the largest are b1a 74 and b4b 20. Those are this run's numbers from the census's own output, not the retired CSV's.
+
+**4. `row-fault-symbolize` asserted presence over evidence of absence.** On the Windows runner the row reported "`target/debug/examples/pair` is present and llvm-nm named no text symbol in it" while the stderr it had just captured said "no such file or directory": the row's reason named a state its own evidence contradicted. It now builds the example it needs before looking for it, and when the image exists but the tool cannot open it, it says so and skips with that reason. The consequence is on the record: the symbolizer has no Windows coverage until a row resolves frames there, and nothing in this entry claims otherwise.
+
+**5. Two defects the gate caught in this cut's own code.** `row-bare-bash` refused the census for spawning a bare `bash`: on the Windows runner that resolves to `C:\Windows\System32\bash.exe`, the WSL launcher, which runs nothing, so the census would have printed zero refusals and agreed with itself. It now takes its shell from `scripts/bash_interp.py`, which is where that resolution lives. `row-pipe-closure` refused the census row for piping into `grep -q`, which closes the pipe early and can kill the writer with SIGPIPE; it uses a here-string now. Both are the same shape as the fault this entry fixes: a check that reports a state its own evidence contradicts, and a spawn whose interpreter is PATH's rather than the job's.
+
+**6. Entry 891 was never published, and its first publication carries the corrected text.** 891 was refused twice and never pushed: `git branch -r --contains 3563be31` names no remote branch, and this clone's `origin/main` is 41a944ba. The two lines it carried wrong - section 6's clause about the ten and the three, and section 4's offset where it meant a byte offset in the file - were fixed by amending 891 itself, so the first publication of that entry carries the right text rather than a later entry carrying a correction a reader would have to walk forward to find. The amend is docs-only and 891's executable tree is bd855785a6e77754 before and after, because `docs/DECISIONS.md` is outside the manifest that tree is taken over. An earlier draft of this entry carried a declaration for those two lines instead, and the row refused it three times; the amend is what makes the declaration unnecessary, and this paragraph is what makes the amend visible to a reader who only reads the newest entry. Both commits in this sequence push as ordinary fast-forwards, and no force push is part of it.
+**7. The gate.** 239 rows in fourteen chunks, none failed, five skipped: `guard-null-repro`, `shim windows census`, `windows guest`, `fault symbolize records` and `shim host names`. The merged log names one tree and one record, `59970145`, in all fifteen markers, and no row left a `last complete row` line behind. The census row is the 239th.
+
+**8. The diff, as files and line counts.** The diff is taken against 225e69b53e4eb3ec0af1ccc9474b14e3ff06cb30 (the commit this cut sits on): `.github/workflows/native-loader.yml` 2 added, 0 deleted; `docs/DECISIONS.md` 45 added, 0 deleted; `scripts/arm64-refusal-census.py` 102 added, 0 deleted; `scripts/arm64-refusal-families.txt` 208 added, 0 deleted; `scripts/gate.sh` 1 added, 0 deleted; `scripts/row-arm64-refusal-census.sh` 62 added, 0 deleted; `scripts/row-fault-symbolize.sh` 20 added, 1 deleted. That is all 7 file(s).
+
+**What this entry does not establish.** That SIMD permute is covered: this cut does not touch the decoder, and b5k's eight refused cases are still refused. That the census's family table is complete: it holds the 203 cases the retired CSV classified, and a case refused at a later tree that is not named there reds the row rather than being guessed. That the symbolizer resolves frames on Windows: no row does that yet. That a hex word quoted in an entry is checked against the tree: the verifier has proposed that row and it is not in this cut. That the cold gate has run: the CI jobs on the pushed sha are the run's to report.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 119
+b5c_cases 66
+crate_tests_linux 61
+drift_covered 2590739
+drift_net +7800
+drift_over 19267
+drift_under 11467
+form_covered 119
+form_forms 26
+object_covered 2590739
+object_percent 81.868
+object_rows 119
+object_words 3164528
+pair_agreed 300
+pair_differed 0
+pair_enumerated 497
+pair_faulted 5
+pair_floor 4
+pair_refused 192
+translator_accepted 2582939
+<!-- /entry-figures -->
+Executable tree: `d10f034390393b21` over 1223 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
