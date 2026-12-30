@@ -41,7 +41,9 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   *) windows_host=0 ;;
 esac
 if [ "$windows_host" -eq 0 ]; then
-  echo "fault symbolize records: this host is $(uname -s 2>/dev/null || echo unknown) and has no Windows exception handler, so the crash rows leave no record here and this row measures nothing on this host rather than passing on zero records"
+  # A skip, not a pass with a line saying it measured nothing: the gate summary is the line a reader actually reads, and a row
+  # that measured nothing has to appear in it as a skip rather than inside a count of passes (docs/DECISIONS.md entry 884).
+  echo "fault symbolize records: skipped, this host is $(uname -s 2>/dev/null || echo unknown) and has no Windows exception handler, so the crash rows leave no record here"
   exit 0
 fi
 

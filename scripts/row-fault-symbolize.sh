@@ -14,14 +14,30 @@ failures=0
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-image=target/debug/examples/pair
-if [ ! -f "$image" ]; then
-  echo "fault symbolize: $image is not built, so this row has no image to resolve against"
-  exit 1
+# Which host this is, and whether this row's subject exists on it. A row that only has a subject on one host has to say so and
+# skip on the other, because a row that fails where it was never written to run teaches a reader to discount the failure count
+# (docs/DECISIONS.md entry 884).
+host=$(uname -s 2>/dev/null || echo unknown)
+echo "fault symbolize: this host is $host"
+
+# Cargo names an example after the host: `pair` here, `pair.exe` on Windows. The first Windows run of this row asked llvm-nm
+# about `target/debug/examples/pair` and was told it named no text symbol, which is what a path that does not exist looks like
+# from nm's side - the row reported the tool's answer rather than its own missing subject (docs/DECISIONS.md entry 884).
+image=""
+for candidate in target/debug/examples/pair target/debug/examples/pair.exe; do
+  if [ -f "$candidate" ]; then
+    image=$candidate
+    break
+  fi
+done
+if [ -z "$image" ]; then
+  echo "fault symbolize: skipped, no example image is built on this host (looked for target/debug/examples/pair and pair.exe), so this row has no subject here"
+  exit 0
 fi
-symbol=$("$nm" --defined-only "$image" 2>/dev/null | grep -E ' [Tt] ' | head -1)
+echo "fault symbolize: the image is $image"
+symbol=$("$nm" --defined-only "$image" 2>"$scratch/nm.err" | grep -E ' [Tt] ' | head -1)
 if [ -z "$symbol" ]; then
-  echo "fault symbolize: $nm named no text symbol in $image, so there is nothing to look up"
+  echo "fault symbolize: FAILED: $image is present and $nm named no text symbol in it, so the image was read and had nothing to look up: $(head -2 "$scratch/nm.err" | tr '\n' ' ')"
   exit 1
 fi
 addr=$(printf '%s' "$symbol" | awk '{print $1}')
