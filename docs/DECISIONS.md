@@ -41947,3 +41947,49 @@ translator_accepted 2581600
 Executable tree: `5b80ec3f430cd343` over 1218 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 883. The compare form of the shifted group reads register 31 as zero, and the row that said it was the stack pointer is wrong.
+
+**1. What the fixture caught.** sp-sweep's `case_45` sets SP and then runs `0xeb0003ff`, which is `cmp xzr, x0` - subs xzr, xzr, x0. The translator refused it, and the fixture agreed on 187 of its 190 cases with this one dropped from comparison rather than compared. The refusal came from the compare branch of the shifted group: `if word & 0xff20_0000 == 0xeb00_0000 && rd == 31 { a.name("subs_reg"); refuse_sp(word, pc, "subs_reg", "Rn", rn)?; ... }`.
+
+**2. The mask, re-derived rather than assumed.** `0xff20_0000` has bit 21 set, so the comparison requires bit 21 of the word to be zero, which is the shifted-register form; the extended-register form has bit 21 set and this branch can never see it. In the shifted form register 31 in Rn is the zero register - SP is only a base in the immediate and extended forms - so there was nothing to refuse, and the branch refused anyway. The first reading of this in the message before the cut said the mask covered both forms and that the fix was to test bit 21; that was wrong about the mask, and a fix written on it would have been a no-op inside a branch that only runs when bit 21 is clear.
+
+**3. The change, and the second half of it.** The refusal is gone from that branch, and the `COVERED` row for `subs_reg` now carries `ZR_OK` for Rn as well as the Rd it always meant. The second half is not cosmetic: the guard test `the_stack_pointer_is_refused_in_every_field_a_form_declares` walks the table and requires every declared field to be refused when set to 31, so a row marked `RN` without `ZR_OK` is a row the table says must refuse. Deleting the refusal alone reds that guard, which is how the table's own belief in the bug showed up: the tree asserted the wrong thing in two places and the test held them together. The immediate form's check is untouched: `subs_imm` still refuses Rn=31, because there Rn=31 is SP.
+
+**4. What it changes in the numbers.** sp-sweep goes from 187 agreed and 3 refused to 188 agreed and 2 refused; the corpus goes from 258 agreed and 203 refused to 259 and 202, and `scripts/arm64-refusal-unnamed.txt` moves from 203 to 202 because the ratchet will not let a number fall silently any more than it lets one rise. The case is compared now, and it agrees.
+
+**5. The test that holds it.** `the_compare_form_reads_register_31_as_zero` runs `0xeb0003ff` with SP set and x0 = 5, and asserts the compare writes no register, sets N because 0 - 5 is negative, and clears C because it does not carry. A future arm that reads SP there differs by 0x1_0000_0000 and cannot pass, which is the same anchor entry 633 used for the add and sub forms.
+
+**6. What the other two refusals in sp-sweep are, because they are not this.** `case_48` is `subs w0, wsp, #0`: the immediate form, where Rn=31 is SP and the decoder has no SP register, so no fix makes it pass and it is a fixture limit rather than work. `case_proof` is `and x7, x7, #0xf`: the 64-bit logical immediate, which the table covers only in its 32-bit form.
+
+**7. The gate.** 236 rows in eight chunks, none failed, four skipped: `guard-null-repro`, `shim windows census`, `windows guest` and `shim host names`. No chunk line says `last complete row`, and the eight markers name one tree and one record, written once at the foot of this entry. docs/DECISIONS.md is not part of the executable tree, so the markers name the tree this commit ships.
+
+**8. The diff, as files and line counts.** The diff is taken against bfc1e2cf81228c3a416ca4709f7d89ebd4963788: `crates/arm64/src/block.rs` 32 added, 3 deleted, `docs/DECISIONS.md` 46 added, 0 deleted, `scripts/arm64-refusal-unnamed.txt` 1 added, 1 deleted. That is all 3 file(s) the cut touches: the refusal and the row that said it, the declared count the ratchet holds, and this record.
+
+**What this entry does not establish.** That the extended-register form is covered by this branch: it is not, and it never was - that form is handled elsewhere and this cut does not touch it. That the other two sp-sweep refusals are defects: one is a fixture limit the register model cannot satisfy and one is an uncovered width. And that 202 is a floor: it is the count today, and the ratchet holds it until a cut lowers it.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 61
+drift_covered 2590257
+drift_net +8629
+drift_over 19212
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 259
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 202
+translator_accepted 2581628
+<!-- /entry-figures -->
+Executable tree: `e5e0d89ace394b0f` over 1218 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

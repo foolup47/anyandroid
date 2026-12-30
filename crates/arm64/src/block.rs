@@ -323,7 +323,9 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("str_x", 0xffc0_0000, 0xf900_0000, RN | SP_SUPPORTED),
     ("ldr_w", 0xffc0_0000, 0xb940_0000, RN | SP_SUPPORTED),
     ("str_w", 0xffc0_0000, 0xb900_0000, RN | SP_SUPPORTED),
-    ("subs_reg", 0xff20_001f, 0xeb00_001f, RN), // the compare: Rd is XZR, which is 31, so Rd is not an SP field
+    // The compare: Rd is XZR, which is 31, and so is Rn - the shifted-register form has no SP field at all, which is why the
+    // row carries ZR_OK for Rn as well as the Rd it always meant (docs/DECISIONS.md entry 883).
+    ("subs_reg", 0xff20_001f, 0xeb00_001f, RN | ZR_OK),
     ("subs_imm", 0x7f80_0000, 0x7100_0000, RN), // the compare against a constant, and the subtracting form that stores; Rd is XZR at 31, so it is not a declared refusal
     // The move-wide immediate group, enumerated: three opcodes (MOVN, MOVZ, MOVK) times the widths and the 16-bit shifts
     // each width allows - four shifts for 64-bit, two for 32-bit, because hw 2 and 3 are unallocated there and the arm
@@ -1621,7 +1623,10 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // subs register, Rd = XZR: the compare
     if word & 0xff20_0000 == 0xeb00_0000 && rd == 31 {
         a.name("subs_reg");
-        refuse_sp(word, pc, "subs_reg", "Rn", rn)?;
+        // No SP refusal here: this branch is the shifted-register form, whose mask requires bit 21 to be clear, and in that
+        // form register 31 in Rn is the zero register rather than the stack pointer - the architecture and this file's own
+        // test both say so. The immediate form below is where Rn=31 is SP, and its refusal stays
+        // (docs/DECISIONS.md entry 883).
         ld_x(a, Reg::RAX, rn);
         ld_x(a, Reg::RCX, rm);
         emit::sub_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
@@ -2848,6 +2853,28 @@ mod tests {
     /// bytes; `fmov d2, x5` must put them back with the high half zeroed; and the two stores must write sixteen and eight
     /// bytes at 0x1060 and 0x1070, with the bytes beyond them untouched. Both engines are checked against the expected
     /// bytes, not only against each other, because two engines that make the same mistake would agree.
+    // The compare form of the same group: `cmp xzr, x0` is subs xzr, xzr, x0, and register 31 in Rn is the zero register there
+    // exactly as it is in the add and sub above. It was refused as if Rn were the stack pointer, which is the form the fixture
+    // caught with an SP set before the instruction, so the answer cannot depend on SP (docs/DECISIONS.md entry 883).
+    #[test]
+    fn the_compare_form_reads_register_31_as_zero() {
+        let mut case = 0xeb00_03ffu32.to_le_bytes().to_vec();
+        case.extend_from_slice(&RET_WORD.to_le_bytes());
+        let mem = image(&case);
+        let mut m = Machine::new(mem);
+        m.pc = CODE;
+        m.sp = 0x1_0000_0000;
+        m.x[0] = 5;
+        m.step().expect("the compare is a form this builder covers");
+        assert_eq!(
+            m.x[0], 5,
+            "the compare wrote a register, and it writes none"
+        );
+        // N, Z, C and V live in bits 3 to 0 of the machine's flags byte.
+        assert_eq!(m.nzcv & 0b1000, 0b1000, "0 - 5 is negative, and N says so");
+        assert_eq!(m.nzcv & 0b0010, 0, "0 - 5 does not carry, and C says so");
+    }
+
     #[test]
     fn the_vector_case_asserts_what_the_forms_mean() {
         let src16: [u8; 16] = [
@@ -4454,8 +4481,10 @@ mod tests {
     /// (docs/DECISIONS.md entry 677).
     const SP_REFUSALS: &[(&str, &str)] = &[
         // SUBS (shifted register) reads Rn as the base and Rm as a value: 31 is SP in the first and XZR in the second.
-        ("subs_reg", "Rn"),
         // SUBS (immediate) reads Rn as the base.
+        // `subs_reg` is not here and must not be: the shifted-register form's mask requires bit 21 to be clear, and in that form
+        // register 31 in Rn is the zero register. The row this entry replaces said Rn was SP, which the architecture does not,
+        // and the fixture's `cmp xzr, x0` is what caught it (docs/DECISIONS.md entry 883).
         ("subs_imm", "Rn"),
     ];
 
