@@ -980,6 +980,10 @@ jobs:
         run: bash scripts/ci-log.sh python3 scripts/entry-cold-gate.py
       - name: A superseded quote is checked rather than trusted
         run: bash scripts/ci-log.sh bash scripts/row-entry-block-supersessions.sh
+      # One case per leg of the fixture's provenance: the pins check, the rebuild decision against a recorded identity
+      # that differs and one that matches, and the oracle over the committed bytes (docs/DECISIONS.md entry 898).
+      - name: The fixture's pins and rebuild legs, one case per leg
+        run: bash scripts/ci-log.sh bash scripts/row-fixture-provenance-split.sh
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once
       # and will be wrong again (docs/DECISIONS.md entry 425).
       - name: The tree the newest entry names, recomputed

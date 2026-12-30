@@ -803,6 +803,7 @@ step bash scripts/row-build-output-capture.sh
 step bash scripts/row-redzone-call.sh
 step bash scripts/row-shim-publish.sh
 step bash scripts/row-shim-diagnostic-prints.sh
+step bash scripts/row-fixture-provenance-split.sh
 if [ "$count_only" = 1 ]; then
   echo "gate: $rows rows"
   exit 0
