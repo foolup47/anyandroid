@@ -9,7 +9,8 @@ import re
 import subprocess
 import sys
 
-DOC = 'docs/DECISIONS.md'
+# The document is an argument so the row can prove both directions on fixtures rather than only on the real record.
+DOC = sys.argv[1] if len(sys.argv) > 1 else 'docs/DECISIONS.md'
 # A path claim: `crates/` or `scripts/` followed by a path character run, wherever it appears - inside backticks, bare in a
 # comment, or in the middle of a longer span such as "python3 scripts/entry-tree-recipe.py HEAD". The first version required
 # the span to begin with the path, which hid both the bare ones and the ones inside a longer span, so a row that said it
@@ -29,6 +30,25 @@ def newest_entry(text):
 def at_head(path):
     out = subprocess.run(['git', 'cat-file', '-e', 'HEAD:' + path], capture_output=True, text=True)
     return out.returncode == 0
+
+
+DIFF_SECTION = re.compile(r"\*\*\d+\. The diff, as files and line counts\.\*\*.*?(?=\n\n|\Z)", re.S)
+
+
+def deleted_in_diff(entry, path):
+    """True when the entry's own diff section lists this path with a non-zero deletion count.
+
+    A record that deletes a script has to name it twice: once in prose, and once in the diff section with its counts. The row
+    refused the second mention as a citation of a file that does not exist, which is the opposite of what the entry is saying
+    (docs/DECISIONS.md entry 896). The rule is narrow on purpose: the path must be listed as deleted with a count, so a name
+    that is absent and not accounted for still reds, and the row keeps its real purpose - an entry must not cite code that
+    never existed.
+    """
+    section = DIFF_SECTION.search(entry)
+    if not section:
+        return False
+    return re.search(r'`' + re.escape(path) + r'`\s+[0-9]+ added,\s+([0-9]+) deleted', section.group(0)) is not None \
+        and int(re.search(r'`' + re.escape(path) + r'`\s+[0-9]+ added,\s+([0-9]+) deleted', section.group(0)).group(1)) > 0
 
 
 def main():
@@ -53,13 +73,19 @@ def main():
     # this row is about, so it asks whether HEAD carries the path at all (docs/DECISIONS.md entry 757).
     failures = 0
     checked = 0
+    deletions = 0
     for path in claims:
         target = 'HEAD:' + path.rstrip('/')
         out = subprocess.run(['git', 'cat-file', '-t', target], capture_output=True, text=True)
         ok = out.returncode == 0 and out.stdout.strip() in ('blob', 'tree')
         checked += 1
         if not ok:
-            print('entry-names-code: FAILED: the newest entry names `%s` and HEAD does not contain it' % path)
+            if deleted_in_diff(entry, path):
+                # Named in prose and listed as deleted with a count: the entry is saying it is gone, and the diff section is
+                # where that claim is checkable (docs/DECISIONS.md entry 896).
+                deletions += 1
+                continue
+            print('entry-names-code: FAILED: the newest entry names `%s` and HEAD does not contain it, and the entry does not list it as deleted' % path)
             failures += 1
     for path in rows:
         checked += 1
@@ -74,7 +100,8 @@ def main():
         print('entry-names-code: %d of %d named path(s) are not in HEAD' % (failures, checked))
         return 1
     print('entry-names-code: the newest entry names %d code path(s) and every one of them is in HEAD (%d crates/scripts '
-          'path(s), %d row script(s))' % (checked, len(claims), len(rows)))
+          'path(s), %d row script(s))%s' % (checked, len(claims), len(rows),
+          '' if not deletions else ', and %d of them is listed as deleted with a count in the entry\'s own diff section' % deletions))
     return 0
 
 
