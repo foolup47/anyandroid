@@ -41857,3 +41857,47 @@ translator_accepted 2581600
 Executable tree: `644a08fcc9908286` over 1215 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 881. The frames a record names are offsets until something resolves them against the build that produced the record.
+
+**1. What the walk gives and what it does not.** The overflow line names each frame as `0x... [in anyandroid_shim.dll + 0x3e4e7]`, and an offset is not a name: it says a frame is in the shim and nothing about which function called which. The runner's last record repeats `libc++_shared.so + 0x15b6c8` at frames 4, 10 and 19, `anyandroid_shim.dll + 0x3e4e7` at 13 and 16 and `p0_translate.exe + 0x7f000` at 5 and 20 - the same return addresses at several depths in one stack, which is a call site on the stack more than once. Naming that cycle is what turns "the ladder is long" into "these two functions call each other", and no widening reaches it. The frames stay offsets until something resolves them against the build that produced the record, and that is what this cut adds: the names, not a longer ladder.
+
+**2. The symbolizer, and where it runs.** `scripts/fault-symbolize.py` reads a record and a module table of `<module>=<file>` pairs, resolves every `[in <module> + 0x<offset>]` to the function the offset falls in, and writes `unresolved` with the module and offset when no symbol at or below that offset exists - a dropped frame reads as a shorter stack, so nothing is dropped. The design is that it runs where the fault happened, against the artifacts that build left in `target/`, because a symbolizer on another host would resolve a rebuilt binary's addresses and report a different build. What this cut ships is narrower, and the difference is the point: the row is a self-test of the tool. It writes its own record into a scratch directory and resolves it against `target/debug/examples/pair`, an image this host built. It does run inside gate-windows, which runs `scripts/gate.sh` from `native-loader.yml`, at row 118 of 235 - and it opens no record the harness wrote, so on the runner it resolves nothing about the fault. The row that reads a runner's records is 882, and it has to sit after the last row whose record it reads, because a row at position 118 can see only the one record written before it.
+
+**3. What this host proves, and what it cannot.** `scripts/row-fault-symbolize.sh` resolves a frame against a linked image this tree built and holds three things: the frame resolves to a function, an offset below the first symbol is reported unresolved rather than dropped, and the counts state both. The resolution, verbatim from that row's image:
+`pair + 0x00000000000553b0: <anyandroid_arm64::Machine>::simd_lanes::<<anyandroid_arm64::Machine>::step::{closure#8}>`
+The row's accept line reads: a frame's module offset resolves to the function it falls in, an offset with no symbol at or below it is reported as unresolved rather than dropped, and the counts state both. What this host cannot do is resolve the runner's own modules: they exist only on the host that faulted, so the record that matters is resolved by the job that crashed, on the artifacts that build left behind.
+
+**4. One thing the tool got wrong first.** The nm lookup used the name on `PATH`, which on this host is a symlink that answers `Permission denied` when executed through the shell's lookup, so the symbolizer died on its own tool name before reading a frame. The lookup takes the full path first now, and the row that proves it reds if the tool cannot be found rather than reporting every frame unresolved.
+
+**5. The gate.** 235 rows in eight chunks - one more than the last cut, because this row is new - none failed, four skipped: `guard-null-repro`, `shim windows census`, `windows guest` and `shim host names`. No chunk line says `last complete row`, and the eight markers name one tree and one record, written once at the foot of this entry. docs/DECISIONS.md is not part of the executable tree, so the markers name the tree this commit ships.
+
+**6. The diff, as files and line counts.** The diff is taken against b42459f94c8ed427c5e455c1d1e4b617ae7be1d4: `.github/workflows/ci.yml` 2 added, 0 deleted, `docs/DECISIONS.md` 44 added, 0 deleted, `scripts/fault-symbolize.py` 87 added, 0 deleted, `scripts/gate.sh` 3 added, 0 deleted, `scripts/row-fault-symbolize.sh` 47 added, 0 deleted. That is all 5 file(s) the cut touches: the symbolizer, the row that holds it, the gate that runs the row, the CI job that runs the gate, and this record.
+
+**What this entry does not establish.** That any Windows frame is named: no record from the runner has been resolved, because the modules it names are not on this host. That the cycle the recurrence implies is entered from the translator's dispatch rather than from the guest calling into libc++'s guard mutex: that question needs the names, and the names need the runner. And that nearest-symbol resolution is enough for a frame inside a function: it names the function and the offset into it, and a line-level answer needs the debug info that build carries.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Executable tree: `6906301f6c150807` over 1217 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
