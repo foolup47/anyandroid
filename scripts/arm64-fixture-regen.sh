@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate a rung's committed fixture, and refuse unless the generator first reproduces what is committed.
 #
-#   scripts/arm64-fixture-regen.sh <rung> [--write]
+#   scripts/arm64-fixture-regen.sh <rung> [--write] [--check]
 #
 # The order is the point. A regenerator that cannot reproduce the bytes, the symbols and the golden already in the tree
 # cannot be trusted to add a case to them, so step 1 is the row with nothing written: it assembles the source, compares the
@@ -17,9 +17,11 @@ cd "$(dirname "$0")/.."
 rung=${1:?usage: scripts/arm64-fixture-regen.sh <rung> [--write]}
 write=0
 accept=0
+check=0
 for arg in "$@"; do
   case "$arg" in
     --write) write=1 ;;
+    --check) check=1 ;;
     --accept-source-change) accept=1 ;;
   esac
 done
@@ -57,6 +59,26 @@ write_pins() {
   ( cd "$dir" && sha256sum cases.text cases.syms oracle.txt > pins.txt && sha256sum ../cases.s | sed "s|  \.\./|  ../|" >> pins.txt )
   echo "fixture regen: pins regenerated over $(wc -l < "$dir/pins.txt") file(s): $(sed -n '1s/ .*//p' "$dir/pins.txt") for the text"
 }
+
+# 0. --check: the write path against the fixture it stands on, with the source unchanged. A regenerator that cannot
+# reproduce the bytes it is standing on cannot be trusted to produce new ones, and the failure this exists for is the one
+# where the write run rebuilt nothing and the pins were then written over the bytes it did not rebuild, so the fixture
+# reported a regeneration it had not done (docs/DECISIONS.md entry 885).
+if [ "$check" -eq 1 ]; then
+  cp -a "$dir" "$work/standing"
+  run_row check FIXTURE_WRITE=1 FIXTURE_REPRODUCE=1
+  if ! grep -q 'were written from this run' "$work/check.log"; then
+    echo "fixture regen: FAILED: $row wrote nothing under FIXTURE_WRITE=1, so this rung has no write path and every pin this script writes describes bytes it did not rebuild"
+    exit 1
+  fi
+  if ! diff -r "$work/standing" "$dir" > "$work/check.txt" 2>&1; then
+    echo "fixture regen: FAILED: the write path does not reproduce the fixture it stands on, so it cannot be trusted with a changed source:"
+    head -8 "$work/check.txt" | sed 's/^/  /'
+    exit 1
+  fi
+  echo "fixture regen: the write path rebuilt $dir from fixtures/arm64/$rung/cases.s as committed and every artifact came back byte for byte the same"
+  exit 0
+fi
 
 # 1. Reproduce what is committed, writing nothing. The stamp this leaves names the digest of the committed source it
 # verified, and the write path requires it: a source with a new case cannot reproduce the old bytes, so the reproduction is
@@ -116,8 +138,13 @@ if ! ( cd "$dir" && sha256sum -c pins.txt >/dev/null 2>&1 ); then
   write_pins
 fi
 
-# 2. Write, 3. regenerate the pins.
+# 2. Write, 3. regenerate the pins. The write is the row's, so the marker that says it happened is the evidence that it
+# did: without it the pins below would be written over bytes nobody rebuilt, which is the defect entry 885 removes.
 run_row write FIXTURE_WRITE=1 FIXTURE_REPRODUCE=1
+if ! grep -q 'were written from this run' "$work/write.log"; then
+  echo "fixture regen: FAILED: $row wrote nothing under FIXTURE_WRITE=1, so $dir still holds the old bytes and the pins are not written over them"
+  exit 1
+fi
 write_pins
 
 # 4. The row again, over the new files, with nothing written.

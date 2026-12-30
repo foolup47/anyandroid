@@ -42035,3 +42035,47 @@ translator_accepted 2581628
 Executable tree: `0bdd8debd3dfa222` over 1218 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 885. The regenerator writes pins over bytes it did not rebuild, and now it rebuilds them or refuses.
+
+**1. What a source that grew did to the fixture.** Entry 885's first attempt added two covered rows to the arm64 table, which the sp-sweep generator turns into five more cases in `fixtures/arm64/sp-sweep/cases.s`. The regenerator then ran over the new source and printed `pins regenerated over 4 file(s)`, and `scripts/row-arm64-sp-sweep.sh` reddened with `assembled .text differs from the committed bytes`. The pins were the defect, not the bytes: they had just been rewritten over the old `cases.text`, `cases.syms` and `oracle.txt` with the new source's digest beside them, so the one check that exists to red a fixture older than its source, step 1b, agreed with itself and passed. A regenerator that writes a source's digest next to bytes it did not rebuild reports a regeneration it did not do.
+
+**2. Why the write never happened.** `scripts/arm64-fixture-regen.sh` does not write the fixture itself: it runs the rung's row with `FIXTURE_WRITE=1` and the row is supposed to write what it assembled, which is how `scripts/row-arm64-guard.sh` works through the shared `scripts/arm64-fixture.sh`. The sp-sweep row never adopted that path. It hand-rolls its own assembly, its own comparison and its own oracle, and it read no `FIXTURE_WRITE` and no `FIXTURE_REPRODUCE` at all, so the flag the regenerator set was ignored, the row compared the new source against the old bytes, and the regenerator went on to write the pins anyway. The comparison was right; the pin was the lie.
+
+**3. What the row does now.** It reads `FIXTURE_REPRODUCE=1` the way the shared library does, and under that flag it does not read the pins or the source's digest, because the regenerator's run is the one that replaces both. Under `FIXTURE_WRITE=1` it copies what it assembled into `fixtures/arm64/sp-sweep/prebuilt/cases.text` and `cases.syms`, prints `the fixture's bytes were written from this run`, and after the oracle has run it writes `oracle.txt` and prints that the golden came from this run. Without either flag the row is what it was: a check that writes nothing.
+
+**4. The check that would have caught it.** `scripts/arm64-fixture-regen.sh --check` runs the write path over the source as committed, requires the row's written-from-this-run marker, and then requires every file in the fixture directory to come back byte for byte the same. A regenerator that cannot reproduce the fixture it is standing on cannot be trusted to produce new ones. It is proved rather than assumed: with the row's write path stashed, `bash scripts/arm64-fixture-regen.sh sp-sweep --check` exits 1 and says `scripts/row-arm64-sp-sweep.sh wrote nothing under FIXTURE_WRITE=1, so this rung has no write path and every pin this script writes describes bytes it did not rebuild`. With the path in place it prints `the write path rebuilt fixtures/arm64/sp-sweep/prebuilt from fixtures/arm64/sp-sweep/cases.s as committed and every artifact came back byte for byte the same`, and `git status --porcelain fixtures/` is empty afterwards. The regenerator also refuses to write pins after a write run whose log carries no written-from-this-run line, so the pin cannot be written over bytes nobody rebuilt even if a future rung forgets the flag.
+
+**5. The row is in the gate and in a workflow.** `scripts/row-arm64-fixture-regen-check.sh` runs the check for sp-sweep, skips on a host that is not Linux and says so, and is the 237th row of `scripts/gate.sh` and a step of `native-loader.yml`. `python3 scripts/row-parity.py` reds when the gate runs a row no workflow runs, and it named the new row until the workflow step was added.
+
+**6. The gate.** 237 rows in eight chunks, none failed, five skipped: `guard-null-repro`, `shim windows census`, `windows guest`, `fault symbolize records` and `shim host names`. The merge is `scripts/gate-merge.sh --expect 237`, and `scripts/row-gate-markers.py` prints 8 markers naming one tree and one record, the tree the footer line below carries.
+
+**7. The diff, as files and line counts.** The diff is taken against 37f71ab0afa0a8bce4fdef35fd787558a29f8304: `docs/DECISIONS.md` 44 added, 0 deleted; `.github/workflows/native-loader.yml` 2 added, 0 deleted; `scripts/arm64-fixture-regen.sh` 29 added, 2 deleted; `scripts/gate.sh` 1 added, 0 deleted; `scripts/row-arm64-fixture-regen-check.sh` 28 added, 0 deleted; `scripts/row-arm64-sp-sweep.sh` 21 added, 3 deleted. That is all 6 file(s): 125 added and 5 deleted.
+
+**What this entry does not establish.** That the arm the first attempt carried is right: that cut was reverted and its two covered rows, its U bit and its five encoders are not in this commit, so what stands here is the path those rows will be written through. Nor that any other rung's row has a write path: the guard row's comes from `scripts/arm64-fixture.sh` and this row's is now its own, and the rungs between them are what the check has not been pointed at.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 61
+drift_covered 2590257
+drift_net +8629
+drift_over 19212
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 259
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 202
+translator_accepted 2581628
+<!-- /entry-figures -->
+Executable tree: `2e7d79e7472e4488` over 1219 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
