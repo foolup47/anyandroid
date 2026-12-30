@@ -18,10 +18,12 @@ rung=${1:?usage: scripts/arm64-fixture-regen.sh <rung> [--write]}
 write=0
 accept=0
 check=0
+accept_removal=0
 for arg in "$@"; do
   case "$arg" in
     --write) write=1 ;;
     --check) check=1 ;;
+    --accept-case-removal) accept_removal=1 ;;
     --accept-source-change) accept=1 ;;
   esac
 done
@@ -130,9 +132,16 @@ if [ ! -f "$stamp" ] && [ "$accept" -eq 1 ]; then
   added=$(comm -13 <(git show "HEAD:$src" | grep '^case_' | sort) <(grep '^case_' "$src" | sort) | wc -l)
   removed=$(comm -23 <(git show "HEAD:$src" | grep '^case_' | sort) <(grep '^case_' "$src" | sort) | wc -l)
   echo "fixture regen: the source differs from HEAD and --accept-source-change was given: the generated source adds $added case label(s) and removes $removed, which is the change being written"
-  if [ "$removed" -ne 0 ]; then
+  if [ "$removed" -ne 0 ] && [ "$accept_removal" -eq 0 ]; then
     echo "fixture regen: FAILED: the change removes $removed case label(s), which is not a regeneration of the same fixture"
     exit 1
+  fi
+  if [ "$removed" -ne 0 ]; then
+    # A removal is allowed only when it is named: the labels that go are printed, so a reader can see that the fixture
+    # lost cases it should not have had - a form whose sample was not a legal encoding produced them - rather than that
+    # it lost cases the sweep still needs (docs/DECISIONS.md entry 887).
+    echo "fixture regen: --accept-case-removal was given: the generated source removes these $removed case label(s), which the fixture must not carry:"
+    comm -23 <(git show "HEAD:$src" | grep '^case_' | sort) <(grep '^case_' "$src" | sort) | sed 's/^/  /'
   fi
   : > "$stamp"
 fi

@@ -42161,3 +42161,53 @@ translator_accepted 2581628
 Executable tree: `f49c8875555191e4` over 1219 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 888. The widening shift is one SSE instruction per step, and its sample was an undefined encoding.
+
+**1. The arm.** `sshll`/`ushll Vd.T, Vn.T, #imm` now lower to four x86 instructions: `movq` the low eight bytes of the source, one widening per step (`pmovsxbw`/`pmovzxbw` for the 8b form, `pmovsxwd`/`pmovzxwd` for the 4h one), one shift (`psllw` or `pslld`), and `movdqu`. The source element size comes from immh, so immh 0001 is the eight-lane form and immh 001x the four-lane one, and immh 0000 is refused rather than given a reading. Nine encoders were added to `crates/arm64/src/emit.rs` for it, and all nine are new: the file goes from 31 `pub fn` to 40 and none of the nine exists at the commit this cut sits on.
+
+**2. The sample was not a legal encoding.** The row's first sample was `0x0f00_a400`, whose bits 21:16 are zero, so immh:immb names no element size at all. The sweep generated its cases from it in an uncommitted run, and the three that resulted - `0x0f00a7e0`, `0x2f00a41f`, `0x2f00a7e0` - are undefined instructions: the interpreter filled half the destination on one, unicorn filled the other half on another, and this translation filled neither. Three readings of a word that has no meaning. The sample is now `0x0f08_a400` with mask `0xbff8_fc00`, which pins immh to 0001 and leaves immb free, so a swept field changes the shift and never the element size. `every_row_sample_maps_to_its_own_row` is the case that catches an illegal sample: a row whose sample the builder refuses reds the table.
+
+**3. Sixteen bytes whatever Q says.** `ushll v2.4s, v0.4h, #2` at Q = 0 has a 128-bit destination, and the reference writes all of it. The first lowering here wrote eight bytes and zeroed the upper half, which reads the same in a lane dump and is a different instruction; the pair row caught it - the interpreter held x1 at 0x48c0001159c where the translation held 0 - and the oracle on the committed bytes gave the same number independently. The store is `movdqu` whatever Q says, and `case_ushll_s` in b5e is the case that proves it.
+
+**4. The sweep was poking a field the encoding does not own.** Rm is bits 20:16 and in this family those bits are immb, the low half of the shift. The generator sweeps Rd, Rn and Rm for every row, so it built `0x0f1fa400` - a different element size and a different shift - and refused it: `sshll_s with Rm = 31 is no longer that form`. The fix is not a mask: `scripts/arm64-sp-sweep-gen.py` already has a `NOT_A_REGISTER` table for exactly this, the one `movi` is in, and `sshll_s` and `ushll_s` joined it. The rows keep declaring RD | RN because the form has no third register.
+
+**5. A removal is named, and this cut makes none.** `scripts/arm64-fixture-regen.sh` refuses a regeneration that removes case labels unless `--accept-case-removal` is given, which prints the labels it removes, because a corpus that shrinks is a fact a reader has to be able to see. This cut does not shrink it: the label set at the commit it sits on is a subset of the set it leaves, 190 labels to 194, and the generator prints `189 case(s) from 107 form(s)` before and `193 case(s) from 109 form(s)` after. The two cases the undefined sample generated existed only in an uncommitted run and were never in a committed fixture, so the flag is here for the next family rather than for a removal this one made.
+
+**6. The numbers, as moves.** The gate before this cut printed 466 enumerated, 259 agreed and 202 refused; it now prints 470, 265 and 200, with 5 faulted, 0 differed and a floor of 4. The moves are two, and neither is the undefined sample. sp-sweep goes from 190 cases, 188 agreed and 2 refused to 194, 192 and 2: four new cases, all four agreeing, and the same two refusals before and after, `case_48` and `case_proof`. b5e goes from 4 cases, 0 agreed and 4 refused to 4, 2 and 2: the arm is what turns `case_ushll_s` and `case_sshll_s` from refusals into agreements, and nothing else in that fixture moved. The undefined sample accounts for nothing in these numbers, because the cases it produced were never committed.
+
+The histogram row's summary moved with the table, and the supersession declarations for entry 695's lines name this one: `arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 111 top10 3907 (94.600%)`.
+
+**7. The gate.** 237 rows in thirteen chunks, none failed, five skipped: `guard-null-repro`, `shim windows census`, `windows guest`, `fault symbolize records` and `shim host names`. No `last complete row`, and `scripts/row-gate-markers.py` prints 13 markers naming one tree and one record. Thirteen chunks rather than nine is a fact about this host, not the cut: `row-arm64-object-families.sh` and `row-fetch-loop.sh` each take 45 to 70 seconds here, so the ranges around them were split to keep every call inside its budget, and the ranges are contiguous with no gap and no overlap. This is the second gate this arm has had: the first certified the tree as it stood before the supersession declaration below, and that declaration moved the tree because `scripts/entry-block-supersessions.txt` is not excluded from the tree recipe, so the second run repeats the same code with one record file changed. That record is the one the gate read; the entry and this section were written after the gate ran, so the shipped record is a different hash and what changed between them is `docs/DECISIONS.md` alone.
+
+**8. The diff, as files and line counts.** The diff is taken against 3bde97c9aa5d8659a6bdad3b07147c489b41b535 (the commit this cut sits on): `crates/arm64/src/block.rs` 56 added, 0 deleted; `crates/arm64/src/emit.rs` 119 added, 0 deleted; `docs/DECISIONS.md` 50 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 158 added, 46 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 202 added, 198 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 16 added, 12 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-fixture-regen.sh` 10 added, 1 deleted; `scripts/arm64-sp-sweep-gen.py` 6 added, 0 deleted; `scripts/entry-block-supersessions.txt` 10 added, 10 deleted. That is all 11 file(s): 631 added and 271 deleted.
+
+**9. Two things this entry leaves standing, because they are code and this cut is docs only.** Six comments in the diff cite entry 887 for changes that belong to 888 - `crates/arm64/src/block.rs` lines 439, 2107 and 2148, `crates/arm64/src/emit.rs` line 331, `scripts/arm64-fixture-regen.sh` line 142 and `scripts/arm64-sp-sweep-gen.py` line 68 - and 887 is the binary-file entry, so a reader following any of them lands on the wrong section; the next cut corrects them. And `crates/arm64/src/emit.rs` line 332 adds `movq_store`, which nothing calls: the arm stores with `movdqu_store`, so the next cut either gives `movq_store` a caller or removes it.
+
+**What this entry does not establish.** That the remaining SIMD families are cheaper to add: this arm is the first vector emission in the tree and the pattern it sets - one widening instruction per form chosen by the source element size, a shift on the widened element width, no combine - is a claim about how the next four will be written, not a measurement of them. Nor that the emission is faster than a per-lane loop: what is established is the instruction count, four per form against four loads, four shifts and four stores, and no timing was taken.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 111
+b5c_cases 66
+crate_tests_linux 61
+drift_covered 2590685
+drift_net +7800
+drift_over 19267
+drift_under 11467
+form_covered 111
+form_forms 26
+object_covered 2590685
+object_percent 81.866
+object_rows 111
+object_words 3164528
+pair_agreed 265
+pair_differed 0
+pair_enumerated 470
+pair_faulted 5
+pair_floor 4
+pair_refused 200
+translator_accepted 2582885
+<!-- /entry-figures -->
+Executable tree: `4e44268b036e8a0d` over 1219 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

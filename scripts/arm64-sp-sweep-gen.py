@@ -62,6 +62,12 @@ NOT_A_REGISTER = {
     "msr_tpidr_el0": {RN, RM},
     # The vector immediates (docs/DECISIONS.md entry 675) carry imm5 at 20:16, which is the element width and the shift,
     # not a register: poking it builds a different immediate rather than moving one.
+    # The widening shifts have no register at 20:16 at all: those bits are immb, the low half of the shift, so a case that
+    # set them to 31 would build a different element size and a different shift rather than moving a register. The
+    # generator says so itself when the mask is asked to tolerate it - `sshll_s with Rm = 31 is no longer that form
+    # (0x0f1fa400)` - and the rows declare RD | RN for that reason (docs/DECISIONS.md entry 887).
+    "sshll_s": {RM},
+    "ushll_s": {RM},
     "movi": {RM},
     # The unscaled loads and stores (docs/DECISIONS.md entry 676) carry imm9 at 20:16: a case that set those bits to 31
     # would build an access at sp - 8 rather than move a register, which is how the sweep trapped on case_65.

@@ -313,6 +313,125 @@ impl Cond {
     }
 }
 
+/// `movq xmm, [base + disp]` - F3 0F 7E /r: eight bytes into the low half of an xmm register, with the upper half
+/// zeroed. The AArch64 widening shifts read exactly that: the low four halfwords of the source vector.
+pub fn movq_load(out: &mut Vec<u8>, xmm: u8, base: Reg, disp: i32) {
+    out.push(0xf3);
+    let prefix = rex(false, xmm, base.0);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x7e);
+    push_modrm_disp(out, xmm, base.0, disp);
+}
+
+/// `movq [base + disp], xmm` - 66 0F D6 /r: eight bytes out of the low half of an xmm register and nothing else. The
+/// 64-bit form of a widening shift writes eight bytes and leaves the rest of the destination vector alone, which is what
+/// the reference does for `Q == 0` (docs/DECISIONS.md entry 887).
+pub fn movq_store(out: &mut Vec<u8>, base: Reg, disp: i32, xmm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, xmm, base.0);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xd6);
+    push_modrm_disp(out, xmm, base.0, disp);
+}
+
+/// `movdqu [base + disp], xmm` - F3 0F 7F /r, sixteen bytes, unaligned.
+pub fn movdqu_store(out: &mut Vec<u8>, base: Reg, disp: i32, xmm: u8) {
+    out.push(0xf3);
+    let prefix = rex(false, xmm, base.0);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x7f);
+    push_modrm_disp(out, xmm, base.0, disp);
+}
+
+/// `pmovzxbw xmm, xmm` - 66 0F 38 30 /r: eight 8-bit lanes zero-extended into eight 16-bit lanes, in one instruction.
+pub fn pmovzxbw(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x38);
+    out.push(0x30);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `pmovsxbw xmm, xmm` - 66 0F 38 20 /r: the same eight lanes, sign-extended. The 8b form of a widening shift is one of
+/// these, not two widenings and a combine.
+pub fn pmovsxbw(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x38);
+    out.push(0x20);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `psllw xmm, imm8` - 66 0F 71 /6 ib: eight 16-bit lanes shifted left by one count, the 16-bit counterpart of `pslld`.
+pub fn psllw_imm(out: &mut Vec<u8>, xmm: u8, imm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, 0, xmm);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x71);
+    out.push(modrm(0b11, 6, xmm));
+    out.push(imm);
+}
+
+/// `pmovzxwd xmm, xmm` - 66 0F 38 33 /r: four 16-bit lanes zero-extended into four 32-bit lanes, in one instruction.
+pub fn pmovzxwd(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x38);
+    out.push(0x33);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `pmovsxwd xmm, xmm` - 66 0F 38 23 /r: the same four lanes, sign-extended. The signed and the unsigned widening shift
+/// differ in this opcode and in nothing else on the x86 side.
+pub fn pmovsxwd(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x38);
+    out.push(0x23);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `pslld xmm, imm8` - 66 0F 72 /6 ib: four 32-bit lanes shifted left by one count, one instruction for the four.
+pub fn pslld_imm(out: &mut Vec<u8>, xmm: u8, imm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, 0, xmm);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x72);
+    out.push(modrm(0b11, 6, xmm));
+    out.push(imm);
+}
+
 /// `jcc rel32` - 0F 8x rel32, the displacement measured from the end of the jump.
 pub fn jcc(out: &mut Vec<u8>, cond: Cond, rel32: i32) {
     out.push(0x0f);

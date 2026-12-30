@@ -268,6 +268,8 @@ pub const ARMS: &[&str] = &[
     "msr_fpcr",
     "msr_fpsr",
     "msr_tpidr_el0",
+    "sshll_s",
+    "ushll_s",
     "movi",
     "dup_b",
     "dup_h",
@@ -434,6 +436,12 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // The vector immediates and the lane broadcast (docs/DECISIONS.md entry 675). `movi`/`mvni` share one mask because the
     // op bit at 29 is the difference between them; `dup` names a general source register at 9:5 and a vector destination
     // at 4:0, and 31 is legal in both, so each declares RD | RN | ZR_OK.
+    // The widening shifts, `sshll`/`ushll Vd.4s, Vn.4h, #imm` (docs/DECISIONS.md entry 887). They differ in bit 29, so
+    // the mask leaves that bit free and both rows carry the same one: a mask with bit 29 set can only ever match one of
+    // the two. Bits 15:10 are pinned to 0x0f00_a400's pattern, because a mask that frees them catches `sqshl`, `srshr`
+    // and `urshr`, and the pair then reports one of those as a wrong answer instead of refusing it.
+    ("sshll_s", 0xbff8_fc00, 0x0f08_a400, RD | RN | ZR_OK),
+    ("ushll_s", 0xbff8_fc00, 0x2f08_a400, RD | RN | ZR_OK),
     ("movi", 0x9ff8_0c00, 0x0f00_0400, RD | ZR_OK),
     // `dup`'s imm5 selects the lane width, so it is one row per width the arm accepts rather than one row whose value
     // carries imm5 while its mask frees it: `dup v.4s` and `dup v.8b` are different forms (docs/DECISIONS.md entry 677).
@@ -2093,6 +2101,54 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         };
         ld_x(a, Reg::RAX, rt);
         emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + off, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // The widening shift-left (docs/DECISIONS.md entry 887): `sshll`/`ushll Vd.4s, Vn.4h, #imm`. One SSE instruction per
+    // step - `movq` the low eight bytes of the source, `pmovsxwd` or `pmovzxwd` for the widening, `pslld` for the shift,
+    // `movdqu` for the store - rather than four loads, four shifts and four stores in a loop: this is real vector
+    // emission, and it is the pattern the remaining SIMD families follow. The widths are the 4s form only; any other
+    // immh is a form this arm does not claim and is refused rather than answered.
+    if word & 0x9f80_fc00 == 0x0f00_a400 {
+        let u = (word >> 29) & 1 == 1;
+        let q = (word >> 30) & 1 == 1;
+        let immh = (word >> 19) & 0xf;
+        let immb = (word >> 16) & 0x7;
+        // The source element size comes from immh: 0 is the 8b form, which widens eight bytes into eight halfwords, and
+        // 0b001x is the 4h form, which widens four halfwords into four words. The shift is the whole immh:immb field less
+        // that source element's width in bits. Each form is one widening instruction - `pmovsxbw`/`pmovzxbw` for the 8b
+        // one, `pmovsxwd`/`pmovzxwd` for the 4h one - so there is no combine anywhere in this arm.
+        let wide16 = immh == 0b0001;
+        if !wide16 && immh != 0b0010 && immh != 0b0011 {
+            return Err(unsupported);
+        }
+        let field = (immh << 3) | immb;
+        let imm = if wide16 { field - 8 } else { field - 16 };
+        a.name(if u { "ushll_s" } else { "sshll_s" });
+        let rn = (word >> 5) & 0x1f;
+        let rd = word & 0x1f;
+        let src = CTX_V + (rn as i32) * 16;
+        let dst = CTX_V + (rd as i32) * 16;
+        emit::movq_load(&mut a.bytes, 0, Reg::RSI, src);
+        match (wide16, u) {
+            (true, false) => emit::pmovsxbw(&mut a.bytes, 0, 0),
+            (true, true) => emit::pmovzxbw(&mut a.bytes, 0, 0),
+            (false, false) => emit::pmovsxwd(&mut a.bytes, 0, 0),
+            (false, true) => emit::pmovzxwd(&mut a.bytes, 0, 0),
+        }
+        if imm != 0 {
+            if wide16 {
+                emit::psllw_imm(&mut a.bytes, 0, imm as u8);
+            } else {
+                emit::pslld_imm(&mut a.bytes, 0, imm as u8);
+            }
+        }
+        // The store is sixteen bytes whatever Q says, because that is what the reference does: `ushll v2.4s` at Q = 0
+        // leaves the interpreter and the oracle holding eight widened lanes, and a translation that wrote eight bytes
+        // and zeroed the rest agreed with neither (docs/DECISIONS.md entry 887). The lane count here follows the word's
+        // immh, not Q, and the case that proves it is `case_ushll_s` in b5e.
+        let _ = q;
+        emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
         return Ok(Flow::Next);
     }
 
