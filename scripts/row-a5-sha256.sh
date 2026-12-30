@@ -21,12 +21,16 @@ cd "$(dirname "$0")/.."
 url=${A5_URL:-https://f-droid.org/repo/de.blinkt.openvpn_225.apk}
 apk_sha=6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698
 apk_size=39458110
-# The rate this row is willing to wait for, and why it is this number: across three runs the rate has been 292,315 B/s
-# (a7da09e, AMD EPYC 7763, cut at the round 120 s with 35,077,789 of 39,458,110 bytes), 383,088 B/s (7c109be, EPYC 9V74,
-# 103 s) and 962,392 B/s (5b2f35a, the same EPYC 9V74, 41 s) - a 3.3x spread, and the two EPYC 9V74 runs are the same host
-# type forty minutes apart, so the rate belongs to the run and not to the host. 200,000 B/s sits 1.46x below the worst of
-# those and 4.8x below the best, and the budget below is derived from it rather than chosen (docs/DECISIONS.md entry 814).
-a5_floor_rate=${A5_FLOOR_RATE:-200000}
+# The rate this row is willing to wait for, and why it is this number. Six measurements. The three the row was sized from:
+# 292,315 B/s (a7da09e, AMD EPYC 7763), 383,088 B/s (7c109be, EPYC 9V74) and 962,392 B/s (5b2f35a, the same EPYC 9V74 forty
+# minutes later) - a 3.3x spread on one host type, so the rate belongs to the run and not to the host. Then three real
+# transfers measured after that sizing: 188,083 B/s (37,240,477 of 39,458,110 bytes, curl exit 28, cut at the 198 s budget,
+# gate ba1ac43), 245,081 B/s (39,458,110 bytes in 161 s, which completed and passed, gate ba1ac43) and 167,479 B/s
+# (33,160,861 bytes, curl exit 28, main 7f88bf1). A floor of 200,000 B/s sat above two of the six and below four, and the two
+# it sat above are exactly the two that redded: a budget derived from a rate the runner does not always deliver is a row that
+# fails on arithmetic rather than on the tree (docs/DECISIONS.md entries 814 and 900). 150,000 B/s is below all six with
+# 1.12x of margin over the slowest, and the budget below is still derived from it rather than chosen.
+a5_floor_rate=${A5_FLOOR_RATE:-150000}
 # A caller may raise the budget and may not lower it below what the artifact needs: the case below reads this value, and a
 # round 120 handed in from outside is exactly the defect this entry is about (docs/DECISIONS.md entry 814).
 ANYANDROID_FETCH_TOTAL=${ANYANDROID_FETCH_TOTAL:-$(fetch_budget_for "$apk_size" "$a5_floor_rate")}
