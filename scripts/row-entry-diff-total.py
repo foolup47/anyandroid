@@ -16,7 +16,37 @@ import sys
 DOC = 'docs/DECISIONS.md'
 TOTAL = re.compile(r'That is all (\d+) file\(s\)')
 PATH = re.compile(r'`([^`]*)` (\d+) added, (\d+) deleted')
+# A binary file has no lines to add or delete, so a section states it as `` `path` binary, `` and it counts as a file with
+# no line counts. Counting it as a missing entry made this row and `row-entry-numstat` unable to agree on any cut that
+# touches a fixture, and every SIMD family touches one (docs/DECISIONS.md entry 887).
+BINARY = re.compile(r'`([^`]*)` binary,')
 BASE = re.compile(r'the diff is taken against ([0-9a-f]{40})', re.I)
+
+
+def listed(line):
+    """The files a diff section states, as (path, added, deleted); a binary file carries no counts."""
+    stated = [(name, added, deleted) for name, added, deleted in PATH.findall(line)]
+    stated += [(name, None, None) for name in BINARY.findall(line)]
+    return stated
+
+
+def self_test():
+    """The case that would have failed tonight: one form both rows read, and one form only one of them reads.
+
+    Before entry 887 the total row could only see `` `path` N added, M deleted``, so a section that stated its binary file
+    the way `row-entry-numstat` requires it - `` `path` binary, `` - listed one file fewer than the diff touched, and no cut
+    that changed a fixture could be certified. The second half is the other direction: the dash form, which the numstat row
+    refuses, must not be counted here either, so the two rows fail on the same file rather than one passing and one failing.
+    """
+    agreed = '`a.bin` binary, `b.rs` 3 added, 4 deleted.'
+    if listed(agreed) != [('b.rs', '3', '4'), ('a.bin', None, None)]:
+        print('entry diff total: FAILED: the self-test did not read the agreed binary form: %r' % (listed(agreed),))
+        return 1
+    dashes = '`a.bin` - added, - deleted.'
+    if listed(dashes) != []:
+        print('entry diff total: FAILED: the self-test counted a dash form it must not read: %r' % (listed(dashes),))
+        return 1
+    return 0
 
 
 def newest(text):
@@ -28,6 +58,8 @@ def newest(text):
 
 
 def main():
+    if self_test() != 0:
+        return 1
     text = open(DOC, encoding='utf-8').read()
     entry = newest(text)
     line = None
@@ -42,7 +74,8 @@ def main():
         print('entry diff total: FAILED: the diff section states no "That is all N file(s)" total, so a reader has no number to trust')
         return 1
     total = int(total.group(1))
-    stated = PATH.findall(line)
+    stated = [(name, added, deleted) for name, added, deleted in PATH.findall(line)]
+    stated += [(name, None, None) for name in BINARY.findall(line)]
     if not stated:
         print('entry diff total: FAILED: the diff section lists no file, so there is nothing to compare the total with')
         return 1
