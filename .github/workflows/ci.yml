@@ -856,6 +856,8 @@ jobs:
       # Where the control stops, on the host that cannot run the whole process (docs/DECISIONS.md entry 743).
       - name: The control stops where it is told to, and nowhere else
         run: bash scripts/ci-log.sh bash scripts/row-p0-control-stops.sh
+      - name: the crash records resolved to functions
+        run: bash scripts/ci-log.sh bash scripts/row-fault-symbolize-records.sh
       # The map a build writes and the map a reader opens are one name, and the row prints both (docs/DECISIONS.md entry
       # 846).
       - name: The map a build writes is the map a reader opens

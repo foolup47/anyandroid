@@ -776,6 +776,9 @@ step bash scripts/row-ci-job-logs.sh
 step bash scripts/row-arm64-oracle-failure.sh
 # Where the control stops, so a host that cannot run the whole process says which region the fault is in (entry 743).
 step bash scripts/row-p0-control-stops.sh
+# The crash rows' own records, resolved to functions: this runs after the last row that writes one, because a row that reads
+# four records has to run after the fourth (docs/DECISIONS.md entry 882).
+step bash scripts/row-fault-symbolize-records.sh
 # The map a build writes and the map a reader opens are one name, compared by running both sides and printing both (entry
 # 846). It runs beside the control row because that row is where the instrument's own case lives.
 step bash scripts/row-map-name-agreement.sh

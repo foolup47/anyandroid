@@ -41901,3 +41901,49 @@ translator_accepted 2581600
 Executable tree: `6906301f6c150807` over 1217 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 882. The row that reads the crash records runs last, and says when it read nothing.
+
+**1. What 881 left open.** 881's row is a self-test: it writes its own record and resolves it against an image this host built, so on the runner it opened no record the harness wrote and resolved nothing about the fault. It also sits at row 118 of 235, and the four records are written by rows at 64, 197, 200 and 224 - so even a row that read them would have seen one of the four and no more. The instrument was in place and pointed at nothing.
+
+**2. The row, and why it is last.** `scripts/row-fault-symbolize-records.sh` reads the four crash rows' own records, computed the way `scripts/gate-step.sh` computes them: the row's command line with every character that is not a letter, digit, dot, underscore or dash replaced, so one row's record cannot be another's. It sits at the end of the row list, after `row-p0-control-stops`, because a row that reads four records has to run after the fourth has been written.
+
+**3. Five outcomes, kept apart.** A crash row that did not run on this host is said, not counted as a pass or a failure. A record that is missing after its row ran is a red. A record that exists and is empty is a red. A record that holds frames none of which resolves is a red, because the modules are not here or the offsets are not code. And a record whose frames resolve is the pass. The first version of this row classified by whether the row's name appeared in the gate log, which is true on Linux for every crash row because they run there and die there - so it expected four records on a host that cannot write one. The row now asks the host first: without a Windows exception handler there is no record to expect, and it says so rather than passing on zero records.
+
+**4. What it proves here, and what it cannot.** All five outcomes are exercised on this host: the missing record, the empty record, the record whose frames do not resolve, the record that resolves, and the host with no handler, which is what a plain gate run reports. The resolution, verbatim from the positive case:
+`p0_translate + 0x553b0: <anyandroid_arm64::Machine>::simd_lanes::<<anyandroid_arm64::Machine>::step::{closure#8}>`
+What it cannot do is name the runner's frames: the four records on the last Windows run were empty, and an empty record has no offset to resolve. So this entry does not quote the names for the shim, libc++ and p0_translate offsets, and does not state the cycle: those need a record, and the record is what the next gate-windows run either produces or fails to produce.
+
+**5. What the names will answer when there is a record.** The recurring offsets are `anyandroid_shim.dll` +0x3c608, +0xa84e, +0x3e4e7, +0x3e4e8, +0x320d0, +0x3212d, +0x3a196, +0x3a0c2, +0x1ede1; `libc++_shared.so` +0x15b6c8, +0x15b6f0, +0x150000, +0x161b68; and `p0_translate.exe` +0x7f000. The question the cycle has to answer is whether it is entered from the translator's dispatch or from the guest calling into libc++'s guard mutex with the shim re-entering from there - the second would mean the translator is fine and the guard is the recursion. Until a record survives, that question is open, and this row is what will close it without another cut.
+
+**6. The gate.** 236 rows in eight chunks, one more than the last cut, none failed, four skipped: `guard-null-repro`, `shim windows census`, `windows guest` and `shim host names`. No chunk line says `last complete row`, and the eight markers name one tree and one record, written once at the foot of this entry. docs/DECISIONS.md is not part of the executable tree, so the markers name the tree this commit ships.
+
+**7. The diff, as files and line counts.** The diff is taken against 9b40e53fa1666a50b8683fd6cc5362c1fadb5380: `.github/workflows/ci.yml` 2 added, 0 deleted, `docs/DECISIONS.md` 46 added, 0 deleted, `scripts/gate.sh` 3 added, 0 deleted, `scripts/row-fault-symbolize-records.sh` 94 added, 0 deleted. That is all 4 file(s) the cut touches: the row that reads the records, the gate that runs it last, the CI job that runs the gate, and this record.
+
+**What this entry does not establish.** That a Windows record exists to read: the last run's four were empty, and a row cannot resolve what the handler did not write. That the four crash rows are the only ones whose records matter: they are the four that die today, and a fifth would need adding to this row's list. And that a resolved name is the function that called the next frame: nearest-symbol resolution names the function an offset falls in, and the call edge between two frames is a reading of the pair, not something one frame proves.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Executable tree: `5b80ec3f430cd343` over 1218 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
