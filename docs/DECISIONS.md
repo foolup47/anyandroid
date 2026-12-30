@@ -42449,3 +42449,51 @@ translator_accepted 2583493
 Executable tree: `3658c2e6bd0ebebe` over 1223 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+
+## 894. A row that prints NOT RUN is counted and named, not folded into a pass
+
+**1. What is built.** `scripts/gate-step.sh` now reads each row's own output for lines that say a measurement did not run. A row that runs, exits 0 and prints `... : NOT RUN, <reason>` used to be folded into a pass: the gate only looked at the exit status and at skip lines, so a run whose log said nine measurements were never made still printed `gate: all rows passed (239 rows, 5 skipped)`. Now each such line is counted apart from both passes and skips, printed into the log as `==== NOT RUN (a measurement did not run): <row> - N line(s)` (scripts/gate-step.sh:230-240), and named in the summary by `gate_summary` (scripts/gate-step.sh:312-322), which emits `gate: no row failed (R rows, S skipped, N row(s) printed M NOT RUN line(s): <names>)` whenever any row printed one. NOT RUN is not a skip, because the row ran; it is not a pass for the thing it did not measure.
+
+**2. The old sentence, byte for byte, when nothing printed NOT RUN.** A row that measured is not made to carry a clause about a measurement that happened elsewhere, and a log that holds no NOT RUN line reads exactly as it did before this cut. That is measured rather than intended: with the change in place, `GATE_ROWS=1:6` printed `gate: chunk rows 1-6, all rows passed (6 rows, 0 skipped)` and `GATE_ROWS=97:97` printed `gate: chunk rows 97-97, all rows passed (1 rows, 0 skipped)`, both unchanged from the same runs before the cut.
+
+**3. The proving case, and it is the reason this is a cut rather than a comment.** `scripts/row-gate-skip-count.sh` gains a second case beside the skip count: a stub that prints two NOT RUN lines and exits 0 must produce `gate: no row failed (1 rows, 0 skipped, 1 row(s) printed 2 NOT RUN line(s): arm64 b6b)`, and the same run must not contain the words `all rows passed` at all (scripts/row-gate-skip-count.sh:51-75). The second half is the one that matters: without it a change that counted the lines but still printed the old sentence would pass the first half.
+
+**4. What this makes unsatisfiable, and what it does not say.** `scripts/record-gate.sh` refuses a log that does not carry `gate: all rows passed`. On any host that prints a NOT RUN line, the gate now prints the new sentence instead, so on CI that string will never appear again: the record gate has to learn the new sentence in the same cut that stops producing the old one, or it is dead on arrival, and that repair is 895's first item. What this does not say is that earlier entries were wrong. An entry that recorded `none failed` recorded what the gate said at its tree; what changed is that the sentence now distinguishes a row that measured from a row that printed NOT RUN, so an entry written before this cut says less than one written after it.
+
+**5. This host prints none of these lines, which is why the entry quotes CI.** At 18cb3aa5 `GATE_ROWS=97:97` ran `scripts/row-arm64-b6b.sh` and the row printed `arm64 b6b: assembled .text against the committed bytes: RAN and equal, 132 bytes` and `arm64 b6b: this row: oracle unicorn 2.0.1 ...`, and `GATE_ROWS=19:19` ran the editor-key-delivery row, because this builder's host has LLVM 14 and the unicorn oracle installed. CI's runner has neither, which is where the nine NOT RUN lines in the 893 log come from. So the new sentence's first real appearance is CI's log at this cut, not a local pass.
+
+**6. The gate.** The local evidence at this cut is chunked, three chunks and not a pass: rows 1-6 with the old sentence unchanged, row 19, row 97. The full run at this tree is CI's, and section 6 will quote it once the run lands, the way 893's was recut.
+
+**7. What 895 carries.** The record gate's new sentence; the four rows that spawn clang or llvm-objdump by bare name without the loader path; row-thunk-throw's host dependence, which it must state in its own output; the b6b, b6c and b6f goldens pinned to clang 14.0.0-1ubuntu1.1 while the daily runner has 21.1.8; row-fault-symbolize's self-contradicting skip line and its path dialect; entry 890's `237th row`, which is the 67th; the supersession mechanism, which should name the row and the field and check the moving number as a number; the CI log's ISO timestamp prefix, which makes a row that reads a CI log see nothing; the ci.yml line that uploads the merged gate log; and the self-referential docs count.
+
+**8. The diff, as files and line counts.** The diff is taken against 6f264fa5da98450f6e54285ba47bece57d1dc402, which is main and the commit this cut sits on: `docs/DECISIONS.md` `docs/DECISIONS.md` 48 added, 0 deleted; `scripts/gate-step.sh` 24 added, 1 deleted; `scripts/row-gate-skip-count.sh` 28 added, 0 deleted. That is all 3 file(s).
+
+**What this entry does not establish.** It does not establish that any row was wrong to print a NOT RUN line: each of the nine at 893's tree names a tool the host does not have, and the repair is the counter, not the rows. It does not establish the new sentence on a full pass, because this host prints none of those lines and the run that does is CI's at this tree. And it does not repair `scripts/record-gate.sh`, which still looks for the old sentence and is 895's first item.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 127
+b5c_cases 66
+crate_tests_linux 61
+drift_covered 2591293
+drift_net +7800
+drift_over 19267
+drift_under 11467
+form_covered 127
+form_forms 26
+object_covered 2591293
+object_percent 81.886
+object_rows 127
+object_words 3164528
+pair_agreed 326
+pair_differed 0
+pair_enumerated 515
+pair_faulted 5
+pair_floor 4
+pair_refused 184
+translator_accepted 2583493
+<!-- /entry-figures -->
+
+Executable tree: `18cb3aa5d6c3c2a8` over 1223 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed, the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
