@@ -302,6 +302,13 @@ pub const ARMS: &[&str] = &[
     "ldur_s",
     "stur_s",
     "ldur_d",
+    "rev64_b",
+    "rev64_8b",
+    "rev32_b",
+    "rev16_b",
+    "rev16_8b",
+    "ext_b",
+    "ext_8b",
 ];
 
 pub const COVERED: &[(&str, u32, u32, u8)] = &[
@@ -508,6 +515,18 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("urshr_h", 0xff7f_fc00, 0x6f1e_2400, RD | RN | ZR_OK),
     ("cmge_s", 0xffe0_fc00, 0x4ea0_3c00, RD | RN | RM | ZR_OK),
     ("cmge_b", 0xffe0_fc00, 0x4e20_3c00, RD | RN | RM | ZR_OK),
+    // The byte reversals and the byte extract (docs/DECISIONS.md entry 893). One decode mask answers all three reversals,
+    // freeing Q, the rev32 bit at 29 and the rev16 bit at 12; each row pins those three, because a row whose value carried
+    // a bit its mask freed can never match. `rev32` at the 8b width is refused rather than built: the corpus has no case
+    // for it, and a covered form with no case reds the coverage row (docs/DECISIONS.md entry 627).
+    ("rev64_b", 0xffff_fc00, 0x4e20_0800, RD | RN | ZR_OK),
+    ("rev64_8b", 0xffff_fc00, 0x0e20_0800, RD | RN | ZR_OK),
+    ("rev32_b", 0xffff_fc00, 0x6e20_0800, RD | RN | ZR_OK),
+    ("rev16_b", 0xffff_fc00, 0x4e20_1800, RD | RN | ZR_OK),
+    ("rev16_8b", 0xffff_fc00, 0x0e20_1800, RD | RN | ZR_OK),
+    // `ext` carries imm4 at 14:11, which is not a register field, so the mask frees it and each row still matches.
+    ("ext_b", 0xffe0_8400, 0x6e00_0000, RD | RN | RM | ZR_OK),
+    ("ext_8b", 0xffe0_8400, 0x2e00_0000, RD | RN | RM | ZR_OK),
 ];
 
 /// The forms the builder classified while it ran, as the builder named them.
@@ -2200,6 +2219,129 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             emit::pcmpgtb(&mut a.bytes, 0, 1);
         }
         emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
+        return Ok(Flow::Next);
+    }
+
+    // The byte reversals inside a lane (docs/DECISIONS.md entry 893): `rev64`, `rev32` and `rev16` at the 16b and 8b
+    // widths. x86 has no byte reverse within a lane, so the arm builds one from three masked shift-swaps: bytes inside
+    // each 16-bit lane, then inside each 32-bit lane, then the two halves of each 64-bit lane. `rev16` is the first step,
+    // `rev32` the first two, `rev64` all three. The masks are built from an all-ones register rather than loaded, because
+    // a block has no constant pool. The 8b forms leave the upper eight bytes of the destination zeroed, and that is the
+    // store's job rather than the arithmetic's: the low eight bytes go out with `movq` and the next eight with a zeroed
+    // register.
+    if word & 0x9fff_ec00 == 0x0e20_0800 {
+        let q = (word >> 30) & 1 == 1;
+        // Bit 29 selects `rev32` and bit 12 selects `rev16`; both clear is `rev64`. That is what the three words
+        // llvm-mc-14 printed for the 16b forms say, and the size field at 23:22 is zero in all three.
+        let size = if word & 0x2000_0000 != 0 {
+            1
+        } else if word & 0x1000 != 0 {
+            2
+        } else {
+            0
+        };
+        if size == 1 && !q {
+            // `rev32 Vd.8b` is a legal encoding and the corpus has no case for it. A covered form with no case reds the
+            // coverage row, so the width is refused rather than named, and the refusal is the record (entry 627).
+            return Err(unsupported);
+        }
+        a.name(match (size, q) {
+            (0, true) => "rev64_b",
+            (0, false) => "rev64_8b",
+            (1, true) => "rev32_b",
+            (1, false) => "rev32_8b",
+            (2, true) => "rev16_b",
+            _ => "rev16_8b",
+        });
+        let rn = (word >> 5) & 0x1f;
+        let rd = word & 0x1f;
+        let src = CTX_V + (rn as i32) * 16;
+        let dst = CTX_V + (rd as i32) * 16;
+        // The two masks of each step: 0x00ff and 0xff00 per 16-bit lane, 0x0000ffff and 0xffff0000 per 32-bit lane.
+        emit::pcmpeqd(&mut a.bytes, 5, 5);
+        emit::pcmpeqd(&mut a.bytes, 3, 3);
+        emit::psrlw(&mut a.bytes, 3, 8);
+        emit::pcmpeqd(&mut a.bytes, 4, 4);
+        emit::psllw(&mut a.bytes, 4, 8);
+        emit::movdqu_load(&mut a.bytes, 1, Reg::RSI, src);
+        emit::psrlw(&mut a.bytes, 1, 8);
+        emit::pand(&mut a.bytes, 1, 3);
+        emit::movdqu_load(&mut a.bytes, 2, Reg::RSI, src);
+        emit::psllw(&mut a.bytes, 2, 8);
+        emit::pand(&mut a.bytes, 2, 4);
+        emit::por(&mut a.bytes, 1, 2);
+        emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 1);
+        let mut res = 1u8;
+        if size <= 1 {
+            emit::pcmpeqd(&mut a.bytes, 3, 3);
+            emit::psrld_imm(&mut a.bytes, 3, 16);
+            emit::pcmpeqd(&mut a.bytes, 4, 4);
+            emit::pslld_imm(&mut a.bytes, 4, 16);
+            emit::movdqu_load(&mut a.bytes, 0, Reg::RSI, dst);
+            emit::psrld_imm(&mut a.bytes, 0, 16);
+            emit::pand(&mut a.bytes, 0, 3);
+            emit::movdqu_load(&mut a.bytes, 1, Reg::RSI, dst);
+            emit::pslld_imm(&mut a.bytes, 1, 16);
+            emit::pand(&mut a.bytes, 1, 4);
+            emit::por(&mut a.bytes, 0, 1);
+            emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
+            res = 0;
+        }
+        if size == 0 {
+            emit::movdqu_load(&mut a.bytes, 1, Reg::RSI, dst);
+            emit::psrlq_imm(&mut a.bytes, 1, 32);
+            emit::movdqu_load(&mut a.bytes, 0, Reg::RSI, dst);
+            emit::psllq_imm(&mut a.bytes, 0, 32);
+            emit::por(&mut a.bytes, 1, 0);
+            emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 1);
+            res = 1;
+        }
+        if !q {
+            emit::movq_store(&mut a.bytes, Reg::RSI, dst, res);
+            emit::pxor(&mut a.bytes, 5, 5);
+            emit::movq_store(&mut a.bytes, Reg::RSI, dst + 8, 5);
+        }
+        return Ok(Flow::Next);
+    }
+
+    // The byte extract (docs/DECISIONS.md entry 893): `ext Vd.T, Vn.T, Vm.T, #imm` takes the bytes of Vn:Vm, Vm low,
+    // from `imm` onward, which is one `palignr` with Vn in the destination and Vm in the source - the concatenation order
+    // x86 defines is the same one ARM defines. The 8b form takes at most seven bytes and leaves the upper half zeroed.
+    if word & 0xbfe0_8400 == 0x2e00_0000 {
+        let q = (word >> 30) & 1 == 1;
+        let rm = (word >> 16) & 0x1f;
+        let imm4 = (word >> 11) & 0xf;
+        let rn = (word >> 5) & 0x1f;
+        let rd = word & 0x1f;
+        if !q && imm4 > 7 {
+            return Err(unsupported);
+        }
+        a.name(if q { "ext_b" } else { "ext_8b" });
+        let dst = CTX_V + (rd as i32) * 16;
+        // ARM's concatenation is Vm high and Vn low, so the destination of `palignr` holds Vm and the source Vn.
+        // The 8b form concatenates eight bytes of each, not sixteen: x86's palignr always joins the full sixteen-byte
+        // registers, so both sources are loaded with `movq`, which reads eight bytes and zeroes the upper half, and the
+        // two are then the eight-byte vectors ARM's arrangement describes.
+        if q {
+            emit::movdqu_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rm as i32) * 16);
+            emit::movdqu_load(&mut a.bytes, 1, Reg::RSI, CTX_V + (rn as i32) * 16);
+            emit::palignr(&mut a.bytes, 0, 1, imm4 as u8);
+        } else {
+            // Eight bytes of Vn then eight of Vm: `movq` reads the low half and zeroes the rest, `punpcklqdq` puts Vm's
+            // low half beside Vn's, and `palignr` of the joined value with itself shifts it right by imm bytes. The low
+            // eight bytes are then Vn[imm..8] followed by Vm[0..imm], which is what ARM's 8b form means.
+            emit::movq_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+            emit::movq_load(&mut a.bytes, 1, Reg::RSI, CTX_V + (rm as i32) * 16);
+            emit::punpcklqdq(&mut a.bytes, 0, 1);
+            emit::palignr(&mut a.bytes, 0, 0, imm4 as u8);
+        }
+        if q {
+            emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
+        } else {
+            emit::movq_store(&mut a.bytes, Reg::RSI, dst, 0);
+            emit::pxor(&mut a.bytes, 5, 5);
+            emit::movq_store(&mut a.bytes, Reg::RSI, dst + 8, 5);
+        }
         return Ok(Flow::Next);
     }
 

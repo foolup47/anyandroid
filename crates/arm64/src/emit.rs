@@ -613,6 +613,118 @@ pub fn ret(out: &mut Vec<u8>) {
     out.push(0xc3);
 }
 
+/// `pand xmm, xmm` - 66 0F DB /r: the bitwise and of two registers, sixteen bytes at once.
+pub fn pand(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xdb);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `por xmm, xmm` - 66 0F EB /r: the bitwise or of two registers, sixteen bytes at once.
+pub fn por(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xeb);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// The 66 0F 72 group: a shift of one xmm register's 32-bit lanes by an immediate byte. `/2` is `psrld`, `/6` is
+/// `pslld`.
+fn shift_dword_imm(out: &mut Vec<u8>, group: u8, xmm: u8, imm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, 0, xmm);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x72);
+    out.push(modrm(0b11, group, xmm));
+    out.push(imm);
+}
+
+/// `psrld xmm, imm8` - 66 0F 72 /2 ib: four 32-bit lanes shifted right, zeroes in.
+pub fn psrld_imm(out: &mut Vec<u8>, xmm: u8, imm: u8) {
+    shift_dword_imm(out, 2, xmm, imm);
+}
+
+/// The 66 0F 73 group: a shift of one xmm register's 64-bit lanes by an immediate byte. `/2` is `psrlq`, `/6` is
+/// `psllq`.
+fn shift_qword_imm(out: &mut Vec<u8>, group: u8, xmm: u8, imm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, 0, xmm);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x73);
+    out.push(modrm(0b11, group, xmm));
+    out.push(imm);
+}
+
+/// `psrlq xmm, imm8` - 66 0F 73 /2 ib: two 64-bit lanes shifted right, zeroes in. The step that moves one half of each
+/// 64-bit lane into the other, which is the last step of a byte reverse within a lane.
+pub fn psrlq_imm(out: &mut Vec<u8>, xmm: u8, imm: u8) {
+    shift_qword_imm(out, 2, xmm, imm);
+}
+
+/// `psllq xmm, imm8` - 66 0F 73 /6 ib: two 64-bit lanes shifted left.
+pub fn psllq_imm(out: &mut Vec<u8>, xmm: u8, imm: u8) {
+    shift_qword_imm(out, 6, xmm, imm);
+}
+
+/// `punpcklqdq xmm, xmm` - 66 0F 6C /r: interleaves the low quadwords of the two registers, so the destination ends up
+/// holding its own low eight bytes followed by the source's. That is how the 8b form of ARM's `ext` builds its
+/// eight-plus-eight concatenation, which x86's `palignr` does not provide (docs/DECISIONS.md entry 893).
+pub fn punpcklqdq(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x6c);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `palignr xmm, xmm, imm8` - 66 0F 3A 0F /r ib: the destination is the high half of a 32-byte value and the source the
+/// low half, shifted right by imm bytes. That is `ext Vd.T, Vn.T, Vm.T, #imm` exactly, with Vn in the destination and Vm
+/// in the source, because ARM takes its bytes from Vn:Vm with Vm low.
+pub fn palignr(out: &mut Vec<u8>, dst: u8, src: u8, imm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x3a);
+    out.push(0x0f);
+    out.push(modrm(0b11, dst, src));
+    out.push(imm);
+}
+
+/// `movq [base + disp], xmm` - 66 0F D6 /r: eight bytes out, the low half of an xmm register. The store the 8b widths
+/// of a vector form need, because they leave the upper eight bytes of the destination zeroed and must not write them
+/// from the register.
+pub fn movq_store(out: &mut Vec<u8>, base: Reg, disp: i32, xmm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, xmm, base.0);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xd6);
+    push_modrm_disp(out, xmm, base.0, disp);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
