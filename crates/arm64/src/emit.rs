@@ -326,20 +326,6 @@ pub fn movq_load(out: &mut Vec<u8>, xmm: u8, base: Reg, disp: i32) {
     push_modrm_disp(out, xmm, base.0, disp);
 }
 
-/// `movq [base + disp], xmm` - 66 0F D6 /r: eight bytes out of the low half of an xmm register and nothing else. The
-/// 64-bit form of a widening shift writes eight bytes and leaves the rest of the destination vector alone, which is what
-/// the reference does for `Q == 0` (docs/DECISIONS.md entry 887).
-pub fn movq_store(out: &mut Vec<u8>, base: Reg, disp: i32, xmm: u8) {
-    out.push(0x66);
-    let prefix = rex(false, xmm, base.0);
-    if prefix != 0x40 {
-        out.push(prefix);
-    }
-    out.push(0x0f);
-    out.push(0xd6);
-    push_modrm_disp(out, xmm, base.0, disp);
-}
-
 /// `movdqu [base + disp], xmm` - F3 0F 7F /r, sixteen bytes, unaligned.
 pub fn movdqu_store(out: &mut Vec<u8>, base: Reg, disp: i32, xmm: u8) {
     out.push(0xf3);
@@ -430,6 +416,79 @@ pub fn pslld_imm(out: &mut Vec<u8>, xmm: u8, imm: u8) {
     out.push(0x72);
     out.push(modrm(0b11, 6, xmm));
     out.push(imm);
+}
+
+/// `movdqu xmm, [base + disp]` - F3 0F 6F /r: sixteen bytes into an xmm register, unaligned.
+pub fn movdqu_load(out: &mut Vec<u8>, xmm: u8, base: Reg, disp: i32) {
+    out.push(0xf3);
+    let prefix = rex(false, xmm, base.0);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x6f);
+    push_modrm_disp(out, xmm, base.0, disp);
+}
+
+/// `pcmpgtd xmm, xmm` - 66 0F 66 /r: four 32-bit lanes, all ones where the destination is greater than the source.
+pub fn pcmpgtd(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x66);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `pcmpgtb xmm, xmm` - 66 0F 64 /r: the same for sixteen 8-bit lanes.
+pub fn pcmpgtb(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x64);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `pcmpeqd xmm, xmm` - 66 0F 76 /r: all ones where equal, which is how the all-ones mask for the inversion is built.
+pub fn pcmpeqd(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x76);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `pxor xmm, xmm` - 66 0F EF /r: the inversion that turns "greater than" into "greater or equal".
+pub fn pxor(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xef);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `phaddd xmm, xmm` - 66 0F 38 02 /r: pairwise add of 32-bit lanes, which is the whole of `addp` in one instruction.
+pub fn phaddd(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x38);
+    out.push(0x02);
+    out.push(modrm(0b11, dst, src));
 }
 
 /// `jcc rel32` - 0F 8x rel32, the displacement measured from the end of the jump.

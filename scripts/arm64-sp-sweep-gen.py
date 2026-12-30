@@ -65,7 +65,7 @@ NOT_A_REGISTER = {
     # The widening shifts have no register at 20:16 at all: those bits are immb, the low half of the shift, so a case that
     # set them to 31 would build a different element size and a different shift rather than moving a register. The
     # generator says so itself when the mask is asked to tolerate it - `sshll_s with Rm = 31 is no longer that form
-    # (0x0f1fa400)` - and the rows declare RD | RN for that reason (docs/DECISIONS.md entry 887).
+    # (0x0f1fa400)` - and the rows declare RD | RN for that reason (docs/DECISIONS.md entry 888).
     "sshll_s": {RM},
     "ushll_s": {RM},
     "movi": {RM},

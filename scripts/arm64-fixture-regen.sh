@@ -139,7 +139,7 @@ if [ ! -f "$stamp" ] && [ "$accept" -eq 1 ]; then
   if [ "$removed" -ne 0 ]; then
     # A removal is allowed only when it is named: the labels that go are printed, so a reader can see that the fixture
     # lost cases it should not have had - a form whose sample was not a legal encoding produced them - rather than that
-    # it lost cases the sweep still needs (docs/DECISIONS.md entry 887).
+    # it lost cases the sweep still needs (docs/DECISIONS.md entry 888).
     echo "fixture regen: --accept-case-removal was given: the generated source removes these $removed case label(s), which the fixture must not carry:"
     comm -23 <(git show "HEAD:$src" | grep '^case_' | sort) <(grep '^case_' "$src" | sort) | sed 's/^/  /'
   fi

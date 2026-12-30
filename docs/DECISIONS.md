@@ -42211,3 +42211,49 @@ translator_accepted 2582885
 Executable tree: `4e44268b036e8a0d` over 1219 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 889. cmge on the 4s and 16b widths, and the sample that had to be a legal encoding
+
+**1. The arm.** `cmge Vd.T, Vn.T, Vm.T` at the 4s and 16b widths now lowers to four x86 instructions for the compare plus the two loads: `movdqu` the two sources, one `pcmpgtd` for 4s or `pcmpgtb` for 16b with the operands the other way round, `pcmpeqd` to build the all-ones, `pxor` to invert it, and `movdqu` to store. x86 has no greater-or-equal compare, so the arm computes "greater than" against the operands swapped and inverts: `lhs >= rhs` becomes `not (rhs > lhs)`. The decode mask frees the size field at 23:22 and one arm answers both widths; Q must be 1 and any other size is refused rather than given a reading.
+
+**2. The sample had to be a legal encoding.** The first version of the two covered rows carried the masked values `0x0ea03c00` and `0x0e203c00`, and those words have bit 30 clear. Bit 30 is Q, and Q is 1 in every encoding of this form, so the row named a word that no assembler would emit, and `every_covered_form_is_built` said so on the first run: the covered list named `cmge_s` and the builder refused it. The rows now pin bit 30 in the mask (`0xffe0fc00`) and carry `0x4ea03c00` and `0x4e203c00`, which are the words the samples disassemble to. The decode mask still frees Q, so a word with Q clear reaches the arm and is refused there instead of being answered as if it were the same instruction.
+
+**3. The six citations and the unused helper.** Six comments in the tree cited entry 887 for changes entry 888 made: three in `crates/arm64/src/block.rs`, one in `crates/arm64/src/emit.rs`, one in `scripts/arm64-fixture-regen.sh` and one in `scripts/arm64-sp-sweep-gen.py`. Five of them now cite 888: `crates/arm64/src/block.rs` lines 441, 2144 and 2185, `scripts/arm64-fixture-regen.sh` line 142 and `scripts/arm64-sp-sweep-gen.py` line 68. The sixth was `movq_store`'s own doc comment, and it left with the function, so `crates/arm64/src/emit.rs` carries no comment citing 888 at all. `emit::movq_store` had no caller anywhere in the tree, so it is removed rather than left beside the arm as dead code, and the encoders this cut does need are added in its place: `movdqu_load`, `pcmpgtd`, `pcmpgtb`, `pcmpeqd` and `pxor`, which are the five the `cmge` arm calls. `phaddd` is added beside them and no arm in this tree calls it: it is the encoder `addp` calls in the next cut, and until that cut lands it is a declared waiting rather than a used function.
+
+**4. The fixture, additively.** The sweep's own row prints `generated 193 case(s) from 109 form(s)` at e03aec9f and `generated 199 case(s) from 111 form(s)` here, so the source grows by six cases and two forms. The pair row prints 194 and 200 for the same two trees because it counts `case_proof` among the cases, and that is the only difference between the two rows' numbers. The two rows were first written in table order beside the widening shift, which renumbered every case label after them and turned a six-case addition into fifty-four deleted lines; they are appended at the end of the table instead, so the generated source adds lines and takes none away: 170 insertions and 2 deletions, and the two deletions are `mov x2, #(72 * 193)` and `.space 13896`. The regeneration then proved itself: the row passes over the regenerated fixture with nothing written, and a second generation produced the same bytes, the same golden and the same pins.
+
+**5. The numbers, as moves.** The gate before this cut printed 470 enumerated, 265 agreed and 200 refused; it now prints 476, 274 and 197, with 5 faulted, 0 differed and a floor of 4. The histogram row's summary moves with the table, from `arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 111 top10 3907 (94.600%)` to `arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 113 top10 3907 (94.600%)`, and the supersession declarations for entry 695's lines name this entry with that line. The pair row's declared unnamed count moves from 202 to 197, which is the ratchet being declared before it is measured rather than after.
+
+**6. The performance marker: real vector emission, not a per-lane loop.** `cmge` over lanes lands as vector emission: four instructions for a 4s vector and four for a 16b vector, whatever the lane count, and the two loads that feed them. A per-lane loop would cost four compares and four selects per lane, so sixteen instructions for the 4s form and sixty-four for the 16b one, plus the lane extraction and the lane insert that a scalar register file forces on each element; the arm pays none of that because the compare, the inversion and the store all stay in xmm registers. The instruction count is therefore constant in the element size, and the only per-element cost left is the sixteen-byte load and store.
+
+**7. The gate.** 237 rows in fourteen chunks, none failed, five skipped: `guard-null-repro`, `shim windows census`, `windows guest`, `fault symbolize records` and `shim host names`. The merged log names one tree and one record in all fourteen markers, and no row left a `last complete row` line behind.
+
+**8. The diff, as files and line counts.** The diff is taken against e03aec9f03410bfc1d7ba211816ab41ef068d4be (the commit this cut sits on): `crates/arm64/src/block.rs` 40 added, 3 deleted; `crates/arm64/src/emit.rs` 73 added, 14 deleted; `docs/DECISIONS.md` 46 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 170 added, 2 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 208 added, 202 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, no counts; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 12 added, 6 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-fixture-regen.sh` 1 added, 1 deleted; `scripts/arm64-refusal-unnamed.txt` 1 added, 1 deleted; `scripts/arm64-sp-sweep-gen.py` 1 added, 1 deleted; `scripts/entry-block-supersessions.txt` 11 added, 10 deleted. That is all 12 file(s).
+
+**What this entry does not establish.** That `cmle` and `cmlt` are covered: they fall out of `cmge` only by swapping the operands at the caller, and this cut does not claim them. That `addp` and `addv` are covered: neither arm is in this cut. That the widths beyond 4s and 16b are answered: 2d and 8h are refused by the same arm that answers the other two. That the p0 corpus exercises this family: `forms_executed` stays at 19 of 113 because no case in that corpus uses it, so the emission is proved by the sp sweep and by the 61 crate tests and by nothing in the histogram. That the cold gate has run: the CI jobs on the pushed sha are the run's to report.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 113
+b5c_cases 66
+crate_tests_linux 61
+drift_covered 2590688
+drift_net +7800
+drift_over 19267
+drift_under 11467
+form_covered 113
+form_forms 26
+object_covered 2590688
+object_percent 81.866
+object_rows 113
+object_words 3164528
+pair_agreed 274
+pair_differed 0
+pair_enumerated 476
+pair_faulted 5
+pair_floor 4
+pair_refused 197
+translator_accepted 2582888
+<!-- /entry-figures -->
+Executable tree: `1136a2a845916fd8` over 1219 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
