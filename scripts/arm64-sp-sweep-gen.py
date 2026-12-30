@@ -94,6 +94,15 @@ NOT_A_REGISTER = {
     # `rev` carries opcode2 at 20:16, which is fixed: a case that set those bits to 31 would build a different opcode
     # rather than move a register, which is what the sweep said the first time a rev row existed (entry 716).
     "rev_w": {RM},
+    # The byte reversals carry the arrangement in bits 20:16, the same field that is Rm elsewhere, so poking it builds a
+    # different form rather than moving a register. The sweep said so itself the first time these rows existed:
+    # "rev64_b with Rm = 31 is no longer that form (0x4e3f0800)" (docs/DECISIONS.md entry 893). `ext` is not here: its
+    # 20:16 really is Rm, a third source register, and the arm accepts 31 there.
+    "rev64_b": {RM},
+    "rev64_8b": {RM},
+    "rev32_b": {RM},
+    "rev16_b": {RM},
+    "rev16_8b": {RM},
     # `dup` carries imm5 at 20:16 too, and its rows now pin that field, so poking it builds a different lane width rather
     # than moving a register - the sweep said so itself: "dup_b with Rm = 31 is no longer that form" (entry 677).
     "dup_b": {RM},
