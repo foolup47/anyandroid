@@ -70,9 +70,18 @@ grep -q "the committed bytes came from \"clang version 0.0.0-not-a-host\" and th
   || { echo "fixture provenance split: the rebuild leg did not name both identities: $out"; exit 1; }
 grep -q 'assembled .text against the committed bytes: RAN' <<<"$out" \
   && { echo "fixture provenance split: the rebuild leg ran against a compiler it was not built with: $out"; exit 1; }
-grep -q 'live oracle against the committed golden: RAN and equal' <<<"$out" \
-  || { echo "fixture provenance split: the oracle leg did not run over the committed bytes: $out"; exit 1; }
-echo "fixture provenance split: with a recorded identity no host has, the rebuild leg names both identities and stays closed while the oracle leg runs and agrees"
+# The oracle leg asks for what the tree promises on the host the row is running on. On Linux that is a run that agrees, and
+# that assertion stays exactly as strong as it was. On a host where the live oracle does not run, the fixture says so in its own
+# output and cites why (docs/DECISIONS.md entry 639), and this case names the part it could not measure rather than reading that
+# refusal as a pass: the case still fails if the line is missing or if the citation is not the one the tree gives.
+if grep -q 'live oracle against the committed golden: RAN and equal' <<<"$out"; then
+  oracle="the oracle leg runs over the committed bytes and agrees"
+else
+  grep -q 'live oracle against the committed golden: NOT RUN, this row runs its live oracle on Linux only.*docs/DECISIONS.md entry 639' <<<"$out" \
+    || { echo "fixture provenance split: the oracle leg neither ran over the committed bytes nor named entry 639 as the reason it does not run here: $out"; exit 1; }
+  oracle="the oracle leg does not run on this host (docs/DECISIONS.md entry 639: the live oracle runs on Linux only), so this case measured the rebuild leg's two identities and could not measure the oracle"
+fi
+echo "fixture provenance split: with a recorded identity no host has, the rebuild leg names both identities and stays closed, and $oracle"
 
 # 3. The rebuild leg against this host's own identity: it runs. It is not asked to agree, because the committed bytes came from
 # the recorded compiler and a different one does not emit them again; asking for equality here would make the case a test of
