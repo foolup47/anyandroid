@@ -305,6 +305,7 @@ pub const ARMS: &[&str] = &[
     "rev64_b",
     "rev64_8b",
     "rev32_b",
+    "rev32_8b",
     "rev16_b",
     "rev16_8b",
     "ext_b",
@@ -517,11 +518,12 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("cmge_b", 0xffe0_fc00, 0x4e20_3c00, RD | RN | RM | ZR_OK),
     // The byte reversals and the byte extract (docs/DECISIONS.md entry 893). One decode mask answers all three reversals,
     // freeing Q, the rev32 bit at 29 and the rev16 bit at 12; each row pins those three, because a row whose value carried
-    // a bit its mask freed can never match. `rev32` at the 8b width is refused rather than built: the corpus has no case
-    // for it, and a covered form with no case reds the coverage row (docs/DECISIONS.md entry 627).
+    // a bit its mask freed can never match. All six widths are rows: the sweep generator derives its corpus from this
+    // table, so covering the 8b rev32 is what gives it a case (docs/DECISIONS.md entry 893).
     ("rev64_b", 0xffff_fc00, 0x4e20_0800, RD | RN | ZR_OK),
     ("rev64_8b", 0xffff_fc00, 0x0e20_0800, RD | RN | ZR_OK),
     ("rev32_b", 0xffff_fc00, 0x6e20_0800, RD | RN | ZR_OK),
+    ("rev32_8b", 0xffff_fc00, 0x2e20_0800, RD | RN | ZR_OK),
     ("rev16_b", 0xffff_fc00, 0x4e20_1800, RD | RN | ZR_OK),
     ("rev16_8b", 0xffff_fc00, 0x0e20_1800, RD | RN | ZR_OK),
     // `ext` carries imm4 at 14:11, which is not a register field, so the mask frees it and each row still matches.
@@ -2240,11 +2242,6 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         } else {
             0
         };
-        if size == 1 && !q {
-            // `rev32 Vd.8b` is a legal encoding and the corpus has no case for it. A covered form with no case reds the
-            // coverage row, so the width is refused rather than named, and the refusal is the record (entry 627).
-            return Err(unsupported);
-        }
         a.name(match (size, q) {
             (0, true) => "rev64_b",
             (0, false) => "rev64_8b",

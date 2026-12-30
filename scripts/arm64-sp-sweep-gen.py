@@ -101,6 +101,7 @@ NOT_A_REGISTER = {
     "rev64_b": {RM},
     "rev64_8b": {RM},
     "rev32_b": {RM},
+    "rev32_8b": {RM},
     "rev16_b": {RM},
     "rev16_8b": {RM},
     # `dup` carries imm5 at 20:16 too, and its rows now pin that field, so poking it builds a different lane width rather
