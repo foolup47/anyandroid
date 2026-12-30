@@ -42402,3 +42402,49 @@ translator_accepted 2582939
 Executable tree: `d10f034390393b21` over 1223 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 893. The byte reversals and the byte extract, and a prediction right about its subject and wrong about its count
+
+**1. What is built.** The eight cases b5k refused: `rev64`, `rev32` and `rev16` at the 16b and 8b widths, and the byte extract `ext` at both widths. x86 has no byte reverse inside a lane, so each reversal is three masked shift-swaps - bytes inside each 16-bit lane, then inside each 32-bit lane, then the two halves of each 64-bit lane - and `rev16` is the first step, `rev32` the first two, `rev64` all three. `ext` is one `palignr`. Seven emit helpers carry it: `pand` (66 0F DB), `por` (66 0F EB), `psrlq` imm8 (66 0F 73 /2), `psllq` imm8 (66 0F 73 /6), `psrld` imm8 (66 0F 72 /2), `palignr` (66 0F 3A 0F /r ib), `movq` store (66 0F D6 /r) and `punpcklqdq` (66 0F 6C /r), every encoding printed by `llvm-mc-14` before it was written.
+
+**2. The prediction, made before any code, and what it read.** At f891705 the census read SIMD permute 20 of 192 refused cases, and all eight of b5k's refusals sat in that family, so the entry's prediction was: SIMD permute 12, refused 184, agreed 308, enumerated 497 unchanged because nothing in this cut adds a case. Two of the four were right and one was wrong for a reason the prediction could not have known: SIMD permute reads 12 and the refusals read 184, but the enumerated count is 515 and the agreed count 326. The sweep generator derives its corpus from the COVERED table, so covering seven forms added eighteen sweep cases, and every one of them agrees. The pair row at this tree reads `arm64 pair: 17 fixture(s) with a case corpus, 515 case(s) enumerated, 326 agreed on x0 to x30, sp, v0 to v31 and nzcv, 184 refused a form, 5 both faulted, 0 differed, floor 4`, and the census reads `census: family SIMD permute: 12 case(s)` with `census: 184 refused case(s) over 14 fixture(s); the pair row's own total is 184`. A prediction that is right about its subject and wrong about its arithmetic because the tree grew underneath it is worth stating rather than restating after the fact.
+
+**3. The 8b concatenation, and the three bytes that were wrong.** x86's `palignr` joins the full sixteen bytes of its destination with the full sixteen of its source, while ARM's 8b `ext` joins eight of each. The first version reused the 16-byte `palignr` for the 8b form and got five of the eight result bytes right and the last three from the wrong register: `case_ext_8b` read interpreter `0x5a69780123456789` against translated `0x5432100123456789`. The interpreter was right, so the oracle question never opened. The fix builds ARM's concatenation explicitly: `movq` Vn into xmm0, `movq` Vm into xmm1, `punpcklqdq xmm0, xmm1` so xmm0 holds Vn's low eight bytes followed by Vm's, then `palignr xmm0, xmm0, imm`. The 16b path keeps the full-width `palignr`, because there the full register pair is what ARM means. The next form ported to a narrower arrangement will hit the same trap.
+
+**4. A new form has three obligations, not one.** A COVERED row, an ARMS name, and a place in or out of the sweep generator's NOT_A_REGISTER table. Each was caught by a different row rather than remembered: the arm-row reconciliation red on `ext_8b, ext_b, rev16_8b, rev16_b, rev32_8b, rev32_b, rev64_8b, rev64_b` until the rows and names existed, and the sp-sweep row red with `sp-sweep: rev64_b with Rm = 31 is no longer that form (0x4e3f0800)` because bits 20:16 are the arrangement in a reversal and not a register. Its corpus then had to be regenerated, which is the third obligation and the one that moves committed bytes.
+
+**5. `rev32` at the 8b width is built, not refused.** The first version refused it because the committed corpus had no case and a covered form with no case reds the coverage row. That was the wrong call for a reason the sweep proved: the generator derives its cases from COVERED, so covering the form is what gives it a case. The row, the arm and the sweep case are all here, and the census no longer carries a refusal for a form the translator can encode.
+
+**6. The gate.** The pass ran in 36 chunks on the builder's host: 239 rows, 5 skipped (`guard-null-repro`, `shim windows census`, `windows guest`, `fault symbolize records`, `shim host names`), and one red, `scripts/row-thunk-throw.sh`, which is the host's and not this cut's: the same row reds identically at f230fddb and at a3f1cba, under g++ 11.4.0, 12.0.1 and 15.2.0, while the `gate-linux` job passes it on GitHub's runner with 15.2.0. The record gate was not run here and cannot be: it reads the tree from a `pass: run` line a CI log does not carry, and a chunked pass writes no `gate: all rows passed` line either. The log the entry will be certified by is CI's, on the pushed sha.
+
+**7. Findings that are 894's, not this cut's.** Five from the day's work are recorded here so nothing looks dropped: a row that prints NOT RUN and exits 0 is counted as a pass (`scripts/gate-step.sh:191-217`, with `scripts/row-arm64-b5k.sh:57` as the row that printed it); four rows spawn a bare-name tool without the loader path its build needs, `scripts/row-tls-surface.sh:79` first because its skip sentence is false on a host where the tool exists but cannot start; `scripts/row-thunk-throw.sh` depends on the host that runs it and says nothing about it, which three compilers on one host and one green CI run now document; the b6b, b6c and b6f goldens are pinned to clang 14.0.0-1ubuntu1.1 so the daily host with clang 21.1.8 cannot compare their bytes; and `scripts/row-fault-symbolize.sh` reports that a POSIX test finds the image and a native `llvm-nm.exe` does not, without reconciling the two. Entry 890's "the 237th row" for `scripts/row-arm64-fixture-regen-check.sh` is also corrected there: the row is the 67th.
+
+**8. The diff, as files and line counts.** The diff is taken against 6295a94af99c5c0baf198a7e6785673666e47bba (the commit this cut sits on): `crates/arm64/src/block.rs` 139 added, 0 deleted; `crates/arm64/src/emit.rs` 112 added, 0 deleted; `docs/DECISIONS.md` 44 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 506 added, 2 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 247 added, 229 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, which git reports as `-` for both counts; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 24 added, 6 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-sp-sweep-gen.py` 10 added, 0 deleted. That is all 9 file(s).
+
+**What this entry does not establish.** That the prediction held: it did not, and the enumerated count it stated (497) is 515 at this tree because the sweep corpus derives from the covered table; the entry states the falsification rather than the restatement. That the gate is green: one row, `scripts/row-thunk-throw.sh`, reds on this host and reds the same way at f230fddb, so the run that certifies this cut is CI's. That the record gate has run: it cannot run against a chunked pass or a CI log, and its two preconditions are named in section 6. That the b6b, b6c and b6f goldens are comparable on the daily host: they are pinned to clang 14.0.0-1ubuntu1.1 and that host has clang 21.1.8, so their byte legs do not run there, and that is 894's. That `rev32` at the 8b width is covered by a committed case of its own before this cut: its case is one this cut generated.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 127
+b5c_cases 66
+crate_tests_linux 61
+drift_covered 2591293
+drift_net +7800
+drift_over 19267
+drift_under 11467
+form_covered 127
+form_forms 26
+object_covered 2591293
+object_percent 81.886
+object_rows 127
+object_words 3164528
+pair_agreed 326
+pair_differed 0
+pair_enumerated 515
+pair_faulted 5
+pair_floor 4
+pair_refused 184
+translator_accepted 2583493
+<!-- /entry-figures -->
+Executable tree: `0a6e40b08f57db77` over 1223 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
