@@ -67,12 +67,24 @@ write_pins() {
 if [ "$check" -eq 1 ]; then
   cp -a "$dir" "$work/standing"
   run_row check FIXTURE_WRITE=1 FIXTURE_REPRODUCE=1
+  # Three outcomes, three sentences, because the first version had two and they were the same sentence for different facts:
+  # a host with no AArch64 assembler printed the row's NOT RUN line and then failed with the words reserved for a write path
+  # that is gone, so the check could not tell "this host cannot assemble" from "the path was removed"
+  # (docs/DECISIONS.md entry 886). The row's own lines are printed in every branch, so a reader sees what the row said
+  # rather than inferring it from a verdict.
+  if grep -q 'NOT RUN, no AArch64 assembler' "$work/check.log"; then
+    echo "fixture regen: skipped, this host has no AArch64 assembler, so the write path cannot be measured here; the row said:"
+    grep 'NOT RUN, no AArch64 assembler' "$work/check.log" | sed 's/^/  /'
+    exit 77
+  fi
   if ! grep -q 'were written from this run' "$work/check.log"; then
-    echo "fixture regen: FAILED: $row wrote nothing under FIXTURE_WRITE=1, so this rung has no write path and every pin this script writes describes bytes it did not rebuild"
+    echo "fixture regen: FAILED: $row wrote nothing under FIXTURE_WRITE=1, so this rung has no write path and every pin this script writes describes bytes it did not rebuild; the row said:"
+    grep -E 'assembler |assembled \.text|written from this run' "$work/check.log" | sed 's/^/  /' || true
     exit 1
   fi
   if ! diff -r "$work/standing" "$dir" > "$work/check.txt" 2>&1; then
-    echo "fixture regen: FAILED: the write path does not reproduce the fixture it stands on, so it cannot be trusted with a changed source:"
+    echo "fixture regen: FAILED: the write path does not reproduce the fixture it stands on, so it cannot be trusted with a changed source; these files differ:"
+    sed -n 's/^Files \(.*\) and \(.*\) differ$/  \1\n  \2/p; s/^Only in \(.*\): \(.*\)$/  \1\/\2/p' "$work/check.txt" | sort -u | head -10
     head -8 "$work/check.txt" | sed 's/^/  /'
     exit 1
   fi
