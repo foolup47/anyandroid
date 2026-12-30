@@ -67,6 +67,9 @@ NOT_A_REGISTER = {
     # generator says so itself when the mask is asked to tolerate it - `sshll_s with Rm = 31 is no longer that form
     # (0x0f1fa400)` - and the rows declare RD | RN for that reason (docs/DECISIONS.md entry 888).
     "sshll_s": {RM},
+    # addv writes a scalar and its bits 20:16 are part of the opcode, so sweeping Rm there would emit a word that is not
+    # this form at all (docs/DECISIONS.md entry 890).
+    "addv_s": {RM},
     "ushll_s": {RM},
     "movi": {RM},
     # The unscaled loads and stores (docs/DECISIONS.md entry 676) carry imm9 at 20:16: a case that set those bits to 31
@@ -131,7 +134,12 @@ def main(argv):
     source = open(argv[1], encoding="utf-8").read()
     start = source.index("pub const COVERED")
     end = source.index("];", start)
-    forms = re.findall(r'\("([a-z_0-9]+)",\s*(0x[0-9a-f_]+),\s*(0x[0-9a-f_]+),\s*([A-Z_0-9 |]+)\)', source[start:end])
+    # The pattern tolerates an entry written across lines: `(\s*"name"` rather than `("name"`, because two covered forms -
+    # `ldr_reg_x_uxtw_s` and `str_reg_x_uxtw_s` - are written with the name on one line and the mask on the next, and the
+    # single-line pattern silently dropped them from the sweep. A corpus that covers 111 of the table's 113 forms while the
+    # row reports it covers every pair the table implies is the same defect as a check that cannot fail
+    # (docs/DECISIONS.md entry 890).
+    forms = re.findall(r'\(\s*"([a-z_0-9]+)",\s*(0x[0-9a-f_]+),\s*(0x[0-9a-f_]+),\s*([A-Z_0-9 |]+?)\s*,?\s*\)', source[start:end])
     if not forms:
         print("sp-sweep: the form table parsed to nothing", file=sys.stderr)
         return 1

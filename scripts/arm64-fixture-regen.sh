@@ -19,12 +19,14 @@ write=0
 accept=0
 check=0
 accept_removal=0
+bootstrap=0
 for arg in "$@"; do
   case "$arg" in
     --write) write=1 ;;
     --check) check=1 ;;
     --accept-case-removal) accept_removal=1 ;;
     --accept-source-change) accept=1 ;;
+    --bootstrap) bootstrap=1 ;;
   esac
 done
 row=scripts/row-arm64-$rung.sh
@@ -103,17 +105,27 @@ working_digest=$(sha256sum "$src" | cut -d' ' -f1)
 stamps=target/fixture-regen-stamps
 mkdir -p "$stamps"
 stamp=$stamps/reproduced-$rung-$committed_digest
-if [ "$working_digest" = "$committed_digest" ]; then
+if [ "$bootstrap" -eq 1 ]; then
+  # A table that has grown cannot reproduce the source it produced before the growth, so the reproduction of HEAD's source
+  # is impossible by construction and this run does not claim it. What it claims instead is what it can prove: the source
+  # it writes is the table's own output, the row passes over the fixture it wrote, and a second generation changes nothing.
+  # A run that cannot write still refuses below, because the write marker is required before the pins are touched
+  # (docs/DECISIONS.md entry 890).
+  echo "fixture regen: --bootstrap: skipping the reproduce rung on HEAD's $src, because the table no longer produces the source it produced before this cut; the write, the after run and the idempotence run below are what this run claims"
+  run_row gensource FIXTURE_GEN_SOURCE=1
+  grep -F "the source was generated from the builder's table by this run" "$work/gensource.log" | sed "s/^/fixture regen: /"
+  working_digest=$(sha256sum "$src" | cut -d' ' -f1)
+elif [ "$working_digest" = "$committed_digest" ]; then
   run_row before FIXTURE_REPRODUCE=1
 else
   echo "fixture regen: $src differs from HEAD, so this run cannot reproduce the committed bytes; it will use the reproduction recorded for HEAD's version"
 fi
-if [ "$working_digest" = "$committed_digest" ] && ! grep -q 'assembled .text against the committed bytes: RAN and equal' "$work/before.log"; then
+if [ "$working_digest" = "$committed_digest" ] && [ "$bootstrap" -eq 0 ] && ! grep -q 'assembled .text against the committed bytes: RAN and equal' "$work/before.log"; then
   echo "fixture regen: FAILED: the row did not compare the assembled bytes with the committed ones on this host, so this generator cannot claim to reproduce them:"
   grep -E 'NOT RUN|assembled .text' "$work/before.log" | head -3 | sed 's/^/  /'
   exit 1
 fi
-if [ "$working_digest" = "$committed_digest" ]; then
+if [ "$working_digest" = "$committed_digest" ] && [ "$bootstrap" -eq 0 ]; then
   echo "fixture regen: the generator reproduces the committed fixture: the row assembled it, compared the bytes and the symbols, and ran the live oracle against the committed golden"
   : > "$stamp"
 fi
@@ -125,7 +137,7 @@ fi
 
 # 1b. The write is allowed only against a reproduction of the source as committed. A source that has not changed is the same
 # check as step 1; a source with a new case in it is not, and this refuses rather than assuming the earlier run happened.
-if [ ! -f "$stamp" ] && [ "$accept" -eq 1 ]; then
+if [ "$write" -eq 1 ] && [ ! -f "$stamp" ] && { [ "$accept" -eq 1 ] || [ "$bootstrap" -eq 1 ]; }; then
   # A generated source whose generator legitimately changed cannot reproduce the committed bytes, because the committed
   # bytes came from the older table. The evidence for that case is the diff: the labels the generated source adds and
   # removes, named here, so a reader can see that the change is the new forms and nothing else (docs/DECISIONS.md entry 716).
@@ -162,6 +174,7 @@ fi
 # 2. Write, 3. regenerate the pins. The write is the row's, so the marker that says it happened is the evidence that it
 # did: without it the pins below would be written over bytes nobody rebuilt, which is the defect entry 885 removes.
 run_row write FIXTURE_WRITE=1 FIXTURE_REPRODUCE=1
+grep -F "the fixture's bytes were written from this run" "$work/write.log" | sed "s/^/fixture regen: /"
 if ! grep -q 'were written from this run' "$work/write.log"; then
   echo "fixture regen: FAILED: $row wrote nothing under FIXTURE_WRITE=1, so $dir still holds the old bytes and the pins are not written over them"
   exit 1

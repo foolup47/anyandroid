@@ -268,6 +268,8 @@ pub const ARMS: &[&str] = &[
     "msr_fpcr",
     "msr_fpsr",
     "msr_tpidr_el0",
+    "addp_s",
+    "addv_s",
     "cmge_s",
     "cmge_b",
     "sshll_s",
@@ -485,6 +487,11 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // The signed greater-or-equal compare (docs/DECISIONS.md entry 889): `cmge Vd.T, Vn.T, Vm.T`. The size field at
     // 23:22 is pinned per row, because 4s and 16b are different widths and one row whose mask freed the size would sweep
     // a word that is a different form. The decode mask frees it and one arm answers both.
+    // The pairwise add and the across-lane add (docs/DECISIONS.md entry 890): `addp Vd.4s, Vn.4s, Vm.4s` is one `phaddd`,
+    // because phaddd already computes [n0+n1, n2+n3, m0+m1, m2+m3]. `addv S2, Vn.4s` is two `phaddd` and a `movd` round
+    // trip, which puts the sum in lane 0 and zeroes the lanes beside it, the way the scalar write does.
+    ("addp_s", 0xffe0_fc00, 0x4ea0_bc00, RD | RN | RM | ZR_OK),
+    ("addv_s", 0xffff_fc00, 0x4eb1_b800, RD | RN | ZR_OK),
     ("cmge_s", 0xffe0_fc00, 0x4ea0_3c00, RD | RN | RM | ZR_OK),
     ("cmge_b", 0xffe0_fc00, 0x4e20_3c00, RD | RN | RM | ZR_OK),
 ];
@@ -2108,6 +2115,51 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         };
         ld_x(a, Reg::RAX, rt);
         emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + off, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // The pairwise add (docs/DECISIONS.md entry 890): `addp Vd.4s, Vn.4s, Vm.4s` is `phaddd` of the two sources, because
+    // phaddd computes the same four sums in the same order: the two pairs of the destination then the two of the source.
+    if word & 0xbf20_fc00 == 0x0e20_bc00 {
+        let q = (word >> 30) & 1 == 1;
+        let size = (word >> 22) & 3;
+        if !q || size != 2 {
+            return Err(unsupported);
+        }
+        a.name("addp_s");
+        let rm = (word >> 16) & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let rd = word & 0x1f;
+        let lhs = CTX_V + (rn as i32) * 16;
+        let rhs = CTX_V + (rm as i32) * 16;
+        let dst = CTX_V + (rd as i32) * 16;
+        emit::movdqu_load(&mut a.bytes, 0, Reg::RSI, lhs);
+        emit::movdqu_load(&mut a.bytes, 1, Reg::RSI, rhs);
+        emit::phaddd(&mut a.bytes, 0, 1);
+        emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
+        return Ok(Flow::Next);
+    }
+
+    // The across-lane add (docs/DECISIONS.md entry 890): `addv S2, Vn.4s` sums all four lanes into lane 0 and zeroes the
+    // rest. Two `phaddd` fold the four lanes into one, and the `movd` round trip through a general register is what clears
+    // the lanes beside the result: the scalar write leaves them zero, so the arm has to leave them zero too.
+    if word & 0xbfff_fc00 == 0x0eb1_b800 {
+        let q = (word >> 30) & 1 == 1;
+        let size = (word >> 22) & 3;
+        if !q || size != 2 {
+            return Err(unsupported);
+        }
+        a.name("addv_s");
+        let rn = (word >> 5) & 0x1f;
+        let rd = word & 0x1f;
+        let src = CTX_V + (rn as i32) * 16;
+        let dst = CTX_V + (rd as i32) * 16;
+        emit::movdqu_load(&mut a.bytes, 0, Reg::RSI, src);
+        emit::phaddd(&mut a.bytes, 0, 0);
+        emit::phaddd(&mut a.bytes, 0, 0);
+        emit::movd_from_xmm(&mut a.bytes, Reg::RAX, 0);
+        emit::movd_to_xmm(&mut a.bytes, 0, Reg::RAX);
+        emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
         return Ok(Flow::Next);
     }
 

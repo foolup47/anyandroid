@@ -88,6 +88,15 @@ set -x
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 fixture=fixtures/arm64/sp-sweep
+
+# FIXTURE_GEN_SOURCE=1 writes the source from the builder's table and stops: it is the step the regeneration needs when the
+# table has grown and the committed source can no longer be reproduced, and it lives here because this row owns the one
+# invocation of the generator, so the wrapper never has to know the generator's name (docs/DECISIONS.md entry 890).
+if [ "${FIXTURE_GEN_SOURCE:-0}" = 1 ]; then
+  python3 scripts/arm64-sp-sweep-gen.py crates/arm64/src/block.rs "$fixture/cases.s"
+  echo "sp sweep: the source was generated from the builder's table by this run: $fixture/cases.s"
+  exit 0
+fi
 work=$(mktemp -d)
 # One EXIT handler, not two: bash keeps one, so a later `trap ... EXIT` REPLACES the earlier one. The first version of this
 # header installed `trap on_exit EXIT` above and then this line replaced it, which made the EXIT backstop dead in the shipped

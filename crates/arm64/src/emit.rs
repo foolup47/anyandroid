@@ -418,6 +418,31 @@ pub fn pslld_imm(out: &mut Vec<u8>, xmm: u8, imm: u8) {
     out.push(imm);
 }
 
+/// `movd eax, xmm` - 66 0F 7E /r: the low 32 bits out of an xmm register into a general one.
+pub fn movd_from_xmm(out: &mut Vec<u8>, dst: Reg, xmm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, xmm, dst.0);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x7e);
+    out.push(modrm(0b11, xmm, dst.0));
+}
+
+/// `movd xmm, eax` - 66 0F 6E /r: 32 bits in, and the rest of the xmm register zeroed, which is how a scalar result clears
+/// the lanes beside it.
+pub fn movd_to_xmm(out: &mut Vec<u8>, xmm: u8, src: Reg) {
+    out.push(0x66);
+    let prefix = rex(false, xmm, src.0);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x6e);
+    out.push(modrm(0b11, xmm, src.0));
+}
+
 /// `movdqu xmm, [base + disp]` - F3 0F 6F /r: sixteen bytes into an xmm register, unaligned.
 pub fn movdqu_load(out: &mut Vec<u8>, xmm: u8, base: Reg, disp: i32) {
     out.push(0xf3);

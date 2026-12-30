@@ -42257,3 +42257,51 @@ translator_accepted 2582888
 Executable tree: `1136a2a845916fd8` over 1219 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 890. addp and addv, a regeneration that can bootstrap itself, and two forms the sweep could not see
+
+**1. addp.** `addp Vd.4s, Vn.4s, Vm.4s` is one `phaddd` of the two sources, because `phaddd` computes the same four sums in the same order: the two pairs of the destination and then the two pairs of the source. `phaddd` is therefore called: it is the encoder 889 added and left waiting, and this cut is where the waiting ends.
+
+**2. addv.** `addv S2, Vn.4s` sums all four lanes into lane 0 and zeroes the lanes beside it. Two `phaddd` fold the four lanes into one, and a `movd` round trip through `eax` is what clears the neighbours, because the scalar write leaves them zero and an arm that left them as they were would differ from the interpreter in three lanes out of four. `movd_from_xmm` and `movd_to_xmm` are added for that round trip, and the arm is six instructions for the whole vector: four of them the arithmetic (two `phaddd` and the `movd` pair) and then the `movdqu` load and the `movdqu` store.
+
+**3. The masks the tests enforced, twice.** `addv`'s bits 20:16 are part of the opcode and not a register, so the row pins them instead of declaring `Rm`, and the generator is told the same thing: `addv_s` is in `NOT_A_REGISTER`, and the generator refused the sweep with `addv_s with Rm = 31 is no longer that form` before the row ever ran. Both new rows also pin Q (bit 30), because `no_row_carries_a_bit_its_mask_leaves_free` reds when a row's value carries a bit its mask leaves free, which is the same trap as 889's sample in a different guise.
+
+**4. The regeneration that can bootstrap itself.** `scripts/arm64-fixture-regen.sh --bootstrap` takes a tree with no reproduction on record from nothing to a written, checked and idempotent fixture in one run. It prints that it is skipping the reproduce rung and why, because a table that has grown cannot reproduce the source it produced before the growth; it then calls the row in a new mode, `FIXTURE_GEN_SOURCE=1`, which writes `cases.s` from the builder's table and stops, and that mode lives in the row because the row owns the single invocation of the generator. After that the normal path runs unchanged: the write marker is required, the row must pass over the fixture it wrote, and a second generation must produce the same bytes, the same golden and the same pins. The refusal side did not move: the same command without `--write` prints `nothing written; pass --write to regenerate fixtures/arm64/sp-sweep/prebuilt`, and the pins are only written after the row prints the write marker, so a run that writes nothing still stamps nothing. It is not proved by a manual run: `scripts/row-arm64-fixture-bootstrap.sh` moves the stamps aside, runs the wrapper with `--bootstrap`, and requires the skip and its reason, the generator's source marker, the write marker and the second generation to reproduce the bytes, the golden and the pins, then restores the stamps and requires a run with no `--write` to write nothing and leave no stamp behind. That last check found a real regression in this very cut: the reproduction stamp was written before the `--write` test, so a bootstrap run that wrote nothing still left a record claiming a reproduction it had not made, and the stamp is now written only by a run that writes.
+
+**5. Two forms the sweep could not see.** `ldr_reg_x_uxtw_s` and `str_reg_x_uxtw_s` are written across four lines in the covered table, with the name on one and the mask on the next, and the generator's pattern wanted `("name"` on one line. It matched 111 of the table's 113 forms, so those two forms had no case at any tree before this one, and the sp-sweep row's claim that the corpus covers every pair the table implies was measured against a list that was already missing them. The pattern now tolerates an entry written across lines and an entry whose last field is followed by a comma, and the corpus grows by the six cases those two forms imply. This is pre-existing: it was true at 889 and at every tree before it, and it was found by counting the table rather than by a row reding.
+
+**6. The numbers, each with the row that prints it.** The pair row moves from 476 enumerated, 274 agreed and 197 refused to 487, 287 and 195, with 5 faulted, 0 differed and a floor of 4. The histogram row moves from `arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 113 top10 3907 (94.600%)` to `arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 115 top10 3907 (94.600%)`, because it counts the arms list. The generator's own line moves from `generated 199 case(s) from 111 form(s)` to `generated 210 case(s) from 115 form(s)`, because it counts the covered rows it parsed, which is the count the pattern fix changes. The pair row's declared unnamed count moves from 197 to 195, declared before the gate rather than after it.
+
+**7. The performance marker: vector emission again, and the loop it replaces.** `addp` is one `phaddd` for four sums; a per-lane loop would be four extracts, four adds and four inserts, so twelve instructions where this arm spends one, and the sixteen-byte load and store are the only per-vector cost. `addv` is two `phaddd` and a `movd` pair, four instructions of arithmetic plus the same load and store; the loop it replaces is four extracts, three adds and one insert, and it also has to zero the three lanes beside the result, which the round trip does for free. Neither family is exercised by the p0 corpus: `forms_executed` stays at 19 of 115, so the emission is proved by the sp sweep and by the 61 crate tests, and not by the real-app path.
+
+**8. The gate.** 238 rows in fourteen chunks, none failed, five skipped: `guard-null-repro`, `shim windows census`, `windows guest`, `fault symbolize records` and `shim host names`. The merged log names one tree and one record, `6233f47c`, in all fourteen markers, and no row left a `last complete row` line behind. The log was cut in one window: an earlier attempt spliced two runs, and the markers named two records because the record file had changed between them, so that log was discarded and every row re-run rather than repaired.
+
+**9. The diff, as files and line counts.** The diff is taken against 9cbc9e99c27f8b13b2e99e420a52670747e5bfff (the commit this cut sits on): `.github/workflows/native-loader.yml` 2 added, 0 deleted; `crates/arm64/src/block.rs` 52 added, 0 deleted; `crates/arm64/src/emit.rs` 25 added, 0 deleted; `docs/DECISIONS.md` 48 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 450 added, 142 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 219 added, 208 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, no counts; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 30 added, 19 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-fixture-regen.sh` 17 added, 4 deleted; `scripts/arm64-refusal-unnamed.txt` 1 added, 1 deleted; `scripts/arm64-sp-sweep-gen.py` 9 added, 1 deleted; `scripts/entry-block-supersessions.txt` 12 added, 11 deleted; `scripts/gate.sh` 1 added, 0 deleted; `scripts/row-arm64-fixture-bootstrap.sh` 112 added, 0 deleted; `scripts/row-arm64-sp-sweep.sh` 9 added, 0 deleted. That is all 16 file(s). The 142 deletions in `cases.s` are moves and not removals: the two newly visible forms sit in the middle of the table, so every case label after them is renumbered, and the case count rises from 199 to 210.
+
+**What this entry does not establish.** That `cmle` and `cmlt` are covered: they need the operand swap at the caller and are not free, so they stay out. That the 2d and 8h widths are answered: the same arms refuse them. That the bootstrap proves a reproduction: it proves the fixture it wrote passes the row and is idempotent, and on a table that has not grown the ordinary path still does the reproduction. That the p0 corpus exercises `addp` or `addv`: `forms_executed` stays at 19 of 115. That the cold gate has run: the CI jobs on the pushed sha are the run's to report.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 115
+b5c_cases 66
+crate_tests_linux 61
+drift_covered 2590731
+drift_net +7800
+drift_over 19267
+drift_under 11467
+form_covered 115
+form_forms 26
+object_covered 2590731
+object_percent 81.868
+object_rows 115
+object_words 3164528
+pair_agreed 287
+pair_differed 0
+pair_enumerated 487
+pair_faulted 5
+pair_floor 4
+pair_refused 195
+translator_accepted 2582931
+<!-- /entry-figures -->
+Executable tree: `f743a5bc3454b119` over 1220 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
