@@ -106,7 +106,12 @@ fi
 # property - the correction is reproduced - reds. If this passes, the log is derived from the file again and case 1 is
 # proving nothing about a missing reproduction (docs/DECISIONS.md entry 713).
 grep -v "which is now 32" "$logic" > "$work/logic-thin.log"
-out=$(run scripts/entry-block-supersessions.txt "$work/logic-thin.log" 147) || true
+# The declaration this case removes the correction for is 706's, so it is judged against a file holding only that one: with
+# the whole ledger, the case passed on an unrelated declaration whose correction the hand-written log never held, and a
+# declaration added to the file for another entry then moved it - the case was measuring the ledger's length, not the
+# property it names (docs/DECISIONS.md entry 905).
+grep -P '^706\t' scripts/entry-block-supersessions.txt > "$work/one706.txt"
+out=$(run "$work/one706.txt" "$work/logic-thin.log" 147) || true
 if grep -q "is not in the log" <<<"$out" && ! grep -q "0 refused" <<<"$out"; then
   echo "entry block supersessions: with a declaration's correction removed from the log, the pass refuses it"
 else
