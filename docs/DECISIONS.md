@@ -43276,3 +43276,102 @@ pair_refused 117
 translator_accepted 2605307
 <!-- /entry-figures -->
 Executable tree: `887a74fcd825aedd` over 1234 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 909. The left shift, both widths: the two UBFM fields, the name set before the fields were read, and a rule that was right at 32 bits only
+
+**1. What the cut adds.** `lsl w9, w9, #16` and `lsl x9, x9, #16` are UBFM, which the translator handled only as a right
+shift: the branch read `imms == top` and refused everything else, so the immediate forms of a left shift were a form the translator declined and
+every case that used one stopped there. The branch now recognises both fields, requires `N` to agree with `sf`, and names
+the form. `COVERED` and `ARMS` carry `lsl_imm` and `lsl_imm_w`, and `fixtures/arm64/b1a/cases.s` carries `case_lsl_imm`.
+The sweep generator's `NOT_A_REGISTER` table gains both names for the same reason it holds `sshll_s`: bits 20:16 are the low
+half of `immr`, not a register, so the generator said `lsl_imm with Rm = 31 is no longer that form (0xd37fbc00)` until the
+table named them, and the sweep's corpus grows by the four cases that poking the shift's other fields produces.
+
+**2. The rule, and the version of it that was wrong.** UBFM encodes a left shift by `s` as `imms = top - s` and `immr = width - s`,
+so the two fields are neighbours: `immr == imms + 1`, and `s == 0` falls into the right shift's own case (`imms == top`,
+`immr == 0`). The first draft compared `immr + imms` against `top` instead. That holds at 32 bits - `lsl w9, w9, #16` is
+`0x53103d29`, immr 16 and imms 15 - and fails at 64: `lsl x9, x9, #16` is `0xd370bc23`, immr 48 and imms 47, and 48 + 47 is
+95. The W form built and the X form did not, and nothing said so, because the case that was meant to prove the form sat in
+the refused column and the row stayed green: the number that moved was the one I was not reading. Refused and agreed are
+separate columns and a refused case is not an agreed one. A rule proved on one width is a rule about that width.
+
+**3. `N` has to agree with `sf`, and neither the mask nor the fields notice.** The identifying mask `0xff800000` stops at bit
+23, so `N` (bit 22) is outside it, and the two fields the branch reads are below it. A 64-bit word with `N` clear is not a
+bitfield at all, and the branch would have translated it: the interpreter refuses it, and the test that compares the two
+sides on every declared field caught the builder accepting a word the interpreter will not run. The guard is one line, and
+it is there because the table cannot see that bit.
+
+**4. The defect the arm-row found: a name set before the fields were read.** `name` keeps the first name it is given. The
+branch named the right shift before it had read the fields, so the left shift reported itself as `lsr_imm`: the shift was
+implemented and the census could not see it, and the arm-row said `lsl_imm` and `lsl_imm_w` were declared and never
+observed. The name is now set inside each form. A declaration nothing exercises and a form that reports the wrong name are
+the same failure seen from two ends, and only the arm-row sees either.
+
+**5. The constant, and why it read as seventeen failures.** The `COVERED` row for `lsl_imm` first said `0xd3400000`, which
+includes bit 22. The mask is `0xff800000`, which does not cover bit 22, so the row could never match the word the fixture
+encodes, `0xd370bc23`. The pair row reported it once per fixture and the output read as seventeen defects in seventeen
+fixtures; it was one wrong constant. A row that fails identically on every fixture is usually one constant, not one defect
+per fixture, and the reading is worth stating because a wall of red invites the opposite conclusion. The same test then
+refused the sample word it builds from the row's own value, which is how the value came to be `0xd370bc00`: the sample has
+to be a word the builder accepts, not only a word the mask selects.
+
+**6. The case, and what it does not prove.** `case_lsl_imm` puts `0x1234` in the high half, adds `0x567` below it, and then
+shifts both widths by 16. The golden reads `x1 = 0x0012340000000567`, `x2 = 0x0000000005670000` and
+`x3 = 0x3400000005670000`: the W form's result is the low half shifted and zero-extended, and without the mask the shift of
+the whole register would have produced `0x3400000005670000`, which is the X form's answer. The two widths are compared on
+numbers that differ, which is the only way the case can tell them apart. It does not prove that every case using a shift now
+passes: `case_bitfield_shift` still refuses a form, on the `asr` it also carries, and the refusal names the form it stopped
+on.
+
+**7. What this host measured.** b1a: 86 case(s) enumerated, 48 agreed, 38 refused, 0 both faulted, 0 differed, and `case_lsl_imm` is not among the refused. The pair row over all 17 fixtures with a case corpus: 590 enumerated, 467 agreed, 117 refused, 6 both faulted, 0 differed, and 117 unnamed refusals, which is its declared count. The sweep agrees on all 310 case(s), the proof case and the fault case among them, in the committed order, the reverse order and the fixed permutation, and the fixture was regenerated by its own row, so its bytes and its golden come from this run. The arm-row reconciliation reads 158 declared and 158 observed, which is the count this cut moves from 156. The b4 row at this tree is 14 case(s), 14 declared, 14 compared, 0 with flags compared, 0 written but undeclared, and every case agrees against the golden. The crate tests pass, `cargo fmt --all --check` is clean, `clippy --all -D warnings` is clean, and row-parity finds the same rows in the same order. Three of the figures below are this cut's own arithmetic rather than the tree's drift, and a reader should not have to
+work that out from the numbers: `form_covered` moves 156 to 158 and `form_forms` 28 to 29 with the two shift forms,
+`arm_arms` moves to 158 with them, and `drift_net` moves from +7641 to -4614 because the forms the table gained are forms
+the translator now accepts, so the drift runs the other way.
+
+**8. The diff, as files and line counts.** The diff is taken against f508f0cb36c64bdfd013d4bbb6f455305a5619f1, which is main and the commit this cut sits on: `crates/arm64/src/block.rs` 40 added, 8 deleted; `docs/DECISIONS.md` 99 added, 0 deleted; `fixtures/arm64/b1a/cases.s` 13 added, 0 deleted; `fixtures/arm64/b1a/prebuilt/cases.syms` 122 added, 121 deleted; `fixtures/arm64/b1a/prebuilt/cases.text` binary,; `fixtures/arm64/b1a/prebuilt/oracle.txt` 3 added, 2 deleted; `fixtures/arm64/b1a/prebuilt/pins.txt` 4 added, 3 deleted; `fixtures/arm64/sp-sweep/cases.s` 590 added, 394 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 318 added, 314 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary,; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 80 added, 76 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-sp-sweep-gen.py` 5 added, 0 deleted; `scripts/entry-block-supersessions.txt` 14 added, 13 deleted. That is all 14 file(s).
+
+**What this entry does not establish.** The figures block: it is owed at this cut and is pasted in a docs-only recut from the
+gate log at this tree, which is the only source that has matched what entry-figures compares. Nor that 905 and 906 now
+compare their four b4 flag cases: those fixtures are not in this tree, and the count those cuts carry is the next
+measurement, not this one.
+
+**What this cut moved in a line a later entry quotes.** The p0 histogram counts the forms the table declares, so the two
+shift forms move it from `forms_executed 19 of 156` to `forms_executed 19 of 158`. Fourteen declarations in
+`scripts/entry-block-supersessions.txt` - entry 902's and the thirteen for entries 695, 888, 889 and 890 - quote that line
+and were frozen on the 156; they now name this entry as the successor and quote the line this tree prints. For the thirteen
+that correspondence is not yet a correction of the line they name: each maps a p0-histogram refusal line to the summary
+line, and the summary line is not a correction of a refusal line. Repointing them keeps a reader following the number
+finding what this tree prints, which is what the row asks for; the semantic fix - `none`, restricted to a declaration whose
+row prints nothing for that entry, or a real correction under a skeleton check - belongs to the entry that adds the
+skeleton check, and it is tracked rather than forgotten:
+
+```
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 158 top10 3907 (94.600%)
+```
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 158
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2613917
+drift_net -4614
+drift_over 19288
+drift_under 23902
+form_covered 158
+form_forms 29
+object_covered 2613917
+object_percent 82.601
+object_rows 158
+object_words 3164528
+pair_agreed 467
+pair_differed 0
+pair_enumerated 590
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+translator_accepted 2618531
+<!-- /entry-figures -->
+Executable tree: `aa1feacf32f9fb4f` over 1234 files
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

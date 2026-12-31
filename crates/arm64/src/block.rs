@@ -238,6 +238,8 @@ pub const ARMS: &[&str] = &[
     "b",
     "lsr_imm",
     "lsr_imm_w",
+    "lsl_imm",
+    "lsl_imm_w",
     "ldr_reg_lsl",
     "ldr_reg_lsl_s",
     "ldr_reg_uxtw",
@@ -417,6 +419,8 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // them and the arm reads sf to choose its shift width (docs/DECISIONS.md entry 677).
     ("lsr_imm", 0xffc0_fc00, 0xd340_fc00, RN | ZR_OK),
     ("lsr_imm_w", 0xffc0_fc00, 0x5300_7c00, RN | ZR_OK),
+    ("lsl_imm", 0xffff_fc00, 0xd370_bc00, RN | ZR_OK),
+    ("lsl_imm_w", 0xffff_fc00, 0x5310_3c00, RN | ZR_OK),
     // The register-offset loads and stores, enumerated: the arm accepts two options (LSL, 011, and UXTW, 010, which
     // zero-extends the index) and both values of S, for each width and each direction, so the family is sixteen
     // encodings and gets sixteen rows. The mask pins the form's bits, the option and S, and leaves the registers free.
@@ -1869,22 +1873,50 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // different bitfield operation and is refused rather than approximated.
     if word & 0xff80_0000 == 0xd300_0000 || word & 0xff80_0000 == 0x5300_0000 {
         let wide = word & 0x8000_0000 != 0;
-        a.name(if wide { "lsr_imm" } else { "lsr_imm_w" });
+        // N (bit 22) has to agree with sf, and neither the mask above nor the fields below notice when it does not: a
+        // 64-bit word with N clear is not a bitfield at all, and accepting it would translate an encoding the interpreter
+        // refuses (docs/DECISIONS.md entry 909).
+        if (word >> 22 & 1 == 1) != wide {
+            return Err(unsupported);
+        }
+        // The arm's name is set inside each of the two forms rather than here: `name` keeps the first name it is given, so
+        // naming the right shift before the fields are read would have every left shift report itself as a right shift
+        // (docs/DECISIONS.md entry 909).
         // Register 31 in a UBFM's Rn is the zero register, not the stack pointer: the arm reads it with `ld_x`, which is
         // the ZR convention, so refusing it contradicted the arm it belongs to and cost `lsr w10, w31, #1` - 0x53017fea and
         // 0x53017feb, four occurrences in the object (docs/DECISIONS.md entry 677).
         let immr = (word >> 16) & 0x3f;
         let imms = (word >> 10) & 0x3f;
         let top = if wide { 63 } else { 31 };
-        if imms != top || immr > top {
-            return Err(unsupported);
+        if imms == top && immr <= top {
+            a.name(if wide { "lsr_imm" } else { "lsr_imm_w" });
+            ld_x(a, Reg::RAX, rn);
+            if immr != 0 {
+                emit::shr_imm(&mut a.bytes, Reg::RAX, immr as u8);
+            }
+            st_x(a, rd, Reg::RAX);
+            return Ok(Flow::Next);
         }
-        ld_x(a, Reg::RAX, rn);
-        if immr != 0 {
-            emit::shr_imm(&mut a.bytes, Reg::RAX, immr as u8);
+        // LSL is the other UBFM the body's shifts use, and it is a different pair of fields: `lsl w9, w9, #16` is 0x53103d29,
+        // immr 16 and imms 15 at 32 bits, where a right shift has imms at the top of the width. A left shift by s encodes
+        // imms = top - s and immr = width - s, so the two fields are neighbours: immr == imms + 1, with s == 0 falling into
+        // the right shift's own case (imms == top, immr == 0). The first draft compared immr + imms against the top, which
+        // holds at 32 bits and not at 64 - `lsl x9, x9, #16` is immr 48 and imms 47 - so the W form was accepted and the
+        // X form refused, and the case that proved it agreed only because a refused instruction stops the case
+        // (docs/DECISIONS.md entry 909).
+        if imms < top && immr == imms + 1 {
+            a.name(if wide { "lsl_imm" } else { "lsl_imm_w" });
+            let shift = top - imms;
+            ld_x(a, Reg::RAX, rn);
+            emit::shl_imm(&mut a.bytes, Reg::RAX, shift as u8);
+            if !wide {
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, 0xffff_ffff);
+                emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            }
+            st_x(a, rd, Reg::RAX);
+            return Ok(Flow::Next);
         }
-        st_x(a, rd, Reg::RAX);
-        return Ok(Flow::Next);
+        return Err(unsupported);
     }
 
     // ldr/str register offset, 32- and 64-bit. The body's 48 are all `uxtw` with the scale set - the S-box loads read a

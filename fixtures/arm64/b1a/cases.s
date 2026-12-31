@@ -74,6 +74,19 @@ _start:
     svc #0
 
 // Data processing, immediate: add/subtract with and without flags, including the shifted imm12 form.
+// Left shifts, both widths: `lsl w9, w9, #16` and `lsl x9, x9, #16` are UBFM with the fields the right shift does not
+// use, and the translator refused them until this cut (docs/DECISIONS.md entry 909). The value is put in the high half
+// first, so the W form's zero-extension and the X form's full-width shift are different numbers and the case tells them
+// apart rather than comparing two shifts that happen to agree.
+// compare: x1 x2 x3
+case_lsl_imm:
+    mov x1, #0x1234
+    lsl x1, x1, #40
+    add x1, x1, #0x567
+    lsl w2, w1, #16
+    lsl x3, x1, #16
+    ret
+
 // compare: x1 x2 x3 x4 x5
 case_dpimm_addsub:
     mov x1, #0x123

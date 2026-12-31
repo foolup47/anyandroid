@@ -73,6 +73,11 @@ NOT_A_REGISTER = {
     # generator says so itself when the mask is asked to tolerate it - `sshll_s with Rm = 31 is no longer that form
     # (0x0f1fa400)` - and the rows declare RD | RN for that reason (docs/DECISIONS.md entry 888).
     "sshll_s": {RM},
+    # The left shift immediates (docs/DECISIONS.md entry 909) carry immr at 21:16, so bits 20:16 are the low half of the
+    # shift and a case that set them to 31 would build a different shift rather than move a register. The generator says so
+    # itself - `lsl_imm with Rm = 31 is no longer that form (0xd37fbc00)` - and the rows declare RN for that reason.
+    "lsl_imm": {RM},
+    "lsl_imm_w": {RM},
     # The single-register floating-point forms carry an opcode or a type in bits 20:16, not a register: `fmov s(t), w(s)`
     # has 7 there, the converts have 0, the round-to-integral forms have their opcode and `fsqrt` has 3, so a case that set
     # them to 31 would build a different instruction rather than move a register. The generator says so itself -
