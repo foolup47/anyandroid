@@ -24,6 +24,7 @@
 pub mod block;
 pub mod cache;
 pub mod emit;
+pub mod host;
 
 /// One AArch64 machine: 31 general registers, a stack pointer, the condition flags, a program
 /// counter, and a flat memory.

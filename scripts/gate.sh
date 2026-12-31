@@ -428,6 +428,10 @@ step bash scripts/row-arm64-fixture-bootstrap.sh
 step bash scripts/row-arm64-refusal-census.sh
 step bash scripts/row-arm64-stops.sh
 step bash scripts/row-arm64-pair.sh
+# The feature the emitted code needs from the host, refused by name before the first block is built
+# (docs/DECISIONS.md entry 901). It sits beside the pair because it is the other half of the same question: the pair
+# asks whether the code is right, this asks whether the host can run it at all.
+step bash scripts/row-host-features.sh
 step bash scripts/row-arm64-pair-histogram.sh
 # What P0 actually executes, form by form, and what the reference does with the word the pair's trap named
 # (docs/DECISIONS.md entry 694). The object histogram ranked bytes; this one ranks the instructions a run executes.

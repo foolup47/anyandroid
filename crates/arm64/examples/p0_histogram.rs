@@ -41,6 +41,7 @@ fn verdict(mem: &[u8], pc: u64) -> Result<(), (&'static str, u32)> {
         Err(BuildError::PastEnd { .. }) => Ok(()),
         Err(BuildError::Unsupported { word, .. }) => Err(("unsupported", word)),
         Err(BuildError::StackPointer { word, .. }) => Err(("stack pointer", word)),
+        Err(BuildError::HostFeature { feature }) => panic!("this host lacks {feature}"),
     }
 }
 

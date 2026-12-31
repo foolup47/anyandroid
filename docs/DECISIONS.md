@@ -42766,3 +42766,82 @@ translator_accepted 2583493
 Executable tree: `c9c0fc3bb8c8645b` over 1225 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 901. A host feature the emitted code needs, checked before the first block rather than assumed
+
+**1. What was wrong.** The translator emits SSE4.1 in two places. The first is `roundsd` and `roundss` for FRINTN and its
+siblings, on forms a fixture may refuse. The second is `pcmpeqq`, in the default-NaN rule that every `fadd`, `fsub`, `fmul`
+and `fdiv` carries, and that one is on the arithmetic path rather than on a form a corpus can decline to use. On an x86-64
+host without SSE4.1 - a Core 2, or the K8-era parts that shipped SSE4a and not SSE4.1 - that opcode is not reserved: it
+executes as some other instruction, the rule compares bits that are not the ones it asked for, and a guest's invalid
+operation answers a wrong NaN with no other symptom anywhere. That is the class this tree refuses to ship: a wrong answer
+that looks like a right one, on a host nobody ran it on. Nothing checked the host. A requirement needs a check, or it is
+met only on the machines it has been run on, which is not the same thing as being met.
+
+**2. What changed, and why a refusal rather than a fallback.** `crates/arm64/src/host.rs` carries the feature set as data -
+the highest basic CPUID leaf and leaf 1 in ECX - the decision over it (`missing`), and a memoised `missing_here` so the
+CPUID runs once per process rather than once per block. `block::build` asks it before it translates a word and returns
+`BuildError::HostFeature { feature }`, which names `sse4.1`, before any of the builder's 125 covered forms is translated.
+The feature is checked rather than assumed. The alternative
+was a second encoding of the default-NaN rule
+that does not need `pcmpeqq`; it would be a second implementation of a rule that has exactly one case proving it, measured
+by nothing, chosen at run time on a host no fixture has ever run on. A requirement that is checked once and named is
+smaller than a rule with two implementations, and the tree's line is that a labelled wrong answer is still a wrong answer.
+
+**3. What the row does, and how it was proved able to fail.** The refusal cannot be driven by finding a CPU without SSE4.1,
+so the row fabricates the one thing the check reads: `ANYANDROID_ASSUME_MISSING=sse4.1` makes this process judge itself on a
+feature set without the bit. `scripts/row-host-features.sh` then runs three legs through `crates/arm64/examples/hostcheck.rs`,
+which builds one block and prints what came back: a fabricated set without the bit is refused by name and produces no code;
+the same build on this host succeeds, so the refusal is the fabricated set's doing and not something the check does
+unconditionally; and a value naming another feature is ignored, so a typo in a row cannot turn the check into a refusal of
+every host. The row was proved able to fail: with `missing` returning `None` unconditionally it reds at the first leg with
+`a host without sse4.1 was not refused: built 42 bytes`. The lever can only ever cause a refusal, never enable anything, so
+a process that inherits it from its environment fails closed.
+
+**4. What this host measured.** `bash scripts/row-host-features.sh` passes its three legs here. `cargo test -p
+anyandroid-arm64 --lib` is 62 passed, one of them the decision itself against fabricated feature sets - a set without the
+bit, a set with it, a set that sets the bit but answers no leaf 1 (refused, because there is no leaf 1 to read), and a set
+carrying other features beside it. `cargo build --workspace --all-targets` is clean, which is the check that the new
+`BuildError` variant did not leave an exhaustive match behind in a tool that classifies refusals. One thing this sha did
+not get: it changes only `crates/arm64/src/lib.rs`, which is not in the native-loader job's paths list, so this cut has no
+Windows and no probe evidence at all. A cut that moves only Rust under `crates/arm64` gets none, and that is worth knowing
+before a Windows-only defect is found in one.
+
+**4a. What the record caught while this entry was written.** An edit anchored on the first occurrence of a section heading in the record rather than on its position inside the entry being written rewrote entry 701's diff section, and `row-entry-structure.sh` reported it as a paragraph repeated in entry 701 - the row doing exactly what it exists for, on the entry being written at the time. The record is edited by position inside the entry, never by the first occurrence of a heading in a file of 42,000 lines.
+
+
+**5. The diff, as files and line counts.** The diff is taken against 95a6a9b, which is main and the commit this cut sits on: `.github/workflows/native-loader.yml` 1 added, 0 deleted; `crates/arm64/examples/hostcheck.rs` 13 added, 0 deleted; `crates/arm64/examples/p0_histogram.rs` 1 added, 0 deleted; `crates/arm64/examples/pair_histogram.rs` 1 added, 0 deleted; `crates/arm64/examples/translator_census.rs` 1 added, 0 deleted; `crates/arm64/src/block.rs` 10 added, 0 deleted; `crates/arm64/src/host.rs` 149 added, 0 deleted; `crates/arm64/src/lib.rs` 1 added, 0 deleted; `docs/DECISIONS.md` 79 added, 0 deleted; `scripts/gate.sh` 4 added, 0 deleted; `scripts/row-host-features.sh` 58 added, 0 deleted. That is all 11 file(s).
+
+**What this entry does not establish.** That SSE4.1 is the only host feature the emitted code depends on: it is the only one
+this cut could find by reading every emitter against its opcode, and a later rule that reaches for another feature has to
+make the same check rather than assume this one covered it. That a host without SSE4.1 was ever run: the refusal path is
+driven by a fabricated feature set, which is what the row can do on a runner that has the feature, and the CPUID itself is
+the one part of the check no row here exercises. That the CLI refuses at its own start: the check lives in `build`, which is
+the only door guest code goes through, and the CLI does not link this crate yet.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 127
+b5c_cases 66
+crate_tests_linux 62
+drift_covered 2591293
+drift_net +7800
+drift_over 19267
+drift_under 11467
+form_covered 127
+form_forms 26
+object_covered 2591293
+object_percent 81.886
+object_rows 127
+object_words 3164528
+pair_agreed 326
+pair_differed 0
+pair_enumerated 515
+pair_faulted 5
+pair_floor 4
+pair_refused 184
+translator_accepted 2583493
+<!-- /entry-figures -->
+
+Executable tree: `ed553373ca2d312e` over 1228 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

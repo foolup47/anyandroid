@@ -746,6 +746,7 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-shell-identity.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-stops.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-pair.sh
+          bash scripts/ci-log.sh bash scripts/row-host-features.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-pair-histogram.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-p0-histogram.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-block-micro.sh

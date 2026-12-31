@@ -145,6 +145,10 @@ pub enum BuildError {
     },
     /// The block ran to its instruction limit without reaching a branch or a `ret`.
     PastEnd { pc: u64 },
+    /// The host lacks a feature the emitted code needs, named. This is refused before a single word is translated: the code
+    /// a block carries uses SSE4.1 on the arithmetic path, and a host without it executes those opcodes as something else
+    /// and answers a wrong value with no other symptom (docs/DECISIONS.md entry 901).
+    HostFeature { feature: &'static str },
 }
 
 /// The forms this builder covers, as the mask and value each is recognised by, with the name a row reports. It is the
@@ -806,6 +810,12 @@ impl SharedTranslator {
 /// Translate the guest words at `pc` until a branch, a `ret`, or the instruction limit. The words are read from the
 /// guest image itself, so a block is always built from the bytes the guest will execute.
 pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError> {
+    // Before anything is translated: the emitted code needs SSE4.1, and a host without it would run the default-NaN rule's
+    // comparison as a different instruction rather than fault (docs/DECISIONS.md entry 901). Once per process, not once
+    // per block.
+    if let Some(feature) = crate::host::missing_here() {
+        return Err(BuildError::HostFeature { feature });
+    }
     let mut a = Asm::new();
     // Two registers for the whole block: rsi is the context base and rbx is the guest image's host base, which the
     // emitted code adds to every guest address. Both are callee-saved under win64 (rsi is caller-saved only under SysV),

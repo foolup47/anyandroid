@@ -60,6 +60,7 @@ fn main() -> std::process::ExitCode {
                     BuildError::Unsupported { .. } => "unsupported",
                     BuildError::StackPointer { .. } => "stack-pointer",
                     BuildError::PastEnd { .. } => "past-end",
+                    BuildError::HostFeature { .. } => "host-feature",
                 };
                 let _ = writeln!(out, "refused {count} 0x{word:08x} {kind}");
             }

@@ -48,6 +48,7 @@ fn refusal_at(mem: &[u8], pc: u64) -> Option<(u32, &'static str)> {
         // One instruction was accepted and the builder went looking for a second, which is not a refusal.
         Err(BuildError::PastEnd { .. }) => None,
         Err(BuildError::Unsupported { word, .. }) => Some((word, "unsupported")),
+        Err(BuildError::HostFeature { feature }) => panic!("this host lacks {feature}"),
         Err(BuildError::StackPointer {
             word, form, field, ..
         }) => {
