@@ -2250,26 +2250,17 @@ impl Machine {
                 } else {
                     let a = f32::from_bits(self.v[rn] as u32);
                     let b = f32::from_bits(self.v[rm] as u32);
+                    // The four arithmetic forms go through the functions that carry their flags at every rounding mode,
+                    // not only the directed ones. The nearest path used to skip them, so a nearest-rounded
+                    // single-precision operation that was inexact, tiny or too large raised nothing: 1.0f/3.0f answered
+                    // the right quotient with FPSR 0 where the oracle answers 0x10, and the double path has carried those
+                    // flags since entry 226. Entry 904 fixed the invalid-operation and divide-by-zero flags on the path
+                    // this replaces; this is the rest of the rule (docs/DECISIONS.md entries 904 and 905).
                     let r = match opcode {
-                        0b0000 if rmode != 0 => Self::fp_mul_f32(a, b, rmode, &mut self.fpsr),
-                        0b0001 if rmode != 0 => Self::fp_div_f32(a, b, rmode, &mut self.fpsr),
-                        0b0010 if rmode != 0 => {
-                            Self::fp_add_f32(a, b, false, rmode, &mut self.fpsr)
-                        }
-                        0b0011 if rmode != 0 => Self::fp_add_f32(a, b, true, rmode, &mut self.fpsr),
-                        0b0000 => Self::fp_binary_f32(a, b, &mut self.fpsr, |x, y| x * y),
-                        0b0001 => {
-                            // The nearest path reaches this arm directly, so the divide-by-zero flag has to be set
-                            // here as well as in `fp_div_f32`, which only the directed modes call. A finite nonzero
-                            // dividend over a zero raises it; zero over zero is the invalid operation the rule in
-                            // `fp_binary_f32` answers (docs/DECISIONS.md entry 904).
-                            if b == 0.0 && a != 0.0 && a.is_finite() {
-                                self.fpsr |= 0x2;
-                            }
-                            Self::fp_binary_f32(a, b, &mut self.fpsr, |x, y| x / y)
-                        }
-                        0b0010 => Self::fp_binary_f32(a, b, &mut self.fpsr, |x, y| x + y),
-                        0b0011 => Self::fp_binary_f32(a, b, &mut self.fpsr, |x, y| x - y),
+                        0b0000 => Self::fp_mul_f32(a, b, rmode, &mut self.fpsr),
+                        0b0001 => Self::fp_div_f32(a, b, rmode, &mut self.fpsr),
+                        0b0010 => Self::fp_add_f32(a, b, false, rmode, &mut self.fpsr),
+                        0b0011 => Self::fp_add_f32(a, b, true, rmode, &mut self.fpsr),
                         0b0100 => Self::fp_max_f32(a, b),
                         0b0101 => Self::fp_min_f32(a, b),
                         0b0110 => Self::fp_maxnm_f32(a, b),

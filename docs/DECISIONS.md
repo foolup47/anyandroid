@@ -43375,3 +43375,80 @@ translator_accepted 2618531
 Executable tree: `aa1feacf32f9fb4f` over 1234 files
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 910. The single-precision flags at nearest rounding: inexact, underflow, overflow, and the control case for a tiny exact result
+
+**1. What the cut adds.** The four single-precision arithmetic forms go through `fp_mul_f32`, `fp_div_f32` and `fp_add_f32`
+at every rounding mode instead of only the directed ones. Those functions carry the inexact, underflow and overflow flags;
+the nearest path used to reach `fp_binary_f32` directly, which sets none of them, so a nearest-rounded single-precision
+operation that was inexact, tiny or too large answered the right value with FPSR clear. Entry 904 put the
+invalid-operation and divide-by-zero flags on the path this one replaces; this is the rest of the rule.
+
+**2. The rule a later reader cannot reconstruct from the diff.** Underflow is raised when a result is tiny *and* inexact,
+not whenever it is tiny. The smallest normal times 0.3f is a subnormal that cannot be represented exactly, and ARM answers
+it with underflow and inexact together, 0x18. The same smallest normal times 0.5f is a subnormal that is exact, and ARM
+answers it with nothing at all. A rule that raised underflow for every denormal result would pass the first case and fail
+the second, which is why the second is in the fixture and named as the control rather than left out as uninteresting.
+
+**3. The cases that prove it, and the run that fails when the rule is reverted.** Four cases join b4, each returning the
+result in x0 and FPSR in x1: `case_div_third_s` (1.0f/3.0f, inexact 0x10), `case_mul_overflow_s` (the largest single times
+2.0f, overflow and inexact 0x14), `case_mul_underflow_s` (tiny and inexact, 0x18) and `case_mul_exact_small_s` (tiny and
+exact, 0). The oracle's own lines for the two this proof turns on are
+`case_div_third_s 000000003eaaaaab 0000000000000010 3ff0000000000000 4008000000000000 0000000000000001 8000000000000000 7ff0000000000000 3fd5555555555555 nzcv=0`
+and
+`case_mul_underflow_s 0000000000266666 0000000000000018 3ff0000000000000 4008000000000000 0000000000000001 8000000000000000 7ff0000000000000 3fd5555555555555 nzcv=0`,
+ten fields each: the result in x0, FPSR in x1, the eight operand slots the fixture carries, and the flags. With the change
+reverted the row reds and names the two, and the FPSR field reads `0000000000000000` where these lines carry
+`0000000000000010` and `0000000000000018`. The quotient and the product are the same on both sides - only the flags moved,
+which is the whole subject. The three-field forms the first cut of this entry quoted were not what any row prints, so they
+are not carried as a quote.
+
+**4. What this host measured.** At the tip of this branch, on top of entry 909: b4 is 18 cases, 18 declared, 18 compared
+and 0 refused, and every one agrees with the oracle. The four cases this cut adds are among the compared, which is worth
+stating because without 909 underneath them the four would be refused: `lsl w9, w9, #16` is how each case builds its
+operand, and a translator without that form would count all four as refusals, with the ratchet at 121 rather than the 117
+this tree prints. That is the shape of it and not a run: no run of this cut on 904 exists, and the numbers either side of it
+are what the forms imply. With 909 underneath them the four are compared, and the ratchet reads 117, which is what
+`scripts/arm64-refusal-unnamed.txt` declares on this tree. The library tests pass; the sweep agrees on all 310 cases in all three orders; the arm-row
+reconciliation reads 158 declared and 158 observed.
+
+**5. The diff, as files and line counts.** The diff is taken against 938c68df5ddf6e0e50078f1b4a430878f717bed3, which is 909 and the commit this cut sits on: `crates/arm64/src/lib.rs` 10 added, 19 deleted; `docs/DECISIONS.md` 77 added, 0 deleted; `fixtures/arm64/b4/cases.s` 59 added, 0 deleted; `fixtures/arm64/b4/prebuilt/cases.syms` 26 added, 22 deleted; `fixtures/arm64/b4/prebuilt/cases.text` binary,; `fixtures/arm64/b4/prebuilt/oracle.txt` 4 added, 0 deleted; `fixtures/arm64/b4/prebuilt/pins.txt` 4 added, 4 deleted. That is all 7 file(s).
+
+**What this entry does not establish.** That FPCR.FZ is honoured by the interpreter, and the divergence that leaves open is
+measured here rather than asserted. Entry
+902 mapped that bit - FPCR bit 24 - to the host's FTZ and DAZ in the translated code, so the translator flushes denormal
+results and treats denormal inputs as zero when a guest asks it to. The interpreter reads only the rounding-mode field, bits
+22 and 23, and stores the rest, so it does not. The two sides therefore disagree the first time a guest sets the bit, and
+the side that is wrong is the interpreter, not the translator: measured on this host, the smallest single normal times 0.5f
+with FPCR.FZ set answers 0x00400000 and FPSR 0 in the interpreter and 0x00000000 with FPSR 0x8 in the oracle, which is the
+architecture's answer. No case in the tree sets the bit, which is why the pair row and every golden are silent about it, and
+a case cannot hold the gap open today: the only comparison that would show it is the interpreter against the translator,
+and that row has no way to declare a known divergence, so a case added now would red a row rather than record a gap. The
+fix belongs in the interpreter and is the cut after this one.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 158
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2613917
+drift_net -4614
+drift_over 19288
+drift_under 23902
+form_covered 158
+form_forms 29
+object_covered 2613917
+object_percent 82.601
+object_rows 158
+object_words 3164528
+pair_agreed 471
+pair_differed 0
+pair_enumerated 594
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+translator_accepted 2618531
+<!-- /entry-figures -->
+
+Executable tree: `56281309406561b3` over 1234 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

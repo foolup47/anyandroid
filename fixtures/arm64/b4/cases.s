@@ -152,6 +152,65 @@ case_add_snan_s:
     mrs x1, fpsr
     ret
 
+// 1.0f / 3.0f at nearest: the quotient's last bit is inexact and FPSR says so. The nearest path used to skip the
+// function that carries the flag, so this answered 0x3eaaaaab with FPSR 0 where the oracle answers 0x10
+// (docs/DECISIONS.md entry 905).
+// compare: x0 x1
+case_div_third_s:
+    movz w9, #0x3f80
+    lsl w9, w9, #16
+    fmov s0, w9
+    movz w9, #0x4040
+    lsl w9, w9, #16
+    fmov s1, w9
+    fdiv s2, s0, s1
+    fmov w0, s2
+    mrs x1, fpsr
+    ret
+
+// The largest single times 2.0f: +infinity with overflow and inexact.
+// compare: x0 x1
+case_mul_overflow_s:
+    movz w9, #0x7f7f
+    movk w9, #0xffff, lsl #16
+    fmov s0, w9
+    movz w9, #0x4000
+    lsl w9, w9, #16
+    fmov s1, w9
+    fmul s2, s0, s1
+    fmov w0, s2
+    mrs x1, fpsr
+    ret
+
+// The smallest normal times 0.3f: a subnormal result that is inexact, so underflow and inexact together.
+// compare: x0 x1
+case_mul_underflow_s:
+    movz w9, #0x0080
+    lsl w9, w9, #16
+    fmov s0, w9
+    movz w9, #0x9999
+    movk w9, #0x3e99, lsl #16
+    fmov s1, w9
+    fmul s2, s0, s1
+    fmov w0, s2
+    mrs x1, fpsr
+    ret
+
+// The control: the same smallest normal times 0.5f is a subnormal result that is exact, and raises nothing. A rule that
+// raised underflow for every tiny result would pass the case above and fail this one.
+// compare: x0 x1
+case_mul_exact_small_s:
+    movz w9, #0x0080
+    lsl w9, w9, #16
+    fmov s0, w9
+    movz w9, #0x3f00
+    lsl w9, w9, #16
+    fmov s1, w9
+    fmul s2, s0, s1
+    fmov w0, s2
+    mrs x1, fpsr
+    ret
+
     .align 3
 lit_one_s:
     AA_DATA b4_1
