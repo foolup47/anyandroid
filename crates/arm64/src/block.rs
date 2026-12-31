@@ -2774,7 +2774,17 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         // the destination reads as a single whose upper lanes are not stale from an earlier case.
         let rt = word & 0x1f;
         let rn = (word >> 5) & 0x1f;
-        ld_x(a, Reg::RCX, rn);
+        // The load is 32 bits wide, and that is the whole of this instruction's width rule: a 64-bit load put the GPR's
+        // upper half into the vector slot's upper four bytes, so `fmov s0, w5` with x5 = 0x8000000000000000 left v0 at
+        // 0x8000000000000000 where ARM zeroes bits 127:32 and leaves 0. The interpreter had it right and the translator
+        // did not, which is the pair row's comparison finding a lane the fixture never wrote before entry 904. Register 31
+        // is the zero register here rather than a slot, so it is read as zero rather than from past the register file -
+        // which is what the first version of this fix did, and the sweep's `fmov s0, wzr` case said so.
+        if rn == 31 {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+        } else {
+            emit::load32(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_X + (rn as i32) * 8);
+        }
         emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RCX);
         emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
         emit::store(

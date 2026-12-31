@@ -715,7 +715,7 @@ impl Machine {
     /// this entry does not claim (docs/DECISIONS.md entry 245).
     fn fp_mul_f32(a: f32, b: f32, rmode: u32, fpsr: &mut u32) -> f32 {
         if a.is_nan() || b.is_nan() || !a.is_finite() || !b.is_finite() {
-            return Self::fp_binary_f32(a, b, |x, y| x * y);
+            return Self::fp_binary_f32(a, b, fpsr, |x, y| x * y);
         }
         let product = a * b;
         let error = (a as f64).mul_add(b as f64, -(product as f64));
@@ -723,8 +723,14 @@ impl Machine {
     }
 
     fn fp_div_f32(a: f32, b: f32, rmode: u32, fpsr: &mut u32) -> f32 {
+        // A finite nonzero dividend over a zero raises divide-by-zero. The double path has carried that since entry 225
+        // and this one did not: `fdiv s0, s1, s2` with one over zero answered the right infinity and a clear FPSR
+        // (docs/DECISIONS.md entry 904).
+        if b == 0.0 && a != 0.0 && a.is_finite() {
+            *fpsr |= 0x2;
+        }
         if a.is_nan() || b.is_nan() || !a.is_finite() || !b.is_finite() || b == 0.0 {
-            return Self::fp_binary_f32(a, b, |x, y| x / y);
+            return Self::fp_binary_f32(a, b, fpsr, |x, y| x / y);
         }
         let quotient = a / b;
         let mut error = (-(b as f64)).mul_add(quotient as f64, a as f64);
@@ -736,7 +742,7 @@ impl Machine {
 
     fn fp_add_f32(a: f32, b: f32, subtract: bool, rmode: u32, fpsr: &mut u32) -> f32 {
         if a.is_nan() || b.is_nan() || !a.is_finite() || !b.is_finite() {
-            return Self::fp_binary_f32(a, b, |x, y| if subtract { x - y } else { x + y });
+            return Self::fp_binary_f32(a, b, fpsr, |x, y| if subtract { x - y } else { x + y });
         }
         let sum = if subtract { a - b } else { a + b };
         let exact = if subtract {
@@ -1097,8 +1103,14 @@ impl Machine {
         op(a, b)
     }
 
-    fn fp_binary_f32(a: f32, b: f32, op: impl Fn(f32, f32) -> f32) -> f32 {
+    fn fp_binary_f32(a: f32, b: f32, fpsr: &mut u32, op: impl Fn(f32, f32) -> f32) -> f32 {
         const QUIET: u32 = 1 << 22;
+        const DEFAULT_NAN: u32 = 0x7fc0_0000;
+        // A signalling operand raises the invalid-operation flag, and the double-width path has done that since entry
+        // 225 while this one did not (docs/DECISIONS.md entry 904).
+        if (a.is_nan() && a.to_bits() & QUIET == 0) || (b.is_nan() && b.to_bits() & QUIET == 0) {
+            *fpsr |= 0x1;
+        }
         if a.is_nan() && a.to_bits() & QUIET == 0 {
             return f32::from_bits(a.to_bits() | QUIET);
         }
@@ -1111,7 +1123,17 @@ impl Machine {
         if b.is_nan() {
             return b;
         }
-        op(a, b)
+        let r = op(a, b);
+        // An invalid operation with no NaN operand - 0/0, inf/inf, 0*inf, inf-inf - answers the host's own indefinite
+        // NaN, 0xffc00000, with the sign bit set. ARM answers its default NaN, 0x7fc00000, positive and quiet, and
+        // raises invalid-operation. The rule was written at double width and never carried to this one, which is how it
+        // passed every case in the tree: nothing compared a single-precision lane until the sp sweep did
+        // (docs/DECISIONS.md entries 902 and 904).
+        if r.is_nan() && !a.is_nan() && !b.is_nan() {
+            *fpsr |= 0x1;
+            return f32::from_bits(DEFAULT_NAN);
+        }
+        r
     }
 
     /// FMAX and FMIN propagate a NaN, which is where they differ from FMAXNM and FMINNM: one NaN operand
@@ -2235,10 +2257,19 @@ impl Machine {
                             Self::fp_add_f32(a, b, false, rmode, &mut self.fpsr)
                         }
                         0b0011 if rmode != 0 => Self::fp_add_f32(a, b, true, rmode, &mut self.fpsr),
-                        0b0000 => Self::fp_binary_f32(a, b, |x, y| x * y),
-                        0b0001 => Self::fp_binary_f32(a, b, |x, y| x / y),
-                        0b0010 => Self::fp_binary_f32(a, b, |x, y| x + y),
-                        0b0011 => Self::fp_binary_f32(a, b, |x, y| x - y),
+                        0b0000 => Self::fp_binary_f32(a, b, &mut self.fpsr, |x, y| x * y),
+                        0b0001 => {
+                            // The nearest path reaches this arm directly, so the divide-by-zero flag has to be set
+                            // here as well as in `fp_div_f32`, which only the directed modes call. A finite nonzero
+                            // dividend over a zero raises it; zero over zero is the invalid operation the rule in
+                            // `fp_binary_f32` answers (docs/DECISIONS.md entry 904).
+                            if b == 0.0 && a != 0.0 && a.is_finite() {
+                                self.fpsr |= 0x2;
+                            }
+                            Self::fp_binary_f32(a, b, &mut self.fpsr, |x, y| x / y)
+                        }
+                        0b0010 => Self::fp_binary_f32(a, b, &mut self.fpsr, |x, y| x + y),
+                        0b0011 => Self::fp_binary_f32(a, b, &mut self.fpsr, |x, y| x - y),
                         0b0100 => Self::fp_max_f32(a, b),
                         0b0101 => Self::fp_min_f32(a, b),
                         0b0110 => Self::fp_maxnm_f32(a, b),

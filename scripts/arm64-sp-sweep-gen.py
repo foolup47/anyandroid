@@ -31,27 +31,12 @@ LABEL = {RD: "Rd", RN: "Rn", RM: "Rm"}
 # is no longer `nop`, and the generator now refuses the table rather than emitting it. The HINT words joined the table in
 # entry 665 and are the first fieldless forms the sweep has had to skip for that reason alone.
 SKIP = {"b", "b_cond", "ret", "bl", "br_reg", "blr_reg", "cbz_w", "cbnz_w", "cbz_x", "cbnz_x", "nop", "yield", "bti", "paciasp", "autiasp"}
-# The floating-point forms are not the sweep's subject, and naming them here rather than skipping them silently is the point:
-# this row sweeps register 31 in a form's fields to ask whether the stack pointer is refused where the table says it may
-# appear, and an FP form's fields are vector registers - Rd, Rn and Rm at 31 name V31, not SP - so a case built from one
-# exercises nothing this row is about. They joined the table with entry 902 and the first thing they exposed is that the
-# sweep compared x0-x7 and nzcv: an FP case would have been a row of apparent coverage measuring no lane at all. Entry 903
-# added the lanes and the oracle's fault path; the forms themselves come back to the corpus in the cut after it, where the
-# widened lanes are the point (docs/DECISIONS.md entries 902 and 903).
-FP_FORMS = {
-    "fadd_fp", "fsub_fp", "fmul_fp", "fdiv_fp", "fmax_fp", "fmin_fp",
-    "fmov_s_from_w", "fmov_w_from_s", "fcmp", "fcsel",
-    "fcvt_s_from_d", "fcvt_d_from_s",
-    "fcvtzs_w_from_d", "fcvtzu_w_from_d", "fcvtzs_x_from_d", "fcvtzu_x_from_d",
-    "frintn", "frintp", "frintm", "frintz", "frintx", "frinti",
-    "fsqrt_d", "fsqrt_s",
-    "scvtf_s_from_int", "ucvtf_s_from_int", "scvtf_d_from_int", "ucvtf_d_from_int",
-    # `ldr_literal` reads an address the encoding fixes, not one this fixture maps: its case is the first to fault in the
-    # oracle rather than be recorded as a fault, and the fault path belongs with the lane comparison in the cut that adds
-    # them (docs/DECISIONS.md entry 902).
-    "ldr_literal",
-}
-
+# The floating-point forms are in the corpus, and they were not before entry 904: the sweep compares x0-x7, nzcv, FPSR and
+# the 32 vector registers since entry 903, so a case built from one of them now measures the lane it writes. They were
+# excluded while the comparison could not see a lane, and re-admitting them is what found the single-precision default NaN
+# and the flags that were set at double width only (docs/DECISIONS.md entries 902, 903 and 904). `ldr_literal` is in the
+# corpus for the same reason: its case reads an address the fixture does not map, which is a fault, and a fault is a
+# recorded outcome since entry 903 rather than the end of the oracle's run.
 # `fmov` between a GPR and a vector keeps its opcode in bits 20:16, so poking that field builds a different instruction
 # rather than moving a register: the mask match below fails by construction and there is no field there to sweep. The two
 # rows also declare no fields, because the interpreter refuses register 31 in both positions for them (docs/DECISIONS.md
@@ -221,7 +206,7 @@ def main(argv):
         for bit, token in ((RD, "RD"), (RN, "RN"), (RM, "RM")):
             if token in [t.strip() for t in re.split(r"[|]", fields)]:
                 declared |= bit
-        if name in SKIP or name in FP_FORMS:
+        if name in SKIP:
             continue
         for bit, shift in SHIFT.items():
             # A field that is not a register is skipped before the mask is tested: poking it builds a different

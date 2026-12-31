@@ -117,6 +117,41 @@ case_single_div:
     fmov w0, s2
     ret
 
+// 0.0f / 0.0f: ARM's default NaN, positive and quiet, with invalid-operation set. The host answers its own
+// indefinite 0xffc00000 and no flag, and the rule that corrects it was written at double width only - which is how
+// this case went unmeasured until the sp sweep compared a single-precision lane (docs/DECISIONS.md entry 904).
+// compare: x0 x1
+case_div_00_s:
+    fmov s0, w5
+    fmov s1, w5
+    fdiv s2, s0, s1
+    fmov w0, s2
+    mrs x1, fpsr
+    ret
+
+// 1.0f / 0.0f: +infinity and divide-by-zero, the flag the double path has set since entry 225 and this one did not.
+// compare: x0 x1
+case_div_one_by_zero_s:
+    ldr x9, lit_one_s
+    fmov s0, w9
+    fmov s1, w5
+    fdiv s2, s0, s1
+    fmov w0, s2
+    mrs x1, fpsr
+    ret
+
+// A signaling NaN at single width: quieted, payload kept, invalid-operation set.
+// compare: x0 x1
+case_add_snan_s:
+    movz w9, #0x0001
+    movk w9, #0x7f80, lsl #16
+    fmov s0, w9
+    fmov s1, w5
+    fadd s2, s0, s1
+    fmov w0, s2
+    mrs x1, fpsr
+    ret
+
     .align 3
 lit_one_s:
     AA_DATA b4_1

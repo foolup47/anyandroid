@@ -43117,3 +43117,101 @@ translator_accepted 2605307
 Executable tree: `0ad97125146ea4f8` over 1234 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 904. The single-precision default NaN, the flags that were set at double width only, and the FP forms back in the sweep's corpus
+
+**1. What the cut adds.** Three fixes and one re-admission. The single-precision arithmetic path now answers ARM's default
+NaN and raises invalid-operation where the host answers its own indefinite NaN; a finite nonzero single-precision dividend
+over a zero raises divide-by-zero; and the translator's `fmov s(t), w(s)` writes the 32 bits the instruction names instead
+of the GPR's whole 64. The sweep's corpus takes back the floating-point forms and `ldr_literal`, which entry 902 excluded
+because a comparison that read eight general registers and nzcv measured no lane they could change.
+
+**2. The rule a later reader cannot reconstruct from the diff.** ARM's default NaN is positive and quiet - 0x7ff8000000000000
+at double width, 0x7fc00000 at single - and an invalid operation with no NaN operand raises invalid-operation. The host
+answers 0xfff8... / 0xffc00000 instead, with the sign bit set, which is why entry 225 wrote the substitution into the double
+path and why entry 902 proved it there. The single-precision path never had it: `fp_div_f32` and its neighbours handed an
+invalid operation to `fp_binary_f32`, which returned whatever the host produced and touched no flag. A rule proved on one
+width and assumed on the other is the shape 902's own entry warns about in another place, and this cut is what it looks like
+when the assumption is measured.
+
+**3. The cases that prove it, and the values the reverted rule answers.** Three cases join b4, each returning the result in
+x0 and FPSR in x1: `case_div_00_s` (0.0f/0.0f), `case_div_one_by_zero_s` (1.0f/0.0f) and `case_add_snan_s` (a signaling NaN
+at single width). The committed golden carries the oracle's full line for each, and the words that matter are the first two: `case_div_00_s 000000007fc00000 0000000000000001 3ff0000000000000 4008000000000000 0000000000000001 8000000000000000 7ff0000000000000 3fd5555555555555 nzcv=0`; `case_div_one_by_zero_s 000000007f800000 0000000000000002 3ff0000000000000 4008000000000000 0000000000000001 8000000000000000 7ff0000000000000 3fd5555555555555 nzcv=0`; `case_add_snan_s 000000007fc00001 0000000000000001 3ff0000000000000 4008000000000000 0000000000000001 8000000000000000 7ff0000000000000 3fd5555555555555 nzcv=0`.
+Those are the lines a green run compares and does not print, which is why this entry states them rather than fencing them:
+the b4 row prints a per-case line only when it disagrees, and the row that checks fences refuses a declaration for an entry
+inside the newest twenty, so a fence here could neither be reproduced from a log nor declared as an exception
+(docs/DECISIONS.md entries 147, 695 and 706 are the older entries that carry that declaration, and the rule is entry 807's).
+
+With the rule reverted the row reds and the same three lines come back as `00000000ffc00000` and `0000000000000000` for the
+first, `000000007f800000` and `0000000000000000` for the second, and `000000007fc00001` and `0000000000000000` for the third:
+the result word is the host's own indefinite NaN where the rule substitutes ARM's, and FPSR is zero where the architecture
+raises invalid-operation. A case that passed both ways would have proved nothing, which is why the reverted run was taken
+rather than asserted.
+
+**4. A second defect, found by the first one's cases.** The pair row compares the interpreter with the translator over 68
+lanes per case, and the three new cases reddened it: the translated `fmov s0, w5` left v0 at 0x8000000000000000 where the
+interpreter zeroed it, because the emitter loaded the whole GPR and stored eight bytes where the instruction names four. The
+fix is a 32-bit load; the sweep then caught the second half of it, `fmov s0, wzr` reading past the register file, which is
+what a 31 in that field means. Neither defect was reachable before this cut, because no fixture wrote a single-precision
+lane through that form and compared the lane above the one it wrote.
+
+**5. What the re-admission costs and buys.** The sweep's corpus goes from 238 cases to 304, and its generated source from
+11,136 lines to 14,336; the committed golden from 290,299 bytes to 370,489 and the bytes from 313,584 to 364,656. The slot
+stays 592 bytes, because the lanes were already in it. What it buys is the comparison that found section 2: the same
+generator, over the forms it had been excluding, on the first run.
+
+**6. What this host measured.** At the tip of this branch: the sweep agrees on all 306 case(s) with the proof case and the
+fault case among them, both engines recording the unmapped read as a fault. The pair row reads 585 cases over 17 fixtures:
+462 agreed, 117 refused a form, 6 both faulted, 0 differed - and per fixture b4 is 14 cases, 14 agreed, 0 refused, 0 both
+faulted and 0 differed, which is the four numbers that say what was compared and what was not. The arm-row reconciliation
+reads 156 declared and 156 observed; the library tests are 64; the gate counts 242 rows; and b1a, b2, b4b, b5c, b6g and the
+refusals row pass unchanged.
+
+**6a. What the lane ratio means.** The pair row reads 68 lanes for every case it compares - 32 general registers, 32 vector
+registers and the four flags - so 303 compared cases give the 20,604 it printed, and the two refused cases and the one that
+faults give none. The 1,633 exercised are the lanes whose value differs from the seed on either engine, about five per case:
+a swept case sets up eight general registers and one form writes one destination. The other 18,971 are therefore not lanes
+nobody looked at. They are lanes both engines left at the seed, compared and found equal, and that equality is an assertion
+of its own - it is what reds when a form writes a register it has no business writing, which is the class section 4 is an
+instance of. The ratio says the corpus touches a handful of lanes per case; it does not say the comparison is thin.
+
+**6b. What is measured on one platform only.** The sweep row skips on Windows with its reason (`skipped, the oracle install
+this row drives is the Linux rows' and this host is MINGW64_NT-10.0-26100`), so at this sha the lane comparison, the fault
+path and the ordering phase are Linux measurements. That is a limit of the row's eligibility, not of the comparison: the
+oracle the row installs publishes a `win_amd64` wheel of the same pinned version, and the cut that lets this row run there -
+with the live oracle compared against the committed golden so the two hosts are shown to agree rather than assumed to - is
+queued rather than done (docs/DECISIONS.md entries 655 and 903).
+
+**7. The diff, as files and line counts.** The diff is taken against 6ebc28516a54f91584ad4e70a355fd8e7030bf5d, which is 903 and the commit this cut sits on: `crates/arm64/src/block.rs` 11 added, 1 deleted; `crates/arm64/src/lib.rs` 40 added, 9 deleted; `docs/DECISIONS.md` 98 added, 0 deleted; `fixtures/arm64/b4/cases.s` 35 added, 0 deleted; `fixtures/arm64/b4/prebuilt/cases.syms` 25 added, 22 deleted; `fixtures/arm64/b4/prebuilt/cases.text` binary, `fixtures/arm64/b4/prebuilt/oracle.txt` 3 added, 0 deleted; `fixtures/arm64/b4/prebuilt/pins.txt` 4 added, 3 deleted; `fixtures/arm64/sp-sweep/cases.s` 3366 added, 166 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 314 added, 248 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 106 added, 40 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-sp-sweep-gen.py` 7 added, 22 deleted. That is all 14 file(s).
+
+**What this entry does not establish.** That the single-precision flags are complete. A nearest-rounded single-precision
+operation that is inexact still raises nothing: `fdiv` of 1.0f by 3.0f answers the right quotient 0x3eaaaaab and FPSR 0
+where the oracle answers 0x10, because the nearest path reaches `fp_binary_f32` and the inexact, underflow and overflow
+flags live in `fp_mul_f32` and `fp_round_f32`, which only the directed modes call. That is the same shape as section 2 and
+it is the next cut, not this one; it is stated here so a reader does not take this cut's flag work for the whole rule.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 156
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2612948
+drift_net +7641
+drift_over 19288
+drift_under 11647
+form_covered 156
+form_forms 28
+object_covered 2612948
+object_percent 82.570
+object_rows 156
+object_words 3164528
+pair_agreed 462
+pair_differed 0
+pair_enumerated 585
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+translator_accepted 2605307
+<!-- /entry-figures -->
+Executable tree: `8d8e83bf47c30057` over 1234 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
