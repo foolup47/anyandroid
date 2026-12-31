@@ -198,6 +198,24 @@ case_mul_underflow_s:
 
 // The control: the same smallest normal times 0.5f is a subnormal result that is exact, and raises nothing. A rule that
 // raised underflow for every tiny result would pass the case above and fail this one.
+// A denormal input with the bit set reads as zero and raises the input-denormal bit, so a denormal times 1.0f is zero
+// with 0x80 rather than the denormal itself. The host cannot answer this one: with DAZ set it records nothing, so the
+// translated path tests the operand itself (docs/DECISIONS.md entry 907).
+// compare: x0 x1
+case_mul_dazin_s:
+    movz x9, #0x0100, lsl #16
+    msr fpcr, x9
+    movz w9, #0x0001
+    fmov s0, w9
+    movz w9, #0x3f80
+    lsl w9, w9, #16
+    fmov s1, w9
+    fmul s2, s0, s1
+    fmov w0, s2
+    mrs x1, fpsr
+    msr fpcr, xzr
+    ret
+
 // compare: x0 x1
 case_mul_exact_small_s:
     movz w9, #0x0080

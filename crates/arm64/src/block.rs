@@ -1291,6 +1291,56 @@ fn finish(a: &mut Asm) {
 /// Accumulate the exceptions an FP operation raised into FPSR, the way a guest reads them back: MXCSR's status bits are
 /// sticky and so are ARM's, and the five that matter map with a shift - ARM's IOC, DZC, OFC, UFC, IXC are x86's IE, ZE, OE,
 /// UE, PE, so bits 2, 3, 4 and 5 move down one and bit 0 stays where it is (docs/DECISIONS.md entry 900).
+/// FPCR.FZ makes a denormal input read as zero and raises the input-denormal bit, and the host cannot be asked for it:
+/// with DAZ set the host converts the operand at the read and records nothing at all, measured here as MXCSR 0x9fc0 before
+/// and after a `mulss` on a denormal input. So the operands are tested before the value is gone - exponent all zero and
+/// mantissa not zero - and the answer is OR-ed into FPSR. The test is branchless because the block's one label belongs to
+/// the guest's own conditional, and it is gated on FPCR.FZ so a guest that never sets the bit pays the arithmetic and not a
+/// branch (docs/DECISIONS.md entry 912).
+fn note_input_denormal(a: &mut Asm, rn: u32, rm: u32, wide: bool) {
+    for r in [rn, rm] {
+        emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_V + (r as i32) * 16);
+        emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+        emit::mov_imm64(
+            &mut a.bytes,
+            Reg::RDX,
+            if wide {
+                0x7ff0_0000_0000_0000
+            } else {
+                0x7f80_0000
+            },
+        );
+        emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+        emit::mov_imm64(
+            &mut a.bytes,
+            Reg::RDX,
+            if wide {
+                0x000f_ffff_ffff_ffff
+            } else {
+                0x007f_ffff
+            },
+        );
+        emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+        // exp == 0 becomes 1 by subtracting one and taking the sign; man != 0 is the same test negated.
+        emit::add_imm32(&mut a.bytes, Reg::RCX, -1);
+        emit::shr_imm(&mut a.bytes, Reg::RCX, 63);
+        emit::add_imm32(&mut a.bytes, Reg::RAX, -1);
+        emit::shr_imm(&mut a.bytes, Reg::RAX, 63);
+        emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+        emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+        emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+        emit::load(&mut a.bytes, Reg::RDX, Reg::RSI, CTX_SYSREG);
+        emit::shr_imm(&mut a.bytes, Reg::RDX, 24);
+        emit::mov_imm64(&mut a.bytes, Reg::RAX, 1);
+        emit::and_reg(&mut a.bytes, Reg::RDX, Reg::RAX);
+        emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+        emit::shl_imm(&mut a.bytes, Reg::RCX, 7);
+        emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_SYSREG + SYSREG_FPSR);
+        emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + SYSREG_FPSR, Reg::RAX);
+    }
+}
+
 fn accumulate_fpsr(a: &mut Asm) {
     emit::stmxcsr(&mut a.bytes, Reg::RSI, CTX_MXCSR_GUEST);
     emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_MXCSR_GUEST);
@@ -2500,6 +2550,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
                 );
             }
             let _ = size;
+            note_input_denormal(a, rn, rm, double);
             accumulate_fpsr(a);
             return Ok(Flow::Next);
         }

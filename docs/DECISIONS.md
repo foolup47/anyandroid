@@ -43546,3 +43546,76 @@ translator_accepted 2618531
 Executable tree: `f87ce791a7a6133d` over 1234 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 912. The input-denormal flag on the translated path: the host sees nothing, so the test runs before the operation
+
+**1. What the cut adds.** With FPCR.FZ set, a denormal input reads as zero and raises the input-denormal bit, FPSR bit 7.
+The interpreter does that; the translated path set the host's DAZ, got the value right, and raised nothing. It now tests
+each source operand before the operation - exponent all zero and mantissa not zero - and ORs the bit into FPSR.
+
+**2. Why the flag cannot be mapped off the host, which is the whole reason this is not a one-line change.** With DAZ set
+the host converts the operand at the read, the multiplier never sees a denormal, and the denormal-operand flag is never
+set. Measured here, all six exceptions masked, one `mulss` on the smallest single denormal: with DAZ clear MXCSR moves
+from `0x1f80` to `0x1f82` with the denormal flag set and the result is `0x00000001`, and with DAZ set the register does not
+move at all - `0x9fc0` before and after, no flag, result `0x00000000`. Those are the probe's values on this host, given as
+values rather than as a quotation: the mxcsr row at this tree prints its rounding-mode lines, not this probe's.
+
+The first version of this cut read MXCSR bit 1 after the operation and mapped it, which is the shape that looks right and
+can never work: the bit is never set. The instrument is `crates/arm64/examples/fz_instrument.rs`, committed here, and it
+prints those two lines on demand rather than asserting them.
+
+**3. The rule a later reader cannot reconstruct from the diff.** The test runs before the operation because the operand's
+own bits are gone afterwards, and it is written without a branch: the block has exactly one label and it belongs to the
+guest's own conditional instruction, so a conditional jump over the checks is not available to this cut. That is why the
+cost is paid on every floating-point operation and not only when FPCR.FZ is set - a guest that never sets the bit runs the
+same instructions and they come out zero. The gate is an `and` with the FPCR.FZ bit rather than a jump, and making it a
+jump needs a second label in the emitter, which is a change to the assembler rather than to this rule.
+
+**4. The case that proves it.** `case_mul_dazin_s` returns to b4: a denormal times 1.0f with FPCR.FZ set, result in x0 and
+FPSR in x1. It was kept out of entry 911's corpus because it had never passed on both sides, and a declaration covers a
+disagreement between two values that are both measured. With this cut's test removed the pair row reds on it again,
+reporting `pair case_mul_dazin_s: DIFFERED: x1: interpreter 0x80, translated 0x0` - the interpreter raising the
+input-denormal bit and the translated path raising nothing. That is the reverted run's output and not something a gate log
+prints, so it is stated here rather than quoted.
+
+**5. What this host measured.** b4: 21 case(s) enumerated, 21 declared, 21 compared, 0 with flags compared, 0 written but
+undeclared, and every case agrees with the oracle. The pair row over all 17 fixtures with a case corpus: 597 enumerated, 474
+agreed, 117 refused, 6 both faulted, 0 differed, and 117 unnamed refusals, which is its declared count. The sweep agrees on
+all 310 cases in all three orders, the arm-row reconciliation reads 158 declared and 158 observed, and 63 test binaries
+report passing. `cargo fmt --all --check` and `clippy --all -D warnings` are clean. The cost of the test is stated
+statically and not measured: 26 instructions are emitted per binary floating-point operation, always executed. The dynamic
+cost on the FZ-set path in the P0 rows' form is owed, and this entry does not claim it.
+
+**6. The diff, as files and line counts.** The diff is taken against fc469c38e669032edced224b3c4351ff9828283f, which is 911 and the commit this cut sits on: `crates/arm64/examples/fz_instrument.rs` 75 added, 0 deleted; `crates/arm64/src/block.rs` 51 added, 0 deleted; `docs/DECISIONS.md` 73 added, 0 deleted; `fixtures/arm64/b4/cases.s` 18 added, 0 deleted; `fixtures/arm64/b4/prebuilt/cases.syms` 26 added, 25 deleted; `fixtures/arm64/b4/prebuilt/cases.text` binary,; `fixtures/arm64/b4/prebuilt/oracle.txt` 1 added, 0 deleted; `fixtures/arm64/b4/prebuilt/pins.txt` 4 added, 4 deleted. That is all 8 file(s).
+
+**What this entry does not establish.** That the test is affordable: it is branchless because the block has one label, so
+every guest pays it whether or not it asks for flush-to-zero, and the P0 measurement that would put a number on that is not
+in this cut. Nor that the double width's control case is exercised: `case_mul_dazin_s` is single precision, and the double
+form of the same rule has no case here.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 158
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2613917
+drift_net -4614
+drift_over 19288
+drift_under 23902
+form_covered 158
+form_forms 30
+object_covered 2613917
+object_percent 82.601
+object_rows 158
+object_words 3164528
+pair_agreed 474
+pair_differed 0
+pair_enumerated 597
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+translator_accepted 2618531
+<!-- /entry-figures -->
+
+Executable tree: `b865da2afc67a1ca` over 1235 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
