@@ -114,6 +114,25 @@ pub fn setcc(out: &mut Vec<u8>, cc: u8, dst: Reg) {
     out.push(modrm(0b11, 0, dst.0));
 }
 
+/// `test dst, src` - REX.W 85 /r: the AND that sets the flags and throws the result away.
+pub fn test_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    out.push(rex(true, src.0, dst.0));
+    out.push(0x85);
+    out.push(modrm(0b11, src.0, dst.0));
+}
+
+/// `cmovcc dst, src` - REX.W 0F 4x /r: the conditional move, which is how a select on a condition becomes branchless and
+/// leaves the assembler's one branch label to the block's own conditional branch.
+pub fn cmovcc(out: &mut Vec<u8>, cc: u8, dst: Reg, src: Reg) {
+    // 0F 4x /r takes the destination in the reg field and the source in r/m, the other way round from `test`; the first
+    // version swapped them, so the conditional move wrote the register nobody read and the select answered the else value
+    // every time.
+    out.push(rex(true, dst.0, src.0));
+    out.push(0x0f);
+    out.push(0x40 + cc);
+    out.push(modrm(0b11, dst.0, src.0));
+}
+
 /// `movzx dst32, src8` - 0F B6 /r with mod=11, which is how a byte-sized `setcc` result becomes a word that can
 /// be shifted and or-ed.
 pub fn movzx_byte(out: &mut Vec<u8>, dst: Reg, src: Reg) {
@@ -313,6 +332,16 @@ impl Cond {
     }
 }
 
+/// `movq xmm, r64` - 66 REX.W 0F 6E /r: a GPR's eight bytes into the low half of an xmm register, upper half zeroed. The
+/// NaN rule needs the quiet bit as a vector operand, and this is how a 64-bit immediate reaches an xmm register.
+pub fn movq_from_gpr(out: &mut Vec<u8>, xmm: u8, reg: Reg) {
+    out.push(0x66);
+    out.push(rex(true, xmm, reg.0));
+    out.push(0x0f);
+    out.push(0x6e);
+    out.push(modrm(3, xmm, reg.0));
+}
+
 /// `movq xmm, [base + disp]` - F3 0F 7E /r: eight bytes into the low half of an xmm register, with the upper half
 /// zeroed. The AArch64 widening shifts read exactly that: the low four halfwords of the source vector.
 pub fn movq_load(out: &mut Vec<u8>, xmm: u8, base: Reg, disp: i32) {
@@ -477,6 +506,23 @@ pub fn pcmpgtb(out: &mut Vec<u8>, dst: u8, src: u8) {
     out.push(0x0f);
     out.push(0x64);
     out.push(modrm(0b11, dst, src));
+}
+
+/// `psrlq dst, imm` - 66 0F 73 /3 ib: each 64-bit lane shifted right. The NaN rule uses it to bring the quiet bit down to
+/// bit 0, where `pcmpeqd` can ask about it: the quiet bit is bit 51 in double and bit 22 in single, and both live above the
+/// 32-bit lane `pcmpeqd` compares.
+pub fn psrlq(out: &mut Vec<u8>, dst: u8, imm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, 0, dst);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x73);
+    // Group 2 is the shift: /3 in this opcode is `psrldq`, a byte shift, which encodes and decodes happily and produces a
+    // mask that is simply wrong.
+    out.push(0xc0 | ((2 & 7) << 3) | (dst & 7));
+    out.push(imm);
 }
 
 /// `pcmpeqd xmm, xmm` - 66 0F 76 /r: all ones where equal, which is how the all-ones mask for the inversion is built.
@@ -726,6 +772,13 @@ pub fn movq_store(out: &mut Vec<u8>, base: Reg, disp: i32, xmm: u8) {
 }
 
 #[cfg(test)]
+// A suppression, not a style choice. The lint is `clippy::items_after_test_module`: the gate's clippy run carries
+// `-D warnings`, so an item after a test module is a red rather than a note. The SSE section below sits after this module
+// because entries 899 and 900 appended it there, one operation family at a time, and moving 155 lines of tests to the end
+// of the file is churn this cut does not need on top of a formatting pass. The underlying order is a debt: it is a
+// candidate for a tidy-up cut of its own, where moving the module is the only thing the diff does and a reader can check
+// it in one read (docs/DECISIONS.md entry 902).
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
 
@@ -880,4 +933,227 @@ mod tests {
         }
         value
     }
+}
+
+// The scalar floating-point forms (docs/DECISIONS.md entry 899). SSE2 has one instruction per operation per width, so these
+// are the whole arithmetic surface the ARM64 two-source family needs: a load, the operation, a store. The ARM64 vector slot
+// holds sixteen bytes and a single occupies the first four, so the widths differ only in the prefix and in how much of the
+// slot is read or written.
+/// `stmxcsr [base + disp]` - 0F AE /3, and `ldmxcsr [base + disp]` - 0F AE /2. The rounding-mode sync needs both: the
+/// host's value is saved before a block runs and put back on the way out, and the guest's FPCR is turned into the one the
+/// block runs with (docs/DECISIONS.md entry 900).
+pub fn stmxcsr(out: &mut Vec<u8>, base: Reg, disp: i32) {
+    let (modrm, d) = sse_rm(base, disp);
+    out.extend_from_slice(&[0x0f, 0xae, modrm | (3 << 3)]);
+    out.extend_from_slice(&d);
+}
+
+pub fn ldmxcsr(out: &mut Vec<u8>, base: Reg, disp: i32) {
+    let (modrm, d) = sse_rm(base, disp);
+    out.extend_from_slice(&[0x0f, 0xae, modrm | (2 << 3)]);
+    out.extend_from_slice(&d);
+}
+
+fn sse_rm(base: Reg, disp: i32) -> (u8, [u8; 4]) {
+    // [base + disp32]: mod = 10, rm = base, so the register field carries the xmm number.
+    let rm = match base {
+        Reg::RSI => 6u8,
+        Reg::RAX => 0u8,
+        Reg::RCX => 1u8,
+        Reg::RDX => 2u8,
+        Reg::RDI => 7u8,
+        _ => 6u8,
+    };
+    (0x80 | rm, disp.to_le_bytes())
+}
+
+pub fn movsd_load(out: &mut Vec<u8>, xmm: u8, base: Reg, disp: i32) {
+    let (modrm, d) = sse_rm(base, disp);
+    out.extend_from_slice(&[0xf2, 0x0f, 0x10, modrm | ((xmm & 7) << 3)]);
+    out.extend_from_slice(&d);
+}
+
+pub fn movsd_store(out: &mut Vec<u8>, base: Reg, disp: i32, xmm: u8) {
+    let (modrm, d) = sse_rm(base, disp);
+    out.extend_from_slice(&[0xf2, 0x0f, 0x11, modrm | ((xmm & 7) << 3)]);
+    out.extend_from_slice(&d);
+}
+
+pub fn movss_load(out: &mut Vec<u8>, xmm: u8, base: Reg, disp: i32) {
+    let (modrm, d) = sse_rm(base, disp);
+    out.extend_from_slice(&[0xf3, 0x0f, 0x10, modrm | ((xmm & 7) << 3)]);
+    out.extend_from_slice(&d);
+}
+
+pub fn movss_store(out: &mut Vec<u8>, base: Reg, disp: i32, xmm: u8) {
+    let (modrm, d) = sse_rm(base, disp);
+    out.extend_from_slice(&[0xf3, 0x0f, 0x11, modrm | ((xmm & 7) << 3)]);
+    out.extend_from_slice(&d);
+}
+
+// One register-register operation: dst op= src, with the prefix and opcode of the operation and the width.
+/// `cvtsd2ss dst, src` - F2 0F 5A /r, and `cvtss2sd` - F3 0F 5A /r: the width conversion, rounded by MXCSR, which the
+/// prologue has synced from the guest's FPCR.
+/// `cvttsd2si r32, xmm` - F2 0F 2C /r: truncate toward zero into a 32-bit register. It answers 0x80000000 for a NaN and
+/// for both overflows, which is why the saturating rule is built on top of it rather than taken from it.
+pub fn cvttsd2si32(out: &mut Vec<u8>, dst: Reg, xmm: u8) {
+    out.push(0xf2);
+    let prefix = rex(false, dst.0, xmm);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x2c);
+    out.push(modrm(3, dst.0, xmm));
+}
+
+/// `cvttsd2si r64, xmm` - F2 REX.W 0F 2C /r, the same truncation into a 64-bit register.
+pub fn cvttsd2si64(out: &mut Vec<u8>, dst: Reg, xmm: u8) {
+    out.push(0xf2);
+    out.push(rex(true, dst.0, xmm));
+    out.push(0x0f);
+    out.push(0x2c);
+    out.push(modrm(3, dst.0, xmm));
+}
+
+/// `movq r64, xmm` - 66 REX.W 0F 7E /r: the low eight bytes of a vector register out to a GPR.
+pub fn movq_from_xmm(out: &mut Vec<u8>, dst: Reg, xmm: u8) {
+    out.push(0x66);
+    out.push(rex(true, xmm, dst.0));
+    out.push(0x0f);
+    out.push(0x7e);
+    out.push(modrm(3, xmm, dst.0));
+}
+
+/// `comisd dst, src` - 66 0F 2F /r: compare and set CF, ZF and PF the way an FP compare does, with PF set when the two
+/// are unordered. The scalar compare that sets NZCV is built on this rather than on a predicate.
+/// `roundsd dst, src, imm` - 66 0F 3A 0B /r ib, and `roundss` - 66 0F 3A 0A /r ib. SSE4.1. The immediate names the
+/// rounding mode: bits 1:0 are the mode, bit 2 selects "use MXCSR's mode instead", and bit 3 suppresses the precision
+/// exception. The round-to-integral forms need a mode that does not follow MXCSR, which is why this and not the current
+/// mode's arithmetic (docs/DECISIONS.md entry 900).
+pub fn roundsd(out: &mut Vec<u8>, dst: u8, src: u8, imm: u8) {
+    out.extend_from_slice(&[
+        0x66,
+        0x0f,
+        0x3a,
+        0x0b,
+        0xc0 | ((dst & 7) << 3) | (src & 7),
+        imm,
+    ]);
+}
+
+pub fn roundss(out: &mut Vec<u8>, dst: u8, src: u8, imm: u8) {
+    out.extend_from_slice(&[
+        0x66,
+        0x0f,
+        0x3a,
+        0x0a,
+        0xc0 | ((dst & 7) << 3) | (src & 7),
+        imm,
+    ]);
+}
+
+pub fn comisd(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0x66, 0x0f, 0x2f, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
+/// `cmpsd dst, src, imm` - F2 0F C2 /r ib, with the predicate the caller names: 1 is less-than, 5 is not-less-than.
+pub fn cmpsd_imm(out: &mut Vec<u8>, dst: u8, src: u8, imm: u8) {
+    out.extend_from_slice(&[0xf2, 0x0f, 0xc2, 0xc0 | ((dst & 7) << 3) | (src & 7), imm]);
+}
+
+/// `cvtsi2ss xmm, r32|r64` - F3 0F 2A /r, and `cvtsi2sd` - F2 0F 2A /r: the integer-to-FP conversion, rounded by MXCSR,
+/// which the prologue synced from the guest's FPCR. `wide` takes the 64-bit source form with a REX.W prefix, which is also
+/// how an unsigned 32-bit value is converted exactly: zero-extended into 64 bits, it is a signed 64-bit value that fits.
+pub fn cvtsi2ss(out: &mut Vec<u8>, xmm: u8, src: Reg, wide: bool) {
+    out.push(0xf3);
+    if wide {
+        out.push(rex(true, xmm, src.0));
+    } else {
+        let p = rex(false, xmm, src.0);
+        if p != 0x40 {
+            out.push(p);
+        }
+    }
+    out.push(0x0f);
+    out.push(0x2a);
+    out.push(modrm(3, xmm, src.0));
+}
+
+pub fn cvtsi2sd(out: &mut Vec<u8>, xmm: u8, src: Reg, wide: bool) {
+    out.push(0xf2);
+    if wide {
+        out.push(rex(true, xmm, src.0));
+    } else {
+        let p = rex(false, xmm, src.0);
+        if p != 0x40 {
+            out.push(p);
+        }
+    }
+    out.push(0x0f);
+    out.push(0x2a);
+    out.push(modrm(3, xmm, src.0));
+}
+
+pub fn cvtsd2ss(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0xf2, 0x0f, 0x5a, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
+pub fn cvtss2sd(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0xf3, 0x0f, 0x5a, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
+pub fn sse_op(out: &mut Vec<u8>, prefix: u8, opcode: u8, dst: u8, src: u8) {
+    out.extend_from_slice(&[prefix, 0x0f, opcode, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
+// The comparison-and-select primitives the ARM64 min/max rule needs (docs/DECISIONS.md entry 899). ARM's `fmax` returns the
+// non-NaN operand when one is NaN and a NaN only when both are; SSE's `maxsd` returns its second operand whenever either is,
+// so the rule is built from an unordered compare and a bitwise select rather than from the hardware maximum alone.
+/// `cmpeqsd dst, src` / `cmpeqss dst, src` - F2/F3 0F C2 /r ib with imm 0: all ones where the two are equal. The zero-sign
+/// rule uses it to ask whether an operand is a zero, where the sign does not matter and equality does.
+pub fn cmpeqsd(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0xf2, 0x0f, 0xc2, 0xc0 | ((dst & 7) << 3) | (src & 7), 0x00]);
+}
+
+pub fn cmpeqss(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0xf3, 0x0f, 0xc2, 0xc0 | ((dst & 7) << 3) | (src & 7), 0x00]);
+}
+
+pub fn cmpsd_unord(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // F2 0F C2 /r ib, imm 3 = unordered (quiet): every bit set where the comparison is unordered, clear where ordered.
+    out.extend_from_slice(&[0xf2, 0x0f, 0xc2, 0xc0 | ((dst & 7) << 3) | (src & 7), 0x03]);
+}
+
+pub fn cmpunord_ss(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0xf3, 0x0f, 0xc2, 0xc0 | ((dst & 7) << 3) | (src & 7), 0x03]);
+}
+
+pub fn movaps(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0x0f, 0x28, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
+pub fn andps(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0x0f, 0x54, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
+pub fn andnps(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0x0f, 0x55, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
+/// `xorps dst, src` - NP 0F 57 /r. The default-NaN rule clears one bit of a lane under an all-ones mask, and an exclusive
+/// or with the mask already masked to that bit is the cheapest way to do it (docs/DECISIONS.md entry 901).
+/// `pcmpeqq dst, src` - 66 0F 38 29 /r, SSE4.1: all ones in a 64-bit lane where the two lanes are bit-for-bit equal.
+/// The default-NaN rule asks whether a result is the host's indefinite, and that question cannot be put to `cmpeqsd`: the
+/// value is a NaN, and an equality compare against a NaN is false however the bits match (docs/DECISIONS.md entry 901).
+pub fn pcmpeqq(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0x66, 0x0f, 0x38, 0x29, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
+pub fn xorps(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0x0f, 0x57, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
+pub fn orps(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0x0f, 0x56, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
 }

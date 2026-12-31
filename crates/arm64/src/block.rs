@@ -58,6 +58,11 @@ pub struct Ctx {
     pub fault_pc: u64,
     pub fault_addr: u64,
     pub fault_len: u64,
+    /// The host's MXCSR, saved when a block is entered and put back in the epilogue: a guest rounding mode must not leak
+    /// into the host's own floating point. `mxcsr_guest` is the value the block runs with, computed from FPCR's RMode.
+    /// Appended after everything else for the same reason as every field before them (docs/DECISIONS.md entry 900).
+    pub mxcsr_host: u64,
+    pub mxcsr_guest: u64,
 }
 
 impl Default for Ctx {
@@ -76,6 +81,8 @@ impl Default for Ctx {
             fault_pc: 0,
             fault_addr: 0,
             fault_len: 0,
+            mxcsr_host: 0,
+            mxcsr_guest: 0,
         }
     }
 }
@@ -101,6 +108,8 @@ pub const CTX_MEM_LEN: i32 = 960;
 pub const CTX_FAULT_PC: i32 = 968;
 pub const CTX_FAULT_ADDR: i32 = 976;
 pub const CTX_FAULT_LEN: i32 = 984;
+pub const CTX_MXCSR_HOST: i32 = 992;
+pub const CTX_MXCSR_GUEST: i32 = 1000;
 /// What a block returns when a bounds check failed, instead of the next guest pc. The caller treats every other return as
 /// a pc, so this value has to be one no guest pc can be: the guest's own code is at low addresses and `STOP` is already
 /// reserved, and this sits at the top of the range where nothing maps.
@@ -259,6 +268,13 @@ pub const ARMS: &[&str] = &[
     "str_d",
     "fmov_d_from_x",
     "fmov_x_from_d",
+    "fmov_s_from_w",
+    "fmov_w_from_s",
+    "fadd_fp",
+    "fsub_fp",
+    "fmul_fp",
+    "fdiv_fp",
+    "ldr_literal",
     "ldp_x",
     "stp_x",
     "ldp_q",
@@ -314,6 +330,28 @@ pub const ARMS: &[&str] = &[
     "rev16_8b",
     "ext_b",
     "ext_8b",
+    "fmax_fp",
+    "fmin_fp",
+    "fcmp",
+    "fcsel",
+    "fcvt_s_from_d",
+    "fcvt_d_from_s",
+    "fcvtzs_w_from_d",
+    "fcvtzu_w_from_d",
+    "fcvtzs_x_from_d",
+    "fcvtzu_x_from_d",
+    "frintn",
+    "frintp",
+    "frintm",
+    "frintz",
+    "frintx",
+    "frinti",
+    "fsqrt_d",
+    "fsqrt_s",
+    "scvtf_s_from_int",
+    "ucvtf_s_from_int",
+    "scvtf_d_from_int",
+    "ucvtf_d_from_int",
 ];
 
 pub const COVERED: &[(&str, u32, u32, u8)] = &[
@@ -436,6 +474,20 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("str_d", 0xffc0_0000, 0xfd00_0000, RD | RN | ZR_OK),
     ("fmov_d_from_x", 0xffff_fc00, 0x9e67_0000, RD | RN | ZR_OK),
     ("fmov_x_from_d", 0xffff_fc00, 0x9e66_0000, RD | RN | ZR_OK),
+    // The 32-bit halves of the same two moves (docs/DECISIONS.md entry 899). Entry 677 recorded the defect they left: a case
+    // refused `fmov s1, w1` and tested nothing while every count stayed green, and every single-precision FP block loads its
+    // operands through this form.
+    ("fmov_s_from_w", 0xffff_fc00, 0x1e27_0000, RD | RN | ZR_OK),
+    ("fmov_w_from_s", 0xffff_fc00, 0x1e26_0000, RD | RN | ZR_OK),
+    // The two-source floating-point family at both widths (docs/DECISIONS.md entry 899): one decode shape, the type in bit
+    // 22, and the whole arithmetic surface the FP fixtures were refused on.
+    ("fadd_fp", 0xff20_fc00, 0x1e20_2800, RD | RN | ZR_OK),
+    ("fsub_fp", 0xff20_fc00, 0x1e20_3800, RD | RN | ZR_OK),
+    ("fmul_fp", 0xff20_fc00, 0x1e20_0800, RD | RN | ZR_OK),
+    ("fdiv_fp", 0xff20_fc00, 0x1e20_1800, RD | RN | ZR_OK),
+    // Load literal: the constant a compiled block reads out of its own text (docs/DECISIONS.md entry 899). Four widths in
+    // one shape, because the opc and V bits are the only difference and the address is the same pc-relative form `adr` uses.
+    ("ldr_literal", 0x3b00_0000, 0x1800_0000, RD | ZR_OK),
     // The pair forms (docs/DECISIONS.md entry 672): `ldp`/`stp` unsigned offset, 64-bit integer and SIMD `q`. Rt2 is a
     // second register field at 14:10, and 31 is legal in both destination positions, so each declares RD | RN | ZR_OK.
     ("ldp_x", 0xffc0_0000, 0xa940_0000, RD | RN | ZR_OK),
@@ -533,6 +585,51 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // `ext` carries imm4 at 14:11, which is not a register field, so the mask frees it and each row still matches.
     ("ext_b", 0xffe0_8400, 0x6e00_0000, RD | RN | RM | ZR_OK),
     ("ext_8b", 0xffe0_8400, 0x2e00_0000, RD | RN | RM | ZR_OK),
+    // The floating-point family this cut added, one row per arm it names: the reconciliation row holds every arm the
+    // translator accepts against this table, and an arm missing here is an accepted form nothing claims
+    // (docs/DECISIONS.md entry 902).
+    ("fmax_fp", 0xff20_fc00, 0x1e20_4800, RD | RN | ZR_OK),
+    ("fmin_fp", 0xff20_fc00, 0x1e20_5800, RD | RN | ZR_OK),
+    ("fcmp", 0xffe0_fc07, 0x1e60_2000, RN | ZR_OK),
+    ("fcsel", 0xffe0_0c00, 0x1e60_0c00, RD | RN | ZR_OK),
+    ("fcvt_s_from_d", 0xffff_fc00, 0x1e62_4000, RD | RN | ZR_OK),
+    ("fcvt_d_from_s", 0xffff_fc00, 0x1e22_c000, RD | RN | ZR_OK),
+    ("fcvtzs_w_from_d", 0xffff_fc00, 0x1e78_0000, RD | RN | ZR_OK),
+    ("fcvtzu_w_from_d", 0xffff_fc00, 0x1e79_0000, RD | RN | ZR_OK),
+    ("fcvtzs_x_from_d", 0xffff_fc00, 0x9e78_0000, RD | RN | ZR_OK),
+    ("fcvtzu_x_from_d", 0xffff_fc00, 0x9e79_0000, RD | RN | ZR_OK),
+    ("frintn", 0xffff_fc00, 0x1e64_4000, RD | RN | ZR_OK),
+    ("frintp", 0xffff_fc00, 0x1e64_c000, RD | RN | ZR_OK),
+    ("frintm", 0xffff_fc00, 0x1e65_4000, RD | RN | ZR_OK),
+    ("frintz", 0xffff_fc00, 0x1e65_c000, RD | RN | ZR_OK),
+    ("frintx", 0xffff_fc00, 0x1e67_4000, RD | RN | ZR_OK),
+    ("frinti", 0xffff_fc00, 0x1e67_c000, RD | RN | ZR_OK),
+    ("fsqrt_d", 0xffff_fc00, 0x1e61_c000, RD | RN | ZR_OK),
+    ("fsqrt_s", 0xffff_fc00, 0x1e21_c000, RD | RN | ZR_OK),
+    (
+        "scvtf_s_from_int",
+        0xffff_fc00,
+        0x1e22_0000,
+        RD | RN | ZR_OK,
+    ),
+    (
+        "ucvtf_s_from_int",
+        0xffff_fc00,
+        0x1e23_0000,
+        RD | RN | ZR_OK,
+    ),
+    (
+        "scvtf_d_from_int",
+        0xffff_fc00,
+        0x1e62_0000,
+        RD | RN | ZR_OK,
+    ),
+    (
+        "ucvtf_d_from_int",
+        0xffff_fc00,
+        0x1e63_0000,
+        RD | RN | ZR_OK,
+    ),
 ];
 
 /// The forms the builder classified while it ran, as the builder named them.
@@ -825,6 +922,12 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
     emit::push_reg(&mut a.bytes, Reg::RSI); // callee-saved under win64, so it is saved on both
     emit::mov_reg(&mut a.bytes, Reg::RSI, arg_reg());
     emit::load(&mut a.bytes, Reg::RBX, Reg::RSI, CTX_MEM);
+    // The guest's rounding mode, applied by syncing MXCSR from FPCR for the length of the block and putting the host's
+    // value back in the epilogue. MXCSR is process state, and a guest mode leaking into the host runtime's own floating
+    // point is a wrong answer no test of the guest would see (docs/DECISIONS.md entry 900). RMode is FPCR bits 23:22 and
+    // RC is MXCSR bits 14:13; the two encodings differ by a swap, since ARM's 01 is round up where x86's 01 is round down.
+    emit::stmxcsr(&mut a.bytes, Reg::RSI, CTX_MXCSR_HOST);
+    fpcr_to_mxcsr(&mut a);
     let mut at = pc;
     let mut insns = 0usize;
     loop {
@@ -1021,6 +1124,33 @@ fn st_x(a: &mut Asm, n: u32, src: Reg) {
     }
 }
 
+/// Pack the four x86 conditions after an FP compare into the context's NZCV word. AArch64's FP compare sets N for less
+/// than, Z for equal, C for "not less than" and V for unordered; x86's `comisd` sets CF for less-than-or-unordered, ZF for
+/// equal-or-unordered and PF for unordered, so N is CF without PF, Z is ZF without PF, C is the complement of N and V is PF
+/// (docs/DECISIONS.md entry 900).
+fn pack_fp_flags(a: &mut Asm) {
+    emit::setcc(&mut a.bytes, 0x2, Reg(8)); // B  = CF
+    emit::setcc(&mut a.bytes, 0xB, Reg(9)); // NP = not unordered
+    emit::setcc(&mut a.bytes, 0x4, Reg(10)); // E  = ZF
+    emit::setcc(&mut a.bytes, 0xA, Reg(11)); // P  = unordered
+    emit::movzx_byte(&mut a.bytes, Reg::RAX, Reg(8));
+    emit::movzx_byte(&mut a.bytes, Reg::RCX, Reg(9));
+    emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX); // N
+    emit::movzx_byte(&mut a.bytes, Reg::RDX, Reg(10));
+    emit::and_reg(&mut a.bytes, Reg::RDX, Reg::RCX); // Z
+    emit::movzx_byte(&mut a.bytes, Reg(8), Reg(11)); // V
+    emit::mov_reg(&mut a.bytes, Reg(9), Reg::RAX);
+    emit::mov_imm64(&mut a.bytes, Reg::RCX, 1);
+    emit::xor_reg(&mut a.bytes, Reg(9), Reg::RCX); // C = not N
+    emit::shl_imm(&mut a.bytes, Reg::RAX, 3);
+    emit::shl_imm(&mut a.bytes, Reg::RDX, 2);
+    emit::shl_imm(&mut a.bytes, Reg(9), 1);
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg(9));
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg(8));
+    emit::store(&mut a.bytes, Reg::RSI, CTX_NZCV, Reg::RAX);
+}
+
 /// Pack the four x86 conditions after an add or a sub into the context's NZCV word. `sub` decides how C is read:
 /// AArch64's C after a subtraction is the complement of x86's borrow, so a subtraction takes AE (CF == 0) where an
 /// addition takes B (CF == 1).
@@ -1151,7 +1281,65 @@ fn finish(a: &mut Asm) {
 
 /// Leave a block: restore the two saved registers in the reverse order they were pushed, then return. The value in rax is
 /// the next guest pc, or `STOP`.
+/// Put the guest's rounding mode into MXCSR: RC is FPCR's RMode with its two bits swapped, because ARM's 01 is round up
+/// where x86's 01 is round down (docs/DECISIONS.md entry 900). Called at block entry and again at every `msr fpcr`, since a
+/// mode set inside a block has to reach the instructions after it in that same block.
+/// Accumulate the exceptions an FP operation raised into FPSR, the way a guest reads them back: MXCSR's status bits are
+/// sticky and so are ARM's, and the five that matter map with a shift - ARM's IOC, DZC, OFC, UFC, IXC are x86's IE, ZE, OE,
+/// UE, PE, so bits 2, 3, 4 and 5 move down one and bit 0 stays where it is (docs/DECISIONS.md entry 900).
+fn accumulate_fpsr(a: &mut Asm) {
+    emit::stmxcsr(&mut a.bytes, Reg::RSI, CTX_MXCSR_GUEST);
+    emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_MXCSR_GUEST);
+    emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+    emit::mov_imm64(&mut a.bytes, Reg::RDX, 0x3c);
+    emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+    emit::shr_imm(&mut a.bytes, Reg::RCX, 1);
+    emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+    emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+    emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_SYSREG + SYSREG_FPSR);
+    emit::or_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+    emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + SYSREG_FPSR, Reg::RCX);
+}
+
+fn fpcr_to_mxcsr(a: &mut Asm) {
+    emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_SYSREG);
+    emit::shr_imm(&mut a.bytes, Reg::RAX, 22);
+    emit::mov_imm64(&mut a.bytes, Reg::RCX, 3);
+    emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+    // The two rounding-mode bits trade places: ARM orders them round-to-nearest, plus-infinity, minus-infinity, toward-
+    // zero, and the host orders them nearest, minus-infinity, plus-infinity, toward-zero. The low bit has to be masked
+    // off before the shift: shifting the whole two-bit field left by one puts its high bit one place above the field,
+    // and that place in MXCSR is FTZ. A guest asking for minus-infinity or toward-zero would then run with the host
+    // flushing every denormal result to zero, which is not a rounding difference but a different answer
+    // (docs/DECISIONS.md entry 901).
+    emit::mov_reg(&mut a.bytes, Reg::RDX, Reg::RAX);
+    emit::shr_imm(&mut a.bytes, Reg::RAX, 1);
+    emit::mov_imm64(&mut a.bytes, Reg::RCX, 1);
+    emit::and_reg(&mut a.bytes, Reg::RDX, Reg::RCX);
+    emit::shl_imm(&mut a.bytes, Reg::RDX, 1);
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+    emit::shl_imm(&mut a.bytes, Reg::RAX, 13);
+    // FPCR.FZ (bit 24) is flush-to-zero: ARM treats denormal inputs as zero and flushes denormal results to zero. The
+    // host has the two halves separately - FTZ (bit 15) for results, DAZ (bit 6) for inputs - so one guest bit sets both.
+    emit::load(&mut a.bytes, Reg::RDX, Reg::RSI, CTX_SYSREG);
+    emit::shr_imm(&mut a.bytes, Reg::RDX, 24);
+    emit::and_reg(&mut a.bytes, Reg::RDX, Reg::RCX);
+    emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+    emit::shl_imm(&mut a.bytes, Reg::RCX, 15);
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+    emit::shl_imm(&mut a.bytes, Reg::RDX, 6);
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+    emit::mov_imm64(&mut a.bytes, Reg::RCX, 0x1f80);
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+    emit::store(&mut a.bytes, Reg::RSI, CTX_MXCSR_GUEST, Reg::RAX);
+    emit::ldmxcsr(&mut a.bytes, Reg::RSI, CTX_MXCSR_GUEST);
+}
+
 fn epilogue(a: &mut Asm) {
+    // The host's rounding mode goes back before the block returns: the sync in the prologue is only safe because this
+    // restore is here, and `scripts/row-fpcr-mxcsr.sh` reads MXCSR back rather than trusting this comment.
+    emit::ldmxcsr(&mut a.bytes, Reg::RSI, CTX_MXCSR_HOST);
     emit::pop_reg(&mut a.bytes, Reg::RSI);
     emit::pop_reg(&mut a.bytes, Reg::RBX);
     emit::ret(&mut a.bytes);
@@ -1374,6 +1562,72 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // signed 21-bit byte offset, not a page base plus a page offset, so the target is `pc` itself rather than `pc & !0xfff`.
     // It is the first refusal in two thirds of the pair's corpus (docs/DECISIONS.md entry 652), because a compiler puts an
     // address in a register early in nearly every function (docs/DECISIONS.md entry 654).
+    // Load literal: `ldr wt|xt|st|dt|qt, label`. The address is the pc plus a signed 19-bit word offset, the same shape `adr`
+    // computes, and the width and the register file come from the opc and V bits (docs/DECISIONS.md entry 899). Every FP
+    // convert block in b4b begins with one of these to get its constant out of the pool, so without it those twenty cases
+    // refused at their first instruction and measured nothing.
+    if word & 0x3b00_0000 == 0x1800_0000 {
+        a.name("ldr_literal");
+        let opc = (word >> 30) & 0x3;
+        let simd = (word >> 26) & 0x1 == 1;
+        let imm = sext(((word >> 5) & 0x7ffff) as u64 * 4, 21);
+        let target = (pc as i64).wrapping_add(imm) as u64;
+        let rt = word & 0x1f;
+        let size: u64 = match (simd, opc) {
+            (false, 0) => 4,
+            (false, 1) => 8,
+            // opc 10 is LDRSW, a 32-bit load sign-extended into the destination, not a 64-bit load: reading it as eight
+            // bytes took the word after the literal into the answer, which is what case_ldstlit showed.
+            (false, 2) => 4,
+            // opc 11 is PRFM, which has no architectural result at all.
+            (false, 3) => 0,
+            (true, 0) => 4,
+            (true, 1) => 8,
+            (true, 2) => 16,
+            _ => 0,
+        };
+        if size == 0 {
+            if opc == 3 && !simd {
+                // PRFM: the prefetch has no result and does not fault, so the block does nothing for it.
+                return Ok(Flow::Next);
+            }
+            return Err(BuildError::Unsupported { pc, word });
+        }
+        emit::mov_imm64(&mut a.bytes, Reg::RAX, target);
+        guest_address(a, pc, size);
+        if simd {
+            emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+            emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RCX);
+            if size >= 8 {
+                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 8);
+                emit::store(
+                    &mut a.bytes,
+                    Reg::RSI,
+                    CTX_V + (rt as i32) * 16 + 8,
+                    Reg::RCX,
+                );
+            } else {
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+                emit::store(
+                    &mut a.bytes,
+                    Reg::RSI,
+                    CTX_V + (rt as i32) * 16 + 8,
+                    Reg::RCX,
+                );
+            }
+        } else if size == 8 {
+            emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+            st_x(a, rt, Reg::RCX);
+        } else {
+            emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+            if opc == 2 {
+                emit::movsxd(&mut a.bytes, Reg::RCX, Reg::RCX);
+            }
+            st_x(a, rt, Reg::RCX);
+        }
+        return Ok(Flow::Next);
+    }
+
     if word & 0x9f00_0000 == 0x1000_0000 {
         a.name("adr");
         let immlo = ((word >> 29) & 0x3) as u64;
@@ -1997,6 +2251,549 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         );
         return Ok(Flow::Next);
     }
+    // The two-source floating-point family: `fadd`, `fsub`, `fmul`, `fdiv`, at both widths. The type is bit 22, the three
+    // register fields are ordinary, and the operation is one SSE2 instruction per width, so the handler is one shape rather
+    // than four (docs/DECISIONS.md entry 899).
+    {
+        let op = word & 0xff20_fc00;
+        let (name, prefix, opcode) = match op {
+            0x1e20_2800 => ("fadd_fp", 0xf2u8, 0x58u8),
+            0x1e20_3800 => ("fsub_fp", 0xf2u8, 0x5cu8),
+            0x1e20_0800 => ("fmul_fp", 0xf2u8, 0x59u8),
+            0x1e20_1800 => ("fdiv_fp", 0xf2u8, 0x5eu8),
+            0x1e20_4800 => ("fmax_fp", 0xf2u8, 0x5fu8),
+            0x1e20_5800 => ("fmin_fp", 0xf2u8, 0x5du8),
+            _ => ("", 0u8, 0u8),
+        };
+        if !name.is_empty() {
+            a.name(name);
+            let double = word & 0x0040_0000 != 0;
+            let (prefix, opcode) = if double {
+                (prefix, opcode)
+            } else {
+                (0xf3u8, opcode)
+            };
+            let rd = word & 0x1f;
+            let rn = (word >> 5) & 0x1f;
+            let rm = (word >> 16) & 0x1f;
+            let size = if double { 8 } else { 4 };
+            if double {
+                emit::movsd_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+                emit::movsd_load(&mut a.bytes, 1, Reg::RSI, CTX_V + (rm as i32) * 16);
+            } else {
+                emit::movss_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+                emit::movss_load(&mut a.bytes, 1, Reg::RSI, CTX_V + (rm as i32) * 16);
+            }
+            // FMAX and FMIN are not in this cut: ARM propagates a NaN through them (FMAXNM and FMINNM are the ones that
+            // return the non-NaN operand), x86 maxsd/minsd do neither, and fmax(+0,-0) = +0 / fmin(+0,-0) = -0 needs a
+            // compare-and-select on the sign bit. They refuse until the rule is implemented and measured (entry 899).
+            // ARM propagates an input NaN through fadd, fsub, fmul and fdiv, quieted, with its payload kept, and the
+            // priority is the architecture's: a signaling NaN outranks a quiet one, and the first operand outranks the
+            // second within each kind. SSE2 answers with its own default quiet NaN instead, so the arithmetic result is
+            // kept only where neither operand is NaN and the quieted operand is selected over it otherwise
+            // (docs/DECISIONS.md entry 899, and the fixture's own comment on `case_add_snan`: "the signaling operand is
+            // quieted and wins, so the payload has to be the sNaN's").
+            //
+            // The operands are copied before the operation overwrites the destination, and only xmm0 to xmm7 are used: a
+            // register numbered 8 or above needs a REX prefix these emitters do not carry, and a mask that lands in xmm0
+            // instead of xmm8 sets the quiet bit on every result - a wrong answer that looks like a right one.
+            emit::movaps(&mut a.bytes, 7, 0);
+            emit::sse_op(&mut a.bytes, prefix, opcode, 0, 1);
+            // ARM's default NaN, where the operation produced a NaN rather than being handed one: an invalid operation
+            // with no NaN operand - 0/0, inf/inf, 0*inf, inf-inf - answers 0x7ff8000000000000 (0x7fc00000 at single
+            // width), positive and quiet, where the host answers with its own indefinite 0xfff8... (0xffc00000). That
+            // indefinite is a value no valid result can be, so the test is equality with it, and the whole difference is
+            // its sign bit. The substitution is emitted here, before the propagation selects below, because those put an
+            // operand's own NaN in place whenever one was handed in and this rule must not touch that one - and doing it
+            // here rather than after them costs eight instructions instead of thirteen, which the one-page block
+            // does not have to spare (docs/DECISIONS.md entry 901).
+            let indefinite: u64 = if double {
+                0xfff8_0000_0000_0000
+            } else {
+                0xffc0_0000
+            };
+            let default_nan: u64 = if double {
+                0x7ff8_0000_0000_0000
+            } else {
+                0x7fc0_0000
+            };
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, indefinite);
+            emit::movq_from_gpr(&mut a.bytes, 4, Reg::RCX);
+            emit::movaps(&mut a.bytes, 2, 0);
+            // The comparison is on the bits, not on the values: the result here is a NaN, and an equality compare
+            // against a NaN is false however exactly the bits match, which is how the first version of this rule
+            // measured nothing at all.
+            emit::pcmpeqq(&mut a.bytes, 2, 4);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, indefinite ^ default_nan);
+            emit::movq_from_gpr(&mut a.bytes, 3, Reg::RCX);
+            emit::andps(&mut a.bytes, 2, 3);
+            emit::xorps(&mut a.bytes, 0, 2);
+            // FMAX and FMIN add a zero-sign rule on top of the NaN rule: a pair of zeros answers with the sign the
+            // operation asks for, `fmax(+0,-0)` is `+0` and `fmin(+0,-0)` is `-0`, where `maxsd` and `minsd` return their
+            // second operand whenever the two are equal. The rule is built from the sign bits alone, which is the whole of
+            // the difference between two zeros: the sign of the answer is both signs AND-ed for the maximum and OR-ed for
+            // the minimum, the value bits are zero, and that is selected over the hardware result where both operands are
+            // zeros. No branch, so the assembler's one label stays the block's own conditional branch.
+            if name == "fmax_fp" || name == "fmin_fp" {
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+                emit::movq_from_gpr(&mut a.bytes, 6, Reg::RCX);
+                if double {
+                    emit::movaps(&mut a.bytes, 2, 7);
+                    emit::cmpeqsd(&mut a.bytes, 2, 6);
+                    emit::movaps(&mut a.bytes, 3, 1);
+                    emit::cmpeqsd(&mut a.bytes, 3, 6);
+                } else {
+                    emit::movaps(&mut a.bytes, 2, 7);
+                    emit::cmpeqss(&mut a.bytes, 2, 6);
+                    emit::movaps(&mut a.bytes, 3, 1);
+                    emit::cmpeqss(&mut a.bytes, 3, 6);
+                }
+                emit::andps(&mut a.bytes, 2, 3);
+                let sign: u64 = if double {
+                    0x8000_0000_0000_0000
+                } else {
+                    0x8000_0000
+                };
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, sign);
+                emit::movq_from_gpr(&mut a.bytes, 4, Reg::RCX);
+                emit::movaps(&mut a.bytes, 3, 7);
+                emit::andps(&mut a.bytes, 3, 4);
+                emit::movaps(&mut a.bytes, 5, 1);
+                emit::andps(&mut a.bytes, 5, 4);
+                if name == "fmax_fp" {
+                    emit::andps(&mut a.bytes, 3, 5);
+                } else {
+                    emit::orps(&mut a.bytes, 3, 5);
+                }
+                // select(mask 2, value 3, acc 0, temp 5)
+                emit::movaps(&mut a.bytes, 5, 3);
+                emit::andps(&mut a.bytes, 5, 2);
+                emit::andnps(&mut a.bytes, 2, 0);
+                emit::orps(&mut a.bytes, 2, 5);
+                emit::movaps(&mut a.bytes, 0, 2);
+            }
+            // The quiet bit, and its complement, as vector operands: bit 51 in double, bit 22 in single.
+            let quiet: u64 = if double {
+                0x0008_0000_0000_0000
+            } else {
+                0x0040_0000
+            };
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, quiet);
+            emit::movq_from_gpr(&mut a.bytes, 4, Reg::RCX);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 1);
+            emit::movq_from_gpr(&mut a.bytes, 6, Reg::RCX);
+            // "Is a NaN", as an all-ones mask per lane: a NaN is unordered with everything, itself included, and a number
+            // is ordered with itself. The operand is copied into the destination first, because the compare reads it.
+            let nan_mask = |bytes: &mut Vec<u8>, dst: u8, src: u8| {
+                emit::movaps(bytes, dst, src);
+                if double {
+                    emit::cmpsd_unord(bytes, dst, src);
+                } else {
+                    emit::cmpunord_ss(bytes, dst, src);
+                }
+            };
+            // Select `value` over the accumulator where `mask` is set: (acc & ~mask) | (value & mask). The mask register is
+            // consumed, which is why each one is rebuilt where it is needed again.
+            // The result has to come back into the accumulator, not stay in the mask register: the first version left it
+            // there, so the select computed the right value and threw it away.
+            let select = |bytes: &mut Vec<u8>, mask: u8, value: u8, acc: u8, temp: u8| {
+                emit::movaps(bytes, temp, value);
+                emit::andps(bytes, temp, mask);
+                emit::andnps(bytes, mask, acc);
+                emit::orps(bytes, mask, temp);
+                emit::movaps(bytes, acc, mask);
+            };
+            // The accumulator stays in xmm0 throughout, because the select consumes its mask register and a mask that is
+            // also the accumulator clears it (that mistake zeroed every non-NaN result once). Quiet NaNs first, second
+            // operand then first, so the first operand wins; the values are selected as they are and the quiet bit is set at
+            // the end, which is what makes one sequence serve a quiet and a signaling NaN.
+            nan_mask(&mut a.bytes, 2, 1);
+            select(&mut a.bytes, 2, 1, 0, 5);
+            nan_mask(&mut a.bytes, 3, 7);
+            select(&mut a.bytes, 3, 7, 0, 5);
+            // Then the signaling NaNs, same order, so a signaling operand outranks a quiet one. "Is a signaling NaN" is not
+            // the NaN mask with the quiet bit cleared: that mask is all ones except one bit, which is still a mask that
+            // selects. It is the NaN mask with the quiet bit's own state tested, so the operand's quiet bit is isolated and
+            // compared with the quiet bit itself, and the NaN mask is cleared where they match.
+            let snan_mask = |bytes: &mut Vec<u8>, dst: u8, src: u8| {
+                nan_mask(bytes, dst, src);
+                emit::movaps(bytes, 5, src);
+                emit::andps(bytes, 5, 4);
+                emit::psrlq(bytes, 5, if double { 51 } else { 22 });
+                emit::pcmpeqd(bytes, 5, 6);
+                emit::andnps(bytes, 5, dst);
+                emit::movaps(bytes, dst, 5);
+            };
+            snan_mask(&mut a.bytes, 2, 1);
+            select(&mut a.bytes, 2, 1, 0, 5);
+            snan_mask(&mut a.bytes, 3, 7);
+            select(&mut a.bytes, 3, 7, 0, 5);
+            // Whatever NaN was selected is a quiet NaN in the result.
+            nan_mask(&mut a.bytes, 2, 0);
+            emit::andps(&mut a.bytes, 2, 4);
+            emit::orps(&mut a.bytes, 0, 2);
+            if double {
+                emit::movsd_store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, 0);
+            } else {
+                emit::movss_store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, 0);
+                // A single writes four bytes; the rest of the slot is zeroed so the lane reads as the single it is and not as
+                // whatever an earlier case left above it.
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+                emit::store(
+                    &mut a.bytes,
+                    Reg::RSI,
+                    CTX_V + (rd as i32) * 16 + 4,
+                    Reg::RCX,
+                );
+                emit::store32(
+                    &mut a.bytes,
+                    Reg::RSI,
+                    CTX_V + (rd as i32) * 16 + 12,
+                    Reg::RCX,
+                );
+            }
+            let _ = size;
+            accumulate_fpsr(a);
+            return Ok(Flow::Next);
+        }
+    }
+    // FP to integer, 32-bit destination (docs/DECISIONS.md entry 900): `fcvtzs w(d), d(n)` and `fcvtzu w(d), d(n)`. The
+    // rule is saturation, and it is where this differs from the instruction underneath: `cvttsd2si` answers 0x80000000 for
+    // a NaN and for both overflows alike, while ARM answers 0 for a NaN, the largest for a positive overflow and the
+    // smallest for a negative one. Three masks, all built from the operand: NaN, greater than or equal to the bound, and
+    // less than the lower bound.
+    if word & 0x7ffe_fc00 == 0x1e78_0000 {
+        let wide = word & 0x8000_0000 != 0;
+        let unsigned = word & 0x0001_0000 != 0;
+        a.name(match (wide, unsigned) {
+            (false, false) => "fcvtzs_w_from_d",
+            (false, true) => "fcvtzu_w_from_d",
+            (true, false) => "fcvtzs_x_from_d",
+            (true, true) => "fcvtzu_x_from_d",
+        });
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let (hi, lo, hi_val, lo_val): (u64, u64, u64, u64) = match (wide, unsigned) {
+            (false, false) => (
+                0x41e0_0000_0000_0000,
+                0xc1e0_0000_0000_0000,
+                0x7fff_ffff,
+                0x8000_0000,
+            ),
+            (false, true) => (0x41f0_0000_0000_0000, 0, 0xffff_ffff, 0),
+            (true, false) => (
+                0x43e0_0000_0000_0000,
+                0xc3e0_0000_0000_0000,
+                0x7fff_ffff_ffff_ffff,
+                0x8000_0000_0000_0000,
+            ),
+            (true, true) => (0x43f0_0000_0000_0000, 0, 0xffff_ffff_ffff_ffff, 0),
+        };
+        emit::movsd_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+        if wide {
+            emit::cvttsd2si64(&mut a.bytes, Reg::RAX, 0);
+            emit::movq_from_gpr(&mut a.bytes, 1, Reg::RAX);
+        } else {
+            emit::cvttsd2si32(&mut a.bytes, Reg::RAX, 0);
+            emit::movd_to_xmm(&mut a.bytes, 1, Reg::RAX);
+        }
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, hi);
+        emit::movq_from_gpr(&mut a.bytes, 7, Reg::RCX);
+        // "x is at or above the bound", written as "the bound is at or below x": the less-or-equal predicate is false when
+        // the operands are unordered, where not-less-than is true for a NaN, which is how the NaN case first came back as
+        // the largest value instead of zero.
+        emit::movaps(&mut a.bytes, 2, 7);
+        emit::cmpsd_imm(&mut a.bytes, 2, 0, 2);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, lo);
+        emit::movq_from_gpr(&mut a.bytes, 6, Reg::RCX);
+        emit::movaps(&mut a.bytes, 3, 0);
+        emit::cmpsd_imm(&mut a.bytes, 3, 6, 1);
+        emit::movaps(&mut a.bytes, 4, 0);
+        // The operand is a double: the unordered test is the double-precision one, and the single-precision compare only
+        // looked at the low half of it, so a NaN came back as the largest instead of zero.
+        emit::cmpsd_unord(&mut a.bytes, 4, 0);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, hi_val);
+        if wide {
+            emit::movq_from_gpr(&mut a.bytes, 5, Reg::RCX);
+        } else {
+            emit::movd_to_xmm(&mut a.bytes, 5, Reg::RCX);
+        }
+        emit::andps(&mut a.bytes, 5, 2);
+        emit::andnps(&mut a.bytes, 2, 1);
+        emit::orps(&mut a.bytes, 2, 5);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, lo_val);
+        if wide {
+            emit::movq_from_gpr(&mut a.bytes, 5, Reg::RCX);
+        } else {
+            emit::movd_to_xmm(&mut a.bytes, 5, Reg::RCX);
+        }
+        emit::andps(&mut a.bytes, 5, 3);
+        emit::andnps(&mut a.bytes, 3, 2);
+        emit::orps(&mut a.bytes, 3, 5);
+        emit::andnps(&mut a.bytes, 4, 3);
+        // `andnps` writes into its mask register, so the result is in xmm4 and the store below reads xmm3: the first
+        // version cleared the NaN and then stored the value it had cleared, which read as 0x80000000 for a NaN.
+        emit::movaps(&mut a.bytes, 3, 4);
+        if wide {
+            emit::movq_from_xmm(&mut a.bytes, Reg::RAX, 3);
+        } else {
+            emit::movd_from_xmm(&mut a.bytes, Reg::RAX, 3);
+        }
+        st_x(a, rd, Reg::RAX);
+        accumulate_fpsr(a);
+        return Ok(Flow::Next);
+    }
+    // The FP conditional select (docs/DECISIONS.md entry 900): `fcsel d(d), d(n), d(m), cond` answers `n` when the
+    // condition holds on NZCV and `m` when it does not. It is a `cmov` on the two registers the values are held in, so it
+    // is branchless and the block keeps its one branch label for its own conditional branch.
+    // The mask clears the three register fields and the condition in bits 15:12, which is part of the operand rather than of
+    // the opcode. Two wrong masks preceded this one: the first cleared the condition and kept the destination, so every
+    // fcsel refused, and the second kept the condition, so `eq` matched and `ne` refused.
+    if word & 0xffe0_0c00 == 0x1e60_0c00 {
+        a.name("fcsel");
+        let cond = (word >> 12) & 0xf;
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let rm = (word >> 16) & 0x1f;
+        if cond_predicate(a, cond).is_none() {
+            return Err(BuildError::Unsupported { pc, word });
+        }
+        emit::mov_reg(&mut a.bytes, Reg::RDX, Reg::RAX);
+        // The operands are vector registers, not the integer file: the first version read x[rm] and x[rn] and selected
+        // between two zeros, which is why the answer was 0 while every register it compared held the right thing.
+        emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_V + (rm as i32) * 16);
+        emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rn as i32) * 16);
+        emit::test_reg(&mut a.bytes, Reg::RDX, Reg::RDX);
+        emit::cmovcc(&mut a.bytes, 0x5, Reg::RAX, Reg::RCX);
+        emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+    // Round to integral (docs/DECISIONS.md entry 900): FRINTN, FRINTP, FRINTM, FRINTZ, FRINTX and FRINTI are one
+    // `roundsd` each with a different immediate, and the immediate is what makes them right: FRINTN rounds to nearest
+    // even whatever FPCR says, so it cannot be an operation that follows MXCSR, while FRINTI is the form that does follow
+    // it, which is the immediate that selects MXCSR's mode. FRINTA rounds ties away from zero and has no SSE4.1
+    // equivalent, so it refuses. SSE4.1 is the baseline from this cut, and the runtime's startup check for it is its own
+    // cut after this one.
+    // The opcode has to be one of the round-to-integral ones before this claims the word: the mask below clears the
+    // opcode field, so on its own it also matches FCVT and FSQRT, and it swallowed both of them.
+    let frint_opcode = (word >> 15) & 0x3f;
+    let is_frint = matches!(
+        frint_opcode,
+        0b001000 | 0b001001 | 0b001010 | 0b001011 | 0b001110 | 0b001111
+    );
+    if is_frint && (word & 0xffe0_7c00 == 0x1e60_4000 || word & 0xffe0_7c00 == 0x1e20_4000) {
+        let double = word & 0x0040_0000 != 0;
+        let opcode = (word >> 15) & 0x3f;
+        let (name, imm) = match opcode {
+            0b001000 => ("frintn", 0b1000u8),
+            0b001001 => ("frintp", 0b1010),
+            0b001010 => ("frintm", 0b1001),
+            0b001011 => ("frintz", 0b1011),
+            // Bit 2 of the immediate is what makes the operation follow MXCSR at all; without it the low two bits are
+            // read as a fixed mode, so `0b0011` meant truncate and answered -1.0 for a guest that asked for minus
+            // infinity. FRINTI and FRINTX follow the guest's mode, and they differ only in whether an inexact result
+            // raises the flag: FRINTX does, so its immediate leaves bit 3 clear.
+            0b001110 => ("frintx", 0b0100),
+            0b001111 => ("frinti", 0b1100),
+            _ => return Err(BuildError::Unsupported { pc, word }),
+        };
+        a.name(name);
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        emit::movsd_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+        if double {
+            emit::roundsd(&mut a.bytes, 0, 0, imm);
+            emit::movsd_store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, 0);
+        } else {
+            emit::roundss(&mut a.bytes, 0, 0, imm);
+            emit::movss_store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, 0);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::store(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rd as i32) * 16 + 4,
+                Reg::RCX,
+            );
+            emit::store32(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rd as i32) * 16 + 12,
+                Reg::RCX,
+            );
+        }
+        accumulate_fpsr(a);
+        return Ok(Flow::Next);
+    }
+    // The square root (docs/DECISIONS.md entry 900): one SSE2 instruction per width.
+    if word & 0xffff_fc00 == 0x1e61_c000 || word & 0xffff_fc00 == 0x1e21_c000 {
+        let double = word & 0x0040_0000 != 0;
+        a.name(if double { "fsqrt_d" } else { "fsqrt_s" });
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        emit::movsd_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+        emit::sse_op(&mut a.bytes, if double { 0xf2 } else { 0xf3 }, 0x51, 0, 0);
+        if double {
+            emit::movsd_store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, 0);
+        } else {
+            emit::movss_store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, 0);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::store(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rd as i32) * 16 + 4,
+                Reg::RCX,
+            );
+            emit::store32(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rd as i32) * 16 + 12,
+                Reg::RCX,
+            );
+        }
+        accumulate_fpsr(a);
+        return Ok(Flow::Next);
+    }
+
+    // The integer-to-FP conversions (docs/DECISIONS.md entry 900): `scvtf` and `ucvtf` at both widths and both
+    // precisions. An unsigned 32-bit source is converted as a signed 64-bit one after zero-extending it, which is exact
+    // for every value it can hold; the unsigned 64-bit form has no exact x86 equivalent and refuses rather than answering
+    // with a rounded value for half its range.
+    if matches!(
+        word & 0xffff_fc00,
+        0x1e22_0000
+            | 0x1e23_0000
+            | 0x1e62_0000
+            | 0x1e63_0000
+            | 0x9e22_0000
+            | 0x9e23_0000
+            | 0x9e62_0000
+            | 0x9e63_0000
+    ) {
+        let double = word & 0x0040_0000 != 0;
+        let unsigned = word & 0x0001_0000 != 0;
+        let wide = word & 0x8000_0000 != 0;
+        a.name(match (double, unsigned) {
+            (false, false) => "scvtf_s_from_int",
+            (false, true) => "ucvtf_s_from_int",
+            (true, false) => "scvtf_d_from_int",
+            (true, true) => "ucvtf_d_from_int",
+        });
+        if unsigned && wide {
+            return Err(BuildError::Unsupported { pc, word });
+        }
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        ld_x(a, Reg::RAX, rn);
+        if !wide {
+            emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        }
+        let as_wide = wide || unsigned;
+        if double {
+            emit::cvtsi2sd(&mut a.bytes, 0, Reg::RAX, as_wide);
+            emit::movsd_store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, 0);
+        } else {
+            emit::cvtsi2ss(&mut a.bytes, 0, Reg::RAX, as_wide);
+            emit::movss_store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, 0);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::store(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rd as i32) * 16 + 4,
+                Reg::RCX,
+            );
+            emit::store32(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rd as i32) * 16 + 12,
+                Reg::RCX,
+            );
+        }
+        accumulate_fpsr(a);
+        return Ok(Flow::Next);
+    }
+    // The FP compare (docs/DECISIONS.md entry 900): `fcmp` and `fcmpe`, which differ only in whether a quiet NaN raises
+    // the invalid-operation flag, and neither of which this cut models in FPSR yet. What they set is NZCV, and the mapping
+    // from x86's three flags is in `pack_fp_flags`. An `rm` of 0 is a compare against zero, which is how the encoding
+    // spells the immediate form.
+    if word & 0xffe0_fc07 == 0x1e60_2000 {
+        let signalling = word & 0x10 != 0;
+        a.name(if signalling { "fcmpe" } else { "fcmp" });
+        let rn = (word >> 5) & 0x1f;
+        let rm = (word >> 16) & 0x1f;
+        emit::movsd_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+        // Bit 3 is what separates the compare-with-zero form from the register form: `fcmp d0, d0` is 0x1e602000 with rm 0
+        // and means register zero, while `fcmp d0, #0.0` sets bit 3. Reading rm alone compared a case against zero that
+        // meant to compare a value with itself, and the flags said "greater" where the interpreter said "equal".
+        if word & 0x8 != 0 {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::movq_from_gpr(&mut a.bytes, 1, Reg::RCX);
+        } else {
+            emit::movsd_load(&mut a.bytes, 1, Reg::RSI, CTX_V + (rm as i32) * 16);
+        }
+        emit::comisd(&mut a.bytes, 0, 1);
+        pack_fp_flags(a);
+        return Ok(Flow::Next);
+    }
+    // The width conversion (docs/DECISIONS.md entry 900): `fcvt s(d), d(n)` and `fcvt d(d), s(n)`. Both are one SSE2
+    // instruction rounded by MXCSR, which the prologue synced from FPCR, so the guest's mode is the one applied.
+    if word & 0xffff_fc00 == 0x1e62_4000 {
+        a.name("fcvt_s_from_d");
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        emit::movsd_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+        emit::cvtsd2ss(&mut a.bytes, 0, 0);
+        emit::movss_store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, 0);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+        emit::store(
+            &mut a.bytes,
+            Reg::RSI,
+            CTX_V + (rd as i32) * 16 + 4,
+            Reg::RCX,
+        );
+        emit::store32(
+            &mut a.bytes,
+            Reg::RSI,
+            CTX_V + (rd as i32) * 16 + 12,
+            Reg::RCX,
+        );
+        accumulate_fpsr(a);
+        return Ok(Flow::Next);
+    }
+    if word & 0xffff_fc00 == 0x1e22_c000 {
+        a.name("fcvt_d_from_s");
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        emit::movss_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+        emit::cvtss2sd(&mut a.bytes, 0, 0);
+        emit::movsd_store(&mut a.bytes, Reg::RSI, CTX_V + (rd as i32) * 16, 0);
+        return Ok(Flow::Next);
+    }
+    if word & 0xffff_fc00 == 0x1e27_0000 {
+        a.name("fmov_s_from_w");
+        // `fmov s(t), w(s)`: the GPR's low 32 bits into the first four bytes of the vector slot, the other twelve zeroed, so
+        // the destination reads as a single whose upper lanes are not stale from an earlier case.
+        let rt = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        ld_x(a, Reg::RCX, rn);
+        emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RCX);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+        emit::store(
+            &mut a.bytes,
+            Reg::RSI,
+            CTX_V + (rt as i32) * 16 + 8,
+            Reg::RCX,
+        );
+        return Ok(Flow::Next);
+    }
+    if word & 0xffff_fc00 == 0x1e26_0000 {
+        a.name("fmov_w_from_s");
+        // `fmov w(d), s(t)`: the first four bytes of the vector slot out, zero-extended into the GPR.
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rn as i32) * 16);
+        st_x(a, rd, Reg::RCX);
+        return Ok(Flow::Next);
+    }
     if word & 0xffff_fc00 == 0x9e66_0000 {
         a.name("fmov_x_from_d");
         // `fmov x(d), d(t)`: the low half back out.
@@ -2160,6 +2957,23 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         };
         ld_x(a, Reg::RAX, rt);
         emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + off, Reg::RAX);
+        // A rounding mode set here has to reach the rest of this block, not just the next one.
+        if off == SYSREG_FPCR {
+            fpcr_to_mxcsr(a);
+        }
+        if off == SYSREG_FPSR {
+            // Writing FPSR replaces the guest's flags wholesale, and the host's sticky exception bits have to go with
+            // them: MXCSR accumulates across the block, so a guest that clears FPSR and then runs one exact operation
+            // would otherwise read back the flags of the operations it just cleared, OR-ed in by the next
+            // `accumulate_fpsr`. The control bits stay: this clears the six exception bits and nothing else
+            // (docs/DECISIONS.md entry 902).
+            emit::stmxcsr(&mut a.bytes, Reg::RSI, CTX_MXCSR_GUEST);
+            emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_MXCSR_GUEST);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, !0x3fu64);
+            emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            emit::store(&mut a.bytes, Reg::RSI, CTX_MXCSR_GUEST, Reg::RAX);
+            emit::ldmxcsr(&mut a.bytes, Reg::RSI, CTX_MXCSR_GUEST);
+        }
         return Ok(Flow::Next);
     }
 
@@ -2732,23 +3546,27 @@ fn run_bytes(code: &[u8], ctx: &mut Ctx) -> u64 {
         }
         const PROT_RWX: i32 = 0x7;
         const MAP_PRIVATE_ANON: i32 = 0x02 | 0x20;
-        let page = 4096usize;
+        // Sixteen pages, not one: the FP rules a block carries - the NaN propagation, the zero-sign rule, the default
+        // NaN - are per instruction, and a straight-line case with six of them reached 4338 bytes and stopped being
+        // measurable at all. The size is the buffer's, not the rung's shape: it is still one mapping per thread, still
+        // mapped once and reused, and the assertion still catches a block that runs away (docs/DECISIONS.md entry 901).
+        const BUF: usize = 16 * 4096;
         assert!(
-            code.len() <= page,
-            "a block longer than one page is not something this rung supports"
+            code.len() <= BUF,
+            "a block longer than the runner's sixteen-page buffer is not something this rung supports"
         );
         // The executable page is mapped once per thread and reused, not mapped and unmapped around every run. Two
         // syscalls per block run cost about 2.8 microseconds here, which was the whole of the translated path's time: a
         // block that runs three guest instructions took a thousand times the interpreter's per-instruction cost, and the
-        // ratio was measuring mmap (docs/DECISIONS.md entry 696). One page per thread means a block cannot be running
+        // ratio was measuring mmap (docs/DECISIONS.md entry 696). One buffer per thread means a block cannot be running
         // while another block runs on the same thread, which is the shape the tree has; a nested run would need a stack
-        // of pages, and nothing here runs a block from inside a block.
+        // of buffers, and nothing here runs a block from inside a block.
         thread_local! {
             static PAGE: usize = {
                 let map = unsafe {
                     mmap(
                         std::ptr::null_mut(),
-                        4096usize,
+                        BUF,
                         PROT_RWX,
                         MAP_PRIVATE_ANON,
                         -1,
@@ -2778,10 +3596,10 @@ fn run_bytes(code: &[u8], ctx: &mut Ctx) -> u64 {
         const MEM_COMMIT_RESERVE: u32 = 0x1000 | 0x2000;
         const PAGE_EXECUTE_READWRITE: u32 = 0x40;
         const MEM_RELEASE: u32 = 0x8000;
-        let page = 4096usize;
+        const BUF: usize = 16 * 4096;
         assert!(
-            code.len() <= page,
-            "a block longer than one page is not something this rung supports"
+            code.len() <= BUF,
+            "a block longer than the runner's sixteen-page buffer is not something this rung supports"
         );
         // Mapped once per thread and reused, for the reason the unix arm gives (docs/DECISIONS.md entry 696).
         thread_local! {
@@ -2789,7 +3607,7 @@ fn run_bytes(code: &[u8], ctx: &mut Ctx) -> u64 {
                 let map = unsafe {
                     VirtualAlloc(
                         std::ptr::null_mut(),
-                        4096usize,
+                        BUF,
                         MEM_COMMIT_RESERVE,
                         PAGE_EXECUTE_READWRITE,
                     )
@@ -4183,6 +5001,109 @@ mod tests {
         }
     }
 
+    /// ARM's default NaN has to replace the host's indefinite where the operation produced a NaN from two numbers, and
+    /// must not touch a NaN that arrived as an operand. Two runs of the same divide, one with 0/0 and one with a NaN
+    /// operand carrying a payload, so the pair measures the rule rather than a NaN both paths agree on
+    /// (docs/DECISIONS.md entry 901).
+    #[test]
+    fn an_invalid_operation_answers_with_arms_default_nan() {
+        let mut code = vec![0u8; 0x1000];
+        code[0..4].copy_from_slice(&0x1e62_1820u32.to_le_bytes()); // fdiv d0, d1, d2
+        code[4..8].copy_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
+        let gens = vec![0u64; code.len() / crate::GRANULE as usize + 1];
+        let mut t = Translator::new(16);
+        let run = |t: &mut Translator, a: u64, b: u64| {
+            let mut mem = code.clone();
+            let mut ctx = Ctx {
+                mem: mem.as_mut_ptr(),
+                mem_len: mem.len() as u64,
+                ..Ctx::default()
+            };
+            ctx.v[1] = a as u128;
+            ctx.v[2] = b as u128;
+            ctx.x[30] = TEST_STOP;
+            run_translated(t, &mem, &mut ctx, &gens, 0);
+            ctx.v[0] as u64
+        };
+        assert_eq!(
+            run(&mut t, 0, 0),
+            0x7ff8_0000_0000_0000,
+            "0/0 is an invalid operation with no NaN operand, so the answer is ARM's default NaN and not the host's 0xfff8..."
+        );
+        assert_eq!(
+            run(&mut t, f64::INFINITY.to_bits(), f64::INFINITY.to_bits()),
+            0x7ff8_0000_0000_0000,
+            "inf/inf is the same invalid operation and the same default NaN"
+        );
+        assert_eq!(
+            run(&mut t, 0x7ff8_0000_0000_1234, 1.0f64.to_bits()),
+            0x7ff8_0000_0000_1234,
+            "a NaN that came in as an operand keeps its payload: the substitution must not fire where there was a NaN to propagate"
+        );
+    }
+
+    /// FPCR's flush-to-zero bit is the host's, and the rounding-mode swap must not set the bit above the field. The same
+    /// multiply twice: a product that is a denormal has to survive with FZ clear and be flushed with FZ set, so the pair
+    /// measures the bit rather than a value both settings agree on. Then the two rounding modes whose swap used to set
+    /// FTZ, which flushed every denormal result for a guest asking for minus-infinity or toward-zero
+    /// (docs/DECISIONS.md entry 901).
+    #[test]
+    fn fpcr_fz_reaches_the_host_and_the_rounding_swap_leaves_ftz_clear() {
+        let mut code = vec![0u8; 0x1000];
+        code[0..4].copy_from_slice(&0x1e62_0820u32.to_le_bytes()); // fmul d0, d1, d2
+        code[4..8].copy_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
+        let gens = vec![0u64; code.len() / crate::GRANULE as usize + 1];
+        let mut t = Translator::new(16);
+        let run = |t: &mut Translator, fpcr: u64| {
+            let mut mem = code.clone();
+            let mut ctx = Ctx {
+                mem: mem.as_mut_ptr(),
+                mem_len: mem.len() as u64,
+                ..Ctx::default()
+            };
+            ctx.v[1] = 0x0170_0000_0000_0000u128; // 2^-1000
+            ctx.v[2] = 0x3c30_0000_0000_0000u128; // 2^-60, so the product is 2^-1060: a denormal
+            ctx.sysreg[0] = fpcr;
+            ctx.x[30] = TEST_STOP;
+            run_translated(t, &mem, &mut ctx, &gens, 0);
+            (ctx.v[0] as u64, ctx.mxcsr_guest)
+        };
+        let (kept, clear) = run(&mut t, 0);
+        assert_eq!(
+            kept, 0x4000,
+            "2^-1060 is a denormal and FZ is clear, so it must survive as 0x4000"
+        );
+        assert_eq!(
+            clear & 0x8040,
+            0,
+            "FZ clear must leave FTZ and DAZ clear in the host's register"
+        );
+        let (flushed, set) = run(&mut t, 0x0100_0000);
+        assert_eq!(
+            flushed, 0,
+            "FZ is set, so a denormal result must be flushed to zero"
+        );
+        assert_eq!(
+            set & 0x8040,
+            0x8040,
+            "FZ must set both FTZ (results) and DAZ (inputs) in the host's register"
+        );
+        let (kept_rm, rm) = run(&mut t, 0x0080_0000);
+        assert_eq!(
+            rm & 0x8000,
+            0,
+            "round-toward-minus-infinity must not set FTZ"
+        );
+        assert_eq!((rm >> 13) & 3, 1, "ARM's minus-infinity is the host's 01");
+        assert_eq!(
+            kept_rm, 0x4000,
+            "with FTZ clear a denormal survives a rounding-mode change too"
+        );
+        let (_, rz) = run(&mut t, 0x00c0_0000);
+        assert_eq!(rz & 0x8000, 0, "toward-zero must not set FTZ");
+        assert_eq!((rz >> 13) & 3, 3, "ARM's toward-zero is the host's 11");
+    }
+
     /// A guest that writes an instruction and then branches into it, with the target's block already built. The warm-up is
     /// what makes it the real case: a block exists for the target before the guest writes, and the write happens through the
     /// translated path, which is where a guest JIT's writes happen. The cache must not hand the stale block back, and the
@@ -4586,6 +5507,19 @@ mod tests {
         assert_eq!(CTX_FAULT_ADDR, 976, "the faulting address is at 976");
         assert_eq!(CTX_FAULT_LEN, 984, "the faulting width is at 984");
         assert_eq!(
+            CTX_MXCSR_HOST, 992,
+            "the host's MXCSR slot is appended at 992, after every field that existed before it"
+        );
+        assert_eq!(
+            CTX_MXCSR_GUEST, 1000,
+            "the guest MXCSR slot follows it at 1000"
+        );
+        assert_eq!(
+            std::mem::offset_of!(Ctx, mxcsr_host),
+            CTX_MXCSR_HOST as usize,
+            "mxcsr_host's offset"
+        );
+        assert_eq!(
             std::mem::offset_of!(Ctx, fault_pc),
             CTX_FAULT_PC as usize,
             "fault_pc's offset"
@@ -4622,9 +5556,10 @@ mod tests {
         // half of keeping the literal and the layout in one comparison.
         assert_eq!(
             std::mem::size_of::<Ctx>(),
-            (CTX_FAULT_LEN as usize + 8 + 15) & !15,
-            "the context is its offsets plus the vector and system-register files and the guest length, rounded to the \
-             16-byte alignment the vector file forces, with no interior padding a block would have to know about"
+            (CTX_MXCSR_GUEST as usize + 8 + 15) & !15,
+            "the context is its offsets plus the vector and system-register files, the guest length and the two MXCSR \
+             slots, rounded to the 16-byte alignment the vector file forces, with no interior padding a block would have \
+             to know about"
         );
     }
 

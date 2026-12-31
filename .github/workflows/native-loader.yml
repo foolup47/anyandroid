@@ -985,6 +985,8 @@ jobs:
       # that differs and one that matches, and the oracle over the committed bytes (docs/DECISIONS.md entry 898).
       - name: The fixture's pins and rebuild legs, one case per leg
         run: bash scripts/ci-log.sh bash scripts/row-fixture-provenance-split.sh
+      - name: The FPC register sync, proved by reading MXCSR back
+        run: bash scripts/ci-log.sh bash scripts/row-fpcr-mxcsr.sh
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once
       # and will be wrong again (docs/DECISIONS.md entry 425).
       - name: The tree the newest entry names, recomputed

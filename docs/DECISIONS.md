@@ -42845,3 +42845,199 @@ translator_accepted 2583493
 Executable tree: `ed553373ca2d312e` over 1228 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 902. The FP two-source family: four arithmetic forms with ARM's NaN rule, the rounding-mode and flush-to-zero sync, the default NaN, the FPSR write, the literal load, and the 32-bit move halves
+
+**1. What the cut adds.** `ldr` literal (mask `0x3b00_0000`, value `0x1800_0000`, four width and register combinations read
+out of the `opc` and `V` bits, through `guest_address` so the read is bounds-checked); `fmov s(t), w(s)` and `fmov w(d), s(t)`
+(`0x1e27_0000` and `0x1e26_0000`); and `fadd`, `fsub`, `fmul`, `fdiv` at both widths, the two-source arithmetic family (mask `0xff20_fc00`, the type in bit 22,
+one SSE2 instruction per width). Every single-precision FP block loads its operands through the `fmov` halves, and every block
+that reads a constant out of its own text begins with the literal load, so without these forms a fixture measures its own
+refusals rather than the translator: b4b's twenty cases refused at their first instruction.
+
+**2. The rule a later reader cannot reconstruct from the diff.** ARM propagates an input NaN through these four operations:
+the result is that NaN, quieted, with its payload kept. The priority is the architecture's, and it is the whole of the rule:
+a signaling NaN outranks a quiet one, and the first operand outranks the second within each kind. So the sequence is quiet
+NaN of the second operand, quiet NaN of the first, signaling NaN of the second, signaling NaN of the first, each selected over
+the arithmetic result in that order, with the quiet bit set once at the end rather than per operand. Setting the quiet bit at
+the end is what lets one sequence serve both kinds of NaN: the operands are selected as they are, and a signaling operand
+contributes only its payload while the quiet bit comes from the arithmetic result the select is masking.
+
+SSE2 does none of this. `addsd` and its three siblings return their own default quiet NaN for a NaN input, and x86's own
+ordering is not ARM's. The rule is therefore built from an unordered compare and a bitwise select, not from the instruction.
+
+**3. The case that proves it.** `case_add_snan` in b4 takes a quiet NaN of payload 1 and a signaling NaN of payload 2 and
+expects payload 2, which is the fixture's own comment: "the signaling operand is quieted and wins, so the payload has to be
+the sNaN's". Three earlier versions of this rule each answered something else and each was caught by that one case: the
+quiet NaN (wrong priority), both payloads OR-ed together (`0x7ff8000000000003`, the shape of a select written as a union
+rather than a choice), and the arithmetic result itself. The case is worth its own paragraph because it is the only case in
+the fixture that separates the priority from the quieting, and because it is where a rule that looked correct three times
+was wrong.
+
+**4. Four defects in the emitters, each a wrong answer that assembled and decoded.** These are recorded because none of them
+is visible in the source as a mistake, and each cost a build:
+
+1. `cmpsd` and `cmpss` read their destination as well as writing it, so "is a NaN" was taken against whatever the mask
+   register held from an earlier case. The operand has to be copied into the destination first and compared with itself.
+2. A select written as `(acc & ~mask) | (value & mask)` leaves its result in the mask register. The first version computed
+   the right value and threw it away, and the symptom was every result reading as the arithmetic result.
+3. The accumulator and a mask must not be the same register: `andnps mask, acc` with mask == acc is `~x & x`, which zeroed
+   every non-NaN result in the fixture.
+4. `psrlq` is group 2 of `66 0F 73`; group 3 is `psrldq`, a byte shift. The wrong group assembles, decodes cleanly, and
+   produces a mask that is simply wrong. It was found by dumping the emitted bytes (`cargo run -p anyandroid-arm64 --example
+   dump -- 0x1e612802`) and reading them in `objdump`, which is the check to make before believing any hand-built sequence.
+
+The second and third are the same mistake twice in different clothes: the register the select writes is as load-bearing as
+the mask it computes, and a sequence that is right on paper is not right until its result is in the register the store reads.
+
+**5. FMAX and FMIN, and the zero-sign rule without a branch.** ARM propagates a NaN through FMAX and FMIN; it is FMAXNM
+and FMINNM that return the non-NaN operand. The record already carried this (`crates/arm64/src/lib.rs:1118`) and the mistake
+was made again in this cut, implemented on the *NM rule and labelled as such; a labelled wrong rule is still a wrong rule, so
+it was taken out and the two forms refused until the rule was right. The rule is the NaN rule of section 2 plus one thing:
+a pair of zeros answers with the sign the operation asks for, `fmax(+0,-0)` is `+0` and `fmin(+0,-0)` is `-0`, where
+`maxsd` and `minsd` return their second operand whenever the two are equal. That needs no compare-and-select on the value and
+no `cmov`: the sign of the answer is the AND of the two sign bits for the maximum and the OR of them for the minimum, its
+value bits are zero, and that is selected over the hardware result where both operands are zeros, with the same `cmpeq`
+masks the NaN rule uses. So the block still has one branch label and it is still the block's own conditional branch.
+
+**6. What this host measured.** At the tip of this branch: b4 `11 case(s) enumerated, 11 agreed, 0 refused a form, 0 both
+faulted, 0 differed`; b4b `20 case(s) enumerated, 20 agreed, 0 refused a form, 0 both faulted, 0 differed`; b1a `85 case(s)
+enumerated, 47 agreed, 38 refused a form, 0 both faulted, 0 differed`; all seventeen fixtures `515 case(s) enumerated, 393
+agreed, 117 refused a form, 5 both faulted, 0 differed`. Zero differed across the corpus is the first time that has been
+true, and the path there is the entry: b1a's differed count ran 18, then 10 after the store width, 4 after the rounding
+sync, 4 with only the flags left after the default NaN, and 0 after the FPSR write. The refusal ratchet moves from 184 to 117 with it, and the reason is the one a reader should check rather than assume: the forms this cut adds stopped refusing, so the count falls because coverage rose. Nothing in the check was loosened - it is the same corpus, the same comparator and the same refusal test - and the number is declared before it is measured, so a later cut that lowers it without adding coverage reds on the way down rather than passing quietly.
+
+**6a. The single-precision zeroing store wrote four bytes into the next vector slot.** Every single-precision FP handler
+stores its four-byte result at `V[rd]+0` and then zeroes the rest of the slot with two eight-byte stores at `+4` and `+12`.
+A vector slot is sixteen bytes, so the store at `+12` ran from `0x1ac` to `0x1b3` and `V[1]` begins at `0x1b0`: four bytes
+of the slot above the destination were cleared by every single-precision result, and a guest that keeps a live value in the
+slot above its accumulator loses it. Nothing in the fixtures was watching that until b1a's `case_fp32_round_div_tiny`, which
+was eighteen differed. The instruction was named by a bisect instrument that builds the case's block at growing instruction
+counts and prints the slots after each: at twelve instructions `v1` is `0x3f800000`, at thirteen - the first `fdiv s0, s1,
+s2` - `v0` is `0x3eaaaaab` and `v1` is zero. The store is `store32` at `+12` in all five places, and the bisect shows `v1`
+surviving through fourteen.
+
+**6b. The rounding-mode swap set FTZ, and FPCR.FZ never reached the host.** ARM's rounding-mode field is ordered
+nearest, plus-infinity, minus-infinity, toward-zero and the host's is nearest, minus-infinity, plus-infinity, toward-zero, so
+the two bits trade places. The swap shifted the whole two-bit field left by one, which put a guest mode of 2 or 3 into the bit
+above the field - MXCSR bit 15, FTZ. The rounding came out right by luck (2 and 3 map to the host's 1 and 3 either way) and
+every denormal result was flushed, which is why five cases disagreed by the whole denormal range rather than by one ulp. It
+was found by printing the MXCSR the block actually ran with, read back by the epilogue's own `stmxcsr`: `0xbfb0` where the
+build should give `0x3f80`. The low bit is masked before the shift now, and FPCR.FZ (bit 24) is mapped to both of the host's
+halves, FTZ for results and DAZ for inputs. No fixture sets FZ, so the proof is a unit test rather than a case: `2^-1000 *
+2^-60` is `2^-1060`, which survives as `0x4000` with FZ clear and is flushed to zero with FZ set, and the two rounding modes
+that used to set FTZ leave it clear with the host's `01` and `11`. Reverting the mask makes that test fail.
+
+**6c. The default NaN, and the comparison that could not match itself.** An invalid operation with no NaN operand answers
+`0x7ff8000000000000` on ARM (`0x7fc00000` at single width), positive and quiet, where the host answers with its own
+indefinite `0xfff8000000000000`. The rule replaces the indefinite, and it is emitted before the propagation selects, because
+those put an operand's own NaN in place whenever one was handed in and this rule must not touch that one. The comparison has
+to be on the bits: `cmpeqsd` against the indefinite is false however exactly the bits match, because the result is a NaN, and
+the first version of the rule measured nothing while looking like it worked. `pcmpeqq` (SSE4.1, the feature `roundsd` and
+`roundss` already require) is the comparison. The test is 0/0 and inf/inf giving the default NaN with a NaN operand's payload
+left alone, and swapping the comparison back makes it fail.
+
+**6d. Open item: a block that needs 4.3 KB of host code.** The three rules above are per instruction - the NaN propagation,
+the zero-sign rule and the default NaN - and one b1a case's block reached 4338 bytes, past the runner's one-page code buffer,
+so that case stopped being measurable and the row reported no summary rather than a count. The buffer is sixteen pages now,
+mapped once per thread and reused, with the runaway assertion still live. That is the right call for this cut and it is not
+the right answer for the emitter: 4.3 KB of host code for one guest case is a fact about how much code each rule costs, and
+it will matter when the 10x bar is measured rather than before. The alternative considered and not taken is ending a block
+at a byte budget in the builder, which would change block boundaries for every case in the corpus and needs its own
+measurement.
+
+**6e. Writing FPSR clears the host's accumulated flags.** The last four cases were not a flag-rule defect. MXCSR accumulates
+its exception bits across a block and the translated path ORs them into FPSR after every FP operation, so a guest that wrote
+FPSR to zero and then ran one exact operation read back the flags of the operations it had just cleared: every one of the
+four reported more flags than the interpreter, never fewer. `msr fpsr` now clears MXCSR's six exception bits and keeps its
+control bits. The one sentence a reader needs is this: clearing FPSR in the guest has to clear the host's accumulated
+exception bits, or the next operation reports flags that belong to operations the guest has forgotten - and a guest clears
+FPSR at every function entry, so this is not a corner.
+
+The rule was checked against the architecture before anything was called an oracle defect, as the port was asked to do, and
+it came out right: the interpreter's mapping is IE to IOC, ZE to DZC, OE to OFC, UE to UFC and PE to IXC, with overflow and
+underflow both carrying IXC and underflow raised only where the result is tiny and inexact. So the defect was host state
+rather than a rounding rule, and no oracle defect is named here.
+
+**6f. What this cut carries besides the rule: a formatting pass, and one suppression with a debt.** The branch was not
+rustfmt-clean, and the gate runs `cargo fmt --all -- --check` second, so this cut carries the formatter's output as well as
+its own changes: `cargo fmt --all` alone produced 242 lines added and 44 deleted, measured on the branch before it was rebuilt onto main. A reader looking at a diff that large needs the
+map rather than the total. `crates/arm64/examples/bisect.rs` is format-only. The other four files are a formatting pass plus
+one named change each: `crates/arm64/examples/mxcsr.rs` reads the host's MXCSR with `stmxcsr` through inline assembly
+because `_mm_getcsr` is deprecated, and it prints the same two values it printed before; `crates/arm64/examples/trace.rs`
+iterates over the register arrays instead of indexing them, which is `clippy::needless_range_loop`; `crates/arm64/src/block.rs`
+builds `Ctx` with a struct literal in the two new tests, which is `clippy::field_reassign_with_default`; and
+`crates/arm64/src/emit.rs` carries one `#[allow(clippy::items_after_test_module)]`. That last one is a suppression rather
+than a fix and it is recorded as a debt: the SSE section sits after the tests module because entries 899 and 900 appended it
+there one family at a time, moving 155 lines of tests is churn this cut does not need on top of a formatting pass, and the
+underlying order is a candidate for a tidy-up cut of its own where moving the module is the only thing the diff does.
+
+**6g. A coverage hole found by trying to close one.** The sp sweep covers every form the builder's table declares, by
+design, and this cut's forms joined it. The first thing they did was expose that the sweep's harness compares x0 to x7 and
+nzcv - eight general registers and the flags - so an FP case, whose subject is a vector register, would have been a row of
+apparent coverage that measured no lane at all. Two of the forms also cannot run there: `ldr_literal` reads an address its
+encoding fixes rather than one the fixture maps, and its case faults in the oracle instead of being recorded as a fault,
+which the oracle has no path for. So the sweep's corpus does not grow in this cut. The generator names the exclusion rather
+than skipping silently - the FP forms and `ldr_literal`, with the reason in the code - and the two things that would make
+them measurable - a fault path and a lane comparison - belong to the cut that adds them, together, because either alone
+leaves the cases decoration. This is recorded because the assumption was wrong for a whole class of form rather than for one case, and
+because the hole was found by a row doing exactly what it exists for.
+
+**6i. The form count moved 127 to 156, and thirteen supersession declarations expired on it.** The p0 histogram prints the
+number of forms the builder's table declares, so a cut that adds forms moves a number inside a line that thirteen
+supersession declarations quoted whole:
+
+```
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 156 top10 3907 (94.600%)
+```
+
+That is this cut's coverage growth in one number - the four families took the table from 127 forms to 156 - and it is also
+the clearest evidence the supersession mechanism has a fault of its own: a declaration that matches a whole line
+containing a count which moves with coverage expires every time coverage grows. All thirteen now name this entry as their
+successor and quote the line above, which is a correction and not a fix. The fix is for a declaration to name the row and a
+stable token from the line - the row's name and the field, not the sentence with its numbers - so that adding forms does
+not invalidate thirteen declarations at once. That is its own small cut, queued behind the one that adds the oracle's fault
+path and the lane comparison, and it is cheaper than the cycle it has now cost three times.
+
+The form count is the count the builder's table declares, so it is the same on either platform, and the line's measured
+numbers come from the same fixture there; the row that prints it runs only in the Linux job, though, so the platform claim
+rests on reading the row and not on a Windows log anyone has seen.
+
+**7. The diff, as files and line counts.** The diff is taken against 0bbc9d7, which is main and the commit this cut sits on: `.github/workflows/native-loader.yml` 2 added, 0 deleted; `crates/arm64/examples/bisect.rs` 41 added, 0 deleted; `crates/arm64/examples/dump.rs` 15 added, 0 deleted; `crates/arm64/examples/dumpblock.rs` 15 added, 0 deleted; `crates/arm64/examples/mxcsr.rs` 71 added, 0 deleted; `crates/arm64/examples/trace.rs` 61 added, 0 deleted; `crates/arm64/src/block.rs` 948 added, 13 deleted; `crates/arm64/src/emit.rs` 276 added, 0 deleted; `docs/DECISIONS.md` 196 added, 0 deleted; `scripts/arm64-refusal-unnamed.txt` 1 added, 1 deleted; `scripts/arm64-sp-sweep-gen.py` 62 added, 4 deleted; `scripts/entry-block-supersessions.txt` 13 added, 13 deleted; `scripts/gate.sh` 2 added, 0 deleted; `scripts/row-fpcr-mxcsr.sh` 44 added, 0 deleted. That is all 14 file(s).
+
+**6h. What this tree's evidence is, and what it is not.** Main's `ci` run at 0bbc9d7 was cancelled, and the same tree has a
+green `ci` run on `gate/901` (52924690672). A cancellation is an absence of a verdict rather than a pass, so this cut does not
+claim one: what it claims is the gate-branch run, which is real evidence at this tree because the tree is what the gate
+measures, and the gap is in the run list rather than in the coverage.
+
+**What this entry does not establish.** That FPCR's exception enables are modelled: the flags an operation raises are now
+ported and compared, but whether a guest can trap on them - the FPCR trap enable bits and the exception a synchronous FP trap
+delivers - is not, and nothing in this corpus asks. That the FPSR write is the only place host state can leak into a guest's
+flags: it is the only one this cut found by reading every path that reads MXCSR, and a later rule that reads MXCSR for
+another purpose has to make the same argument. That b1a's convert, round and compare family is covered: it refuses.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 156
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2612948
+drift_net +7641
+drift_over 19288
+drift_under 11647
+form_covered 156
+form_forms 27
+object_covered 2612948
+object_percent 82.570
+object_rows 156
+object_words 3164528
+pair_agreed 393
+pair_differed 0
+pair_enumerated 515
+pair_faulted 5
+pair_floor 4
+pair_refused 117
+translator_accepted 2605307
+<!-- /entry-figures -->
+Executable tree: `506e294c0bc26a90` over 1234 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

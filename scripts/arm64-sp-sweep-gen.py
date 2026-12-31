@@ -31,6 +31,27 @@ LABEL = {RD: "Rd", RN: "Rn", RM: "Rm"}
 # is no longer `nop`, and the generator now refuses the table rather than emitting it. The HINT words joined the table in
 # entry 665 and are the first fieldless forms the sweep has had to skip for that reason alone.
 SKIP = {"b", "b_cond", "ret", "bl", "br_reg", "blr_reg", "cbz_w", "cbnz_w", "cbz_x", "cbnz_x", "nop", "yield", "bti", "paciasp", "autiasp"}
+# The floating-point forms are not the sweep's subject, and naming them here rather than skipping them silently is the point:
+# this row sweeps register 31 in a form's fields to ask whether the stack pointer is refused where the table says it may
+# appear, and an FP form's fields are vector registers - Rd, Rn and Rm at 31 name V31, not SP - so a case built from one
+# exercises nothing this row is about. They joined the table with entry 902 and the first thing they exposed is that the
+# sweep compares x0-x7 and nzcv: an FP case would have been a row of apparent coverage measuring no lane at all. The fault
+# path for a form whose case reads an address the fixture does not map, and the lane comparison, belong to the cut that
+# adds them, which is not this one (docs/DECISIONS.md entry 902).
+FP_FORMS = {
+    "fadd_fp", "fsub_fp", "fmul_fp", "fdiv_fp", "fmax_fp", "fmin_fp",
+    "fmov_s_from_w", "fmov_w_from_s", "fcmp", "fcsel",
+    "fcvt_s_from_d", "fcvt_d_from_s",
+    "fcvtzs_w_from_d", "fcvtzu_w_from_d", "fcvtzs_x_from_d", "fcvtzu_x_from_d",
+    "frintn", "frintp", "frintm", "frintz", "frintx", "frinti",
+    "fsqrt_d", "fsqrt_s",
+    "scvtf_s_from_int", "ucvtf_s_from_int", "scvtf_d_from_int", "ucvtf_d_from_int",
+    # `ldr_literal` reads an address the encoding fixes, not one this fixture maps: its case is the first to fault in the
+    # oracle rather than be recorded as a fault, and the fault path belongs with the lane comparison in the cut that adds
+    # them (docs/DECISIONS.md entry 902).
+    "ldr_literal",
+}
+
 # `fmov` between a GPR and a vector keeps its opcode in bits 20:16, so poking that field builds a different instruction
 # rather than moving a register: the mask match below fails by construction and there is no field there to sweep. The two
 # rows also declare no fields, because the interpreter refuses register 31 in both positions for them (docs/DECISIONS.md
@@ -67,6 +88,33 @@ NOT_A_REGISTER = {
     # generator says so itself when the mask is asked to tolerate it - `sshll_s with Rm = 31 is no longer that form
     # (0x0f1fa400)` - and the rows declare RD | RN for that reason (docs/DECISIONS.md entry 888).
     "sshll_s": {RM},
+    # The single-register floating-point forms carry an opcode or a type in bits 20:16, not a register: `fmov s(t), w(s)`
+    # has 7 there, the converts have 0, the round-to-integral forms have their opcode and `fsqrt` has 3, so a case that set
+    # them to 31 would build a different instruction rather than move a register. The generator says so itself -
+    # `fmov_s_from_w with Rm = 31 is no longer that form (0x1e3f0000)` - and the rows declare RD | RN for that reason
+    # (docs/DECISIONS.md entry 902).
+    # `fcmp` has no destination: bits 4:0 are the second operand and the zero-form selector, so the sweep pokes Rm only.
+    "fcmp": {RD},
+    "fmov_s_from_w": {RM},
+    "fmov_w_from_s": {RM},
+    "fcvt_s_from_d": {RM},
+    "fcvt_d_from_s": {RM},
+    "fcvtzs_w_from_d": {RM},
+    "fcvtzu_w_from_d": {RM},
+    "fcvtzs_x_from_d": {RM},
+    "fcvtzu_x_from_d": {RM},
+    "frintn": {RM},
+    "frintp": {RM},
+    "frintm": {RM},
+    "frintz": {RM},
+    "frintx": {RM},
+    "frinti": {RM},
+    "fsqrt_d": {RM},
+    "fsqrt_s": {RM},
+    "scvtf_s_from_int": {RM},
+    "ucvtf_s_from_int": {RM},
+    "scvtf_d_from_int": {RM},
+    "ucvtf_d_from_int": {RM},
     # addv writes a scalar and its bits 20:16 are part of the opcode, so sweeping Rm there would emit a word that is not
     # this form at all (docs/DECISIONS.md entry 890).
     "addv_s": {RM},
@@ -130,6 +178,16 @@ NOT_A_REGISTER = {
 }
 
 
+def mov_x13(value):
+    """`mov x13, #value` as the assembler will take it: a plain mov encodes a 16-bit immediate or a bitmask, and the corpus
+    outgrew both - 305 cases put a case's scratch offset at 65,792, which `mov` cannot carry and the assembler rejects as
+    "expected compatible register or logical immediate". A value that does not fit goes in as movz plus movk, which is exact
+    for every 32-bit constant and keeps the corpus able to grow (docs/DECISIONS.md entry 902)."""
+    if value < 0x10000:
+        return ["    mov x13, #%d" % value]
+    return ["    movz x13, #%d" % (value & 0xFFFF), "    movk x13, #%d, lsl #16" % ((value >> 16) & 0xFFFF)]
+
+
 def main(argv):
     # `--pairs` prints the (form, field) pairs this table implies, so the row can require its case set to contain every
     # one of them by name rather than trusting a count (docs/DECISIONS.md entry 636).
@@ -163,7 +221,7 @@ def main(argv):
         for bit, token in ((RD, "RD"), (RN, "RN"), (RM, "RM")):
             if token in [t.strip() for t in re.split(r"[|]", fields)]:
                 declared |= bit
-        if name in SKIP:
+        if name in SKIP or name in FP_FORMS:
             continue
         for bit, shift in SHIFT.items():
             # A field that is not a register is skipped before the mask is tested: poking it builds a different
@@ -237,7 +295,7 @@ def main(argv):
             # A case's slot in `out` is 72 bytes, and past 56 cases 72 * k no longer fits an ADD immediate: the offset goes
         # through a register so the generator does not have to cap the corpus at a size that happens to assemble
         # (docs/DECISIONS.md entry 673).
-        "    mov x13, #%d" % (72 * k),
+        *mov_x13(72 * k),
         "    add x12, x12, x13",
             # Every register the word could name as a base has to hold a mapped address, or a case faults instead of
             # comparing: the input table carries offsets and each one is turned into an address inside the arena.
@@ -245,11 +303,11 @@ def main(argv):
             "    ldp x2, x3, [x9, #16]",
             "    ldp x4, x5, [x9, #32]",
             "    ldp x6, x7, [x9, #48]",
-            "    mov x13, #%d" % (256 * (k + 1)),
+            *mov_x13(256 * (k + 1)),
             "    add x13, x11, x13",
             "    mov sp, x13",
             "    .inst 0x%08x" % word,
-            "    mov x13, #%d" % (256 * (k + 1)),
+            *mov_x13(256 * (k + 1)),
             "    add x13, x11, x13",
             "    mov sp, x13",
             "    mrs x10, nzcv",
