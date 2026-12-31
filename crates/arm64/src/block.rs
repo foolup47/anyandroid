@@ -1301,6 +1301,21 @@ fn accumulate_fpsr(a: &mut Asm) {
     emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
     emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
     emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+    // FPCR.FZ set and the host reporting underflow means the result was tiny and the host flushed it, which sets the
+    // host's precision bit too. The architecture does not signal inexact for a result it flushes, so the inexact bit is
+    // cleared before the flags are OR-ed in, and only in that case: a tiny inexact result with the bit clear carries both
+    // (docs/DECISIONS.md entry 911). No branch, because the block's one label belongs to the guest's own conditional.
+    emit::load(&mut a.bytes, Reg::RDX, Reg::RSI, CTX_SYSREG);
+    emit::shr_imm(&mut a.bytes, Reg::RDX, 24);
+    emit::mov_imm64(&mut a.bytes, Reg::RCX, 1);
+    emit::and_reg(&mut a.bytes, Reg::RDX, Reg::RCX);
+    emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+    emit::shr_imm(&mut a.bytes, Reg::RCX, 3);
+    emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+    emit::shl_imm(&mut a.bytes, Reg::RCX, 4);
+    emit::mov_imm64(&mut a.bytes, Reg::RDX, u64::MAX);
+    emit::xor_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+    emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
     emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_SYSREG + SYSREG_FPSR);
     emit::or_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
     emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + SYSREG_FPSR, Reg::RCX);

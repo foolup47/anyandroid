@@ -211,6 +211,43 @@ case_mul_exact_small_s:
     mrs x1, fpsr
     ret
 
+// FPCR.FZ set, single width: the smallest normal times 0.5f is a denormal result, and the architecture writes zero with
+// underflow rather than the denormal. Paired with `case_mul_exact_small_s`, which is the same product with the bit clear
+// and answers 0x00400000 with nothing raised. The interpreter ignored this bit while the translated code honoured it, so
+// the two sides of the pair row disagreed the moment a case set it (docs/DECISIONS.md entry 906).
+// compare: x0 x1
+case_mul_fz_s:
+    movz x9, #0x0100, lsl #16
+    msr fpcr, x9
+    movz w9, #0x0080
+    lsl w9, w9, #16
+    fmov s0, w9
+    movz w9, #0x3f00
+    lsl w9, w9, #16
+    fmov s1, w9
+    fmul s2, s0, s1
+    fmov w0, s2
+    mrs x1, fpsr
+    msr fpcr, xzr
+    ret
+
+// The same rule at double width: the smallest normal times 0.5 is 0x0008000000000000, and with the bit set it is zero
+// with underflow and not inexact. The emitted path used to report both, because it read the host's underflow and precision
+// bits straight into FPSR (docs/DECISIONS.md entry 907).
+// compare: x0 x1
+case_mul_fz_d:
+    movz x9, #0x0100, lsl #16
+    msr fpcr, x9
+    movz x9, #0x0010, lsl #48
+    fmov d0, x9
+    movz x9, #0x3fe0, lsl #48
+    fmov d1, x9
+    fmul d2, d0, d1
+    fmov x0, d2
+    mrs x1, fpsr
+    msr fpcr, xzr
+    ret
+
     .align 3
 lit_one_s:
     AA_DATA b4_1

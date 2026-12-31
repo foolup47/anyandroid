@@ -43452,3 +43452,97 @@ translator_accepted 2618531
 Executable tree: `56281309406561b3` over 1234 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 911. FPCR.FZ on both sides at once: the interpreter reads the bit, and the emitted path carries no inexact for a result it flushed
+
+**1. What the cut adds.** Two changes that are one cut because the pair row reads both sides at once. The interpreter now
+reads FPCR.FZ, bit 24, and applies it to the four arithmetic forms at both widths: a denormal input reads as a zero of the
+same sign with the input-denormal bit set, and a denormal result is written as a zero with underflow set and inexact
+cleared. And the emitted code's flag accumulation clears the inexact bit when the guest asked for flush-to-zero and the host
+reported underflow, which is the case where the host flushed a tiny result. Before this the interpreter read only the
+rounding-mode field, bits 22 and 23, and stored the rest, so the bit did nothing there; entry 902 had mapped it to the
+host's FTZ and DAZ on the translated side, so the two sides disagreed the first time anything set it.
+
+**2. Why one cut and not two, which is the structural part.** The pair row compares both sides at once, so a cut that fixes
+one side of a comparison cannot land alone when the only measurement is the comparison: the interpreter fix without the
+emitted fix reds the row on the double case, and the emitted fix without the interpreter fix reds it on the single one. Each
+side was written and measured as its own change, and the entry keeps a section per side rather than a history of two cuts,
+because the tree has one measurement and it was red until both were in.
+
+**3. Why the divergence was invisible, and what it means that it was.** Nothing in the tree sets FPCR.FZ. No fixture did, so
+no golden held an answer for it, the pair row had nothing to compare, and both sides stayed silent for the whole time they
+disagreed. The interpreter is the reference every translator case is judged against, so a bit it ignores is not a limit in
+one implementation: it makes the oracle wrong for every future case that sets the bit. That is why this cut comes before the
+next coverage cut rather than after it.
+
+**4. The rule a later reader cannot reconstruct from the diff.** With FZ set, underflow is signalled for a result that is
+tiny before rounding, whether or not the result was exact, and inexact is not signalled for a result that is flushed: the
+smallest normal times 0.3 gives 0x8 and not 0x18, where the same product with the bit clear gives 0x18 and the denormal. On
+the emitted side the clear is conditional twice over - only when FPCR.FZ is set, and only when the host reported underflow -
+and the mask is built without a branch, because the block's one label belongs to the guest's own conditional instruction. A
+version that cleared inexact whenever underflow appeared would pass the case this cut adds and fail the control that entry
+905 already had.
+
+**5. The cases that prove it, and the runs that fail when either side is reverted.** `case_mul_fz_s` and `case_mul_fz_d`
+join b4 - the smallest single and double normal times 0.5 with the bit set, returning the result and FPSR - against
+`case_mul_exact_small_s`, which is the single product with the bit clear. With the interpreter reverted the row reds and
+names the single case; with the emitted clear reverted it names the double one. The oracle's own lines for the two are
+`case_mul_fz_s 0000000000000000 0000000000000008 3ff0000000000000 4008000000000000 0000000000000001 8000000000000000 7ff0000000000000 3fd5555555555555 nzcv=0`
+and
+`case_mul_fz_d 0000000000000000 0000000000000008 3ff0000000000000 4008000000000000 0000000000000001 8000000000000000 7ff0000000000000 3fd5555555555555 nzcv=0`,
+ten fields each, the result in x0, FPSR in x1 and the eight operand slots. With the interpreter reverted the single case
+comes back with result `0000000000400000` and FPSR `0000000000000000` where the oracle has `0000000000000000` and
+`0000000000000008`, which was the translator's answer too; with the emitted clear reverted the pair row reports
+`pair case_mul_fz_d: DIFFERED: x1: interpreter 0x8, translated 0x18`, where both values are measured and only one flag
+differs. Both of those are the reverted run's output and not something a gate log prints, so they are stated rather than
+quoted.
+
+**6. What this host measured.** b4: 20 case(s) enumerated, 20 declared, 20 compared, 0 with flags compared, 0 written but
+undeclared, and every case agrees with the oracle. The pair row over all 17 fixtures with a case corpus: 596 enumerated, 473
+agreed, 117 refused, 6 both faulted, 0 differed, and 117 unnamed refusals, which is its declared count and the count this
+tree measures rather than the one carried from an older base. The sweep agrees on all 310 cases in all three orders, the
+arm-row reconciliation reads 158 declared and 158 observed, and the crate tests report 64 passed, which is the number the row prints. `cargo fmt --all --check`
+and `clippy --all -D warnings` are clean.
+
+**7. The diff, as files and line counts.** The diff is taken against ce836496cef2ac433e8689a760319e69b97b0c77, which is 910 and the commit this cut sits on: `crates/arm64/src/block.rs` 15 added, 0 deleted; `crates/arm64/src/lib.rs` 63 added, 7 deleted; `docs/DECISIONS.md` 94 added, 0 deleted; `fixtures/arm64/b4/cases.s` 37 added, 0 deleted; `fixtures/arm64/b4/prebuilt/cases.syms` 24 added, 22 deleted; `fixtures/arm64/b4/prebuilt/cases.text` binary,; `fixtures/arm64/b4/prebuilt/oracle.txt` 2 added, 0 deleted; `fixtures/arm64/b4/prebuilt/pins.txt` 4 added, 4 deleted. That is all 8 file(s).
+
+**What this entry does not establish.** The input side of the rule on the translated path. A denormal input with FZ set is
+read as zero and raises the input-denormal bit, and the interpreter does that; the emitted path gets the value right because
+it sets the host's DAZ, and it never raises the flag. The bit cannot be mapped off the host: with DAZ clear the host's
+mxcsr moves from `0x1f80` to `0x1f82`, the denormal flag set and the result `0x00000001`, while with DAZ set the register
+does not move at all - `0x9fc0` before and after, no flag, result `0x00000000`. Those are the values the mxcsr example
+reports on this host with all six exceptions masked, given here as values rather than as a quotation: the row at this tree
+prints its rounding-mode lines, not this probe's.
+
+So the input side needs the operand tested before the operation rather than a host flag read after it, and that is its own
+cut with its own cost. `case_mul_dazin_s` therefore is not in this cut's corpus: it has never passed on both sides, and a
+declaration covers a disagreement between two values that are both measured, so declaring it would be the escape hatch that
+rule exists to close. It arrives with the cut that implements the input side.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 158
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2613917
+drift_net -4614
+drift_over 19288
+drift_under 23902
+form_covered 158
+form_forms 30
+object_covered 2613917
+object_percent 82.601
+object_rows 158
+object_words 3164528
+pair_agreed 473
+pair_differed 0
+pair_enumerated 596
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+translator_accepted 2618531
+<!-- /entry-figures -->
+
+Executable tree: `f87ce791a7a6133d` over 1234 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

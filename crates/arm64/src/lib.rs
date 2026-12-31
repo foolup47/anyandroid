@@ -416,6 +416,51 @@ impl Machine {
     /// A double multiply, with underflow and inexact for a tiny result. The error of the product is exact from one
     /// fused multiply-add, so a subnormal result that is exact keeps both flags clear and a subnormal result that
     /// is not sets them (docs/DECISIONS.md entry 226).
+    /// FPCR.FZ, bit 24: the architecture's flush-to-zero. When it is set, a denormal input is read as a zero of the same
+    /// sign and a denormal result is written as a zero, with the input-denormal and underflow cumulative bits the
+    /// architecture asks for. The translated code has honoured this bit since entry 902, which maps it to the host's FTZ
+    /// and DAZ; the interpreter read only the rounding-mode field and ignored it, so it was the wrong side of that
+    /// divergence and the oracle it feeds was wrong with it (docs/DECISIONS.md entry 911).
+    fn fz(&self) -> bool {
+        self.fpcr & (1 << 24) != 0
+    }
+
+    /// A denormal input under FPCR.FZ reads as zero, and the input-denormal bit says so.
+    fn fz_in_f64(&mut self, x: f64) -> f64 {
+        if self.fz() && x != 0.0 && x.abs() < f64::MIN_POSITIVE {
+            self.fpsr |= 0x80;
+            return if x.is_sign_negative() { -0.0 } else { 0.0 };
+        }
+        x
+    }
+
+    fn fz_in_f32(&mut self, x: f32) -> f32 {
+        if self.fz() && x != 0.0 && x.abs() < f32::MIN_POSITIVE {
+            self.fpsr |= 0x80;
+            return if x.is_sign_negative() { -0.0 } else { 0.0 };
+        }
+        x
+    }
+
+    /// A denormal result under FPCR.FZ is written as zero and raises underflow, and it does not raise inexact: the
+    /// architecture signals underflow for a result that is tiny before rounding, and the oracle answers 0x8 rather than
+    /// 0x18 for a tiny inexact product with the bit set (docs/DECISIONS.md entry 911).
+    fn fz_out_f64(&mut self, r: f64) -> f64 {
+        if self.fz() && r != 0.0 && r.abs() < f64::MIN_POSITIVE {
+            self.fpsr = (self.fpsr & !0x10) | 0x8;
+            return if r.is_sign_negative() { -0.0 } else { 0.0 };
+        }
+        r
+    }
+
+    fn fz_out_f32(&mut self, r: f32) -> f32 {
+        if self.fz() && r != 0.0 && r.abs() < f32::MIN_POSITIVE {
+            self.fpsr = (self.fpsr & !0x10) | 0x8;
+            return if r.is_sign_negative() { -0.0 } else { 0.0 };
+        }
+        r
+    }
+
     fn fp_mul_f64(a: f64, b: f64, rmode: u32, fpsr: &mut u32) -> f64 {
         if a.is_nan() || b.is_nan() {
             return Self::fp_binary_f64(a, b, |x, y| x * y);
@@ -2218,9 +2263,9 @@ impl Machine {
                     return Err(Trap::Unimplemented { pc, word: insn });
                 }
                 let result = if double {
-                    let a = f64::from_bits(self.v[rn] as u64);
-                    let b = f64::from_bits(self.v[rm] as u64);
-                    if opcode == 0b0000 {
+                    let a = self.fz_in_f64(f64::from_bits(self.v[rn] as u64));
+                    let b = self.fz_in_f64(f64::from_bits(self.v[rm] as u64));
+                    let raw = if opcode == 0b0000 {
                         // Multiply carries the underflow and inexact flags for a tiny result. The exact product's
                         // error comes from one fused multiply-add, so an exact subnormal result is told apart
                         // from an inexact one (docs/DECISIONS.md entry 226).
@@ -2246,17 +2291,24 @@ impl Machine {
                             _ => return Err(Trap::Unimplemented { pc, word: insn }),
                         };
                         r.to_bits() as u128
+                    };
+                    // Only the four arithmetic forms flush: FPCR.FZ is a rule about results the operation computed,
+                    // and a move or a maximum is not one of them (docs/DECISIONS.md entry 911).
+                    if opcode <= 0b0011 {
+                        self.fz_out_f64(f64::from_bits(raw as u64)).to_bits() as u128
+                    } else {
+                        raw
                     }
                 } else {
-                    let a = f32::from_bits(self.v[rn] as u32);
-                    let b = f32::from_bits(self.v[rm] as u32);
+                    let a = self.fz_in_f32(f32::from_bits(self.v[rn] as u32));
+                    let b = self.fz_in_f32(f32::from_bits(self.v[rm] as u32));
                     // The four arithmetic forms go through the functions that carry their flags at every rounding mode,
                     // not only the directed ones. The nearest path used to skip them, so a nearest-rounded
                     // single-precision operation that was inexact, tiny or too large raised nothing: 1.0f/3.0f answered
                     // the right quotient with FPSR 0 where the oracle answers 0x10, and the double path has carried those
                     // flags since entry 226. Entry 904 fixed the invalid-operation and divide-by-zero flags on the path
                     // this replaces; this is the rest of the rule (docs/DECISIONS.md entries 904 and 905).
-                    let r = match opcode {
+                    let raw = match opcode {
                         0b0000 => Self::fp_mul_f32(a, b, rmode, &mut self.fpsr),
                         0b0001 => Self::fp_div_f32(a, b, rmode, &mut self.fpsr),
                         0b0010 => Self::fp_add_f32(a, b, false, rmode, &mut self.fpsr),
@@ -2267,7 +2319,11 @@ impl Machine {
                         0b0111 => Self::fp_minnm_f32(a, b),
                         _ => return Err(Trap::Unimplemented { pc, word: insn }),
                     };
-                    r.to_bits() as u128
+                    if opcode <= 0b0011 {
+                        self.fz_out_f32(raw).to_bits() as u128
+                    } else {
+                        raw.to_bits() as u128
+                    }
                 };
                 self.v[rd] = result;
             }
