@@ -43619,3 +43619,78 @@ translator_accepted 2618531
 Executable tree: `b865da2afc67a1ca` over 1235 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 913. The skip label: the input-denormal gate is a jump, and what the branchless version cost while it was in the tree
+
+**1. What the cut adds.** A third forward-jump target in the block assembler. The block already had two - the guest's own
+conditional branch and the fault stub every bounds check jumps to - and this one is for a sequence the emitted code can skip
+when a runtime bit says it need not run. The input-denormal test from entry 912 is the first user: it is now gated on
+FPCR.FZ with a load, a test and a jump, instead of being executed on every floating-point operation and multiplied by zero.
+
+**2. Why this had to be an assembler change and not a rule change.** `Asm` records a placeholder's offset and fills it when
+its label binds; the branch and the fault stub each have their own list because a single list would let a `cbz` and a bounds
+check land on the same address (docs/DECISIONS.md entry 679). The skip list is the same idea a third time, with one
+difference that the code has to state: a guarded sequence that ends where the epilogue begins binds its target on the same
+byte the branch's label does, so the skip target fills its placeholders without claiming the byte. Claiming it panicked the
+first time this ran.
+
+**3. What the branchless version cost while it was in the tree, and for how long.** One cut, entry 912. It emitted the
+input-denormal test and executed it whatever FPCR.FZ said, because the block had no label free to skip it. Measured with
+`crates/arm64/examples/fp_block_size.rs` on one `fmul s2, s0, s1` block, and these are that example's own runs rather than a
+benchmark. The branchless form was 817 bytes, and its timing was 144.1 ns per run over 2,000,000 iterations on a host whose
+identity was not recorded with the number. The gated form is 843 bytes, and on Linux 7.3.4 x86_64, AMD EPYC 9654, one core,
+three runs at 2,000,000 iterations gave 131.0, 130.6 and 130.9 ns per run. The gated figure carries its host and iteration
+count; the branchless one carries its iteration count and not its host, and it is written that way rather than given a rule
+it breaks. The two were taken on different hosts in different sessions, so neither corroborates the other. What the cut
+rests on is the byte count - 26 bytes of code for a guest with FZ clear to skip a test it does not need - and the timing is
+a side observation, recorded with its conditions rather than used as the reason.
+
+So the gate costs 26 bytes of code. What it saves in time is not measurable from these two runs: they are on different
+hosts, so subtracting one from the other would be arithmetic across two machines. The three gated runs above are one session
+on one host, quoted as that and not as a bound.
+
+**4. What the P0 benchmark says, which is nothing, and why that is worth recording.** The same P0 ceiling run before and
+after, `des3-crypt-ecb` over twenty iterations: median 52370 ns and 78.86M guest instructions per second for the branchless
+tree, 52420 ns and 78.79M for this one. The difference is inside the run-to-run spread, and the reason is not that the change
+is free - it is that this workload is integer crypto and never executes a floating-point block at all. A P0 figure quoted as
+evidence for or against this cut would be a figure about a path the workload does not take.
+
+**5. What this host measured for correctness.** b4: 21 case(s) enumerated, 21 declared, 21 compared, 0 with flags compared,
+0 written but undeclared, and every case agrees with the oracle - which is the check that a gate cannot change an answer.
+The pair row: 597 enumerated, 474 agreed, 117 refused, 6 both faulted, 0 differed, 117 unnamed refusals matching the
+declaration. The sweep agrees on all 310 cases in all three orders, the arm-row reconciliation reads 158 declared and 158
+observed, and the crate tests report 64 passed, which is the number the row prints. `cargo fmt --all --check` and `clippy --all -D warnings` are clean.
+
+**6. The diff, as files and line counts.** The diff is taken against d24b8e4e8480c5539a6aaa69f74d7e887a9535af, which is 912 and the commit this cut sits on: `crates/arm64/examples/fp_block_size.rs` 47 added, 0 deleted; `crates/arm64/src/block.rs` 29 added, 0 deleted; `docs/DECISIONS.md` 75 added, 0 deleted. That is all 3 file(s).
+
+**What this entry does not establish.** What this costs on a real guest. The micro measures one block of one instruction and
+the P0 workload has no floating point, so the figure a performance decision wants - the cost per floating-point operation in
+a workload that has them - is not in this cut. Nor that a second skip target is enough: a block that needed two guarded
+sequences would need a list of them, and this adds one.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 158
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2613917
+drift_net -4614
+drift_over 19288
+drift_under 23902
+form_covered 158
+form_forms 30
+object_covered 2613917
+object_percent 82.601
+object_rows 158
+object_words 3164528
+pair_agreed 474
+pair_differed 0
+pair_enumerated 597
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+translator_accepted 2618531
+<!-- /entry-figures -->
+
+Executable tree: `6e2f984179c64588` over 1236 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

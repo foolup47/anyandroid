@@ -1298,6 +1298,13 @@ fn finish(a: &mut Asm) {
 /// the guest's own conditional, and it is gated on FPCR.FZ so a guest that never sets the bit pays the arithmetic and not a
 /// branch (docs/DECISIONS.md entry 912).
 fn note_input_denormal(a: &mut Asm, rn: u32, rm: u32, wide: bool) {
+    // The gate is a jump, not a mask: FPCR.FZ is a runtime bit, and a guest that never sets it should not run the test at
+    // all. The branchless version that landed first paid 26 instructions on every floating-point operation; this pays one
+    // load, one test and one jump for a guest with the bit clear (docs/DECISIONS.md entry 913).
+    emit::load(&mut a.bytes, Reg::RDX, Reg::RSI, CTX_SYSREG);
+    emit::mov_imm64(&mut a.bytes, Reg::RAX, 1 << 24);
+    emit::test_reg(&mut a.bytes, Reg::RDX, Reg::RAX);
+    a.skip_placeholder(0x4); // E: FZ is clear, so no denormal input is read as zero
     for r in [rn, rm] {
         emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_V + (r as i32) * 16);
         emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
@@ -1339,6 +1346,7 @@ fn note_input_denormal(a: &mut Asm, rn: u32, rm: u32, wide: bool) {
         emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + SYSREG_FPSR, Reg::RAX);
     }
+    a.bind_skip_here();
 }
 
 fn accumulate_fpsr(a: &mut Asm) {
@@ -3536,6 +3544,9 @@ struct Asm {
     /// land on the same address (docs/DECISIONS.md entry 679).
     fault_fixups: Vec<usize>,
     fault_target: Option<usize>,
+    /// The third forward-jump target: a sequence the emitted code skips when a runtime bit says it need not run, which is
+    /// how the input-denormal test is gated on FPCR.FZ (docs/DECISIONS.md entry 913).
+    skip_fixups: Vec<usize>,
     /// Every target a label has been bound to, with the name of the thing that bound it. Two labels bound to one byte is
     /// never intended: 679's first version bound the branch's label after the epilogue and the fault stub started on that
     /// same byte, so a conditional block jumped onto the stub and returned a fault at an address that was inside the
@@ -3558,6 +3569,7 @@ impl Asm {
             label: None,
             fault_fixups: Vec::new(),
             fault_target: None,
+            skip_fixups: Vec::new(),
             bound: Vec::new(),
             stores: 0,
             arm: None,
@@ -3598,6 +3610,23 @@ impl Asm {
         let field = self.bytes.len() + 2;
         emit::jcc_raw(&mut self.bytes, cc, 0);
         self.fault_fixups.push(field);
+    }
+    /// A `jcc rel32` that skips a sequence the emitted code does not have to run, recorded apart from the branch's and
+    /// the fault stub's placeholders for the reason those two are apart from each other.
+    fn skip_placeholder(&mut self, cc: u8) {
+        let field = self.bytes.len() + 2;
+        emit::jcc_raw(&mut self.bytes, cc, 0);
+        self.skip_fixups.push(field);
+    }
+    /// Land the skip here: fill every placeholder that was waiting for it. A skip target may share a byte with another
+    /// label - a guarded sequence that ends where the epilogue begins does exactly that - so this one patches without
+    /// claiming the byte.
+    fn bind_skip_here(&mut self) {
+        let target = self.bytes.len();
+        for field in self.skip_fixups.drain(..) {
+            let rel = target as i64 - (field as i64 + 4);
+            self.bytes[field..field + 4].copy_from_slice(&(rel as i32).to_le_bytes());
+        }
     }
     /// Bind the fault stub's target: the address every bounds check jumps to.
     fn bind_fault_here(&mut self) {
