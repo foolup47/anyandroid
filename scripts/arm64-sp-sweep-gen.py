@@ -35,9 +35,9 @@ SKIP = {"b", "b_cond", "ret", "bl", "br_reg", "blr_reg", "cbz_w", "cbnz_w", "cbz
 # this row sweeps register 31 in a form's fields to ask whether the stack pointer is refused where the table says it may
 # appear, and an FP form's fields are vector registers - Rd, Rn and Rm at 31 name V31, not SP - so a case built from one
 # exercises nothing this row is about. They joined the table with entry 902 and the first thing they exposed is that the
-# sweep compares x0-x7 and nzcv: an FP case would have been a row of apparent coverage measuring no lane at all. The fault
-# path for a form whose case reads an address the fixture does not map, and the lane comparison, belong to the cut that
-# adds them, which is not this one (docs/DECISIONS.md entry 902).
+# sweep compared x0-x7 and nzcv: an FP case would have been a row of apparent coverage measuring no lane at all. Entry 903
+# added the lanes and the oracle's fault path; the forms themselves come back to the corpus in the cut after it, where the
+# widened lanes are the point (docs/DECISIONS.md entries 902 and 903).
 FP_FORMS = {
     "fadd_fp", "fsub_fp", "fmul_fp", "fdiv_fp", "fmax_fp", "fmin_fp",
     "fmov_s_from_w", "fmov_w_from_s", "fcmp", "fcsel",
@@ -264,7 +264,8 @@ def main(argv):
     out += [
         "    mov x0, #1",
         "    adr x1, out",
-        "    mov x2, #(72 * %d)" % len(cases),
+        *mov_x13(592 * len(cases)),
+        "    mov x2, x13",
         "    mov x8, #64",
         "    svc #0",
         "    mov x0, #0",
@@ -285,6 +286,16 @@ def main(argv):
         "    ret",
         "",
     ]
+    out += [
+        "// case_fault: a case that reads an address neither runner maps, so both have to record a fault rather than one",
+        "// of them ending the run. The oracle had no fault path before entry 903 and died part way through the file, and",
+        "// a row that never exercises the path is a description of it.",
+        "case_fault:",
+        "    mov x0, sp",
+        "    ldr w1, [x0]",
+        "    ret",
+        "",
+    ]
     for k, (name, field, word, declared) in enumerate(cases):
         out += [
             "// %s with %s = 31%s" % (name, field, "" if declared else " (the table declares no field here)"),
@@ -295,7 +306,7 @@ def main(argv):
             # A case's slot in `out` is 72 bytes, and past 56 cases 72 * k no longer fits an ADD immediate: the offset goes
         # through a register so the generator does not have to cap the corpus at a size that happens to assemble
         # (docs/DECISIONS.md entry 673).
-        *mov_x13(72 * k),
+        *mov_x13(592 * k),
         "    add x12, x12, x13",
             # Every register the word could name as a base has to hold a mapped address, or a case faults instead of
             # comparing: the input table carries offsets and each one is turned into an address inside the arena.
@@ -311,12 +322,18 @@ def main(argv):
             "    add x13, x11, x13",
             "    mov sp, x13",
             "    mrs x10, nzcv",
+            "    mrs x14, fpsr",
             "    stp x0, x1, [x12, #0]",
             "    stp x2, x3, [x12, #16]",
             "    stp x4, x5, [x12, #32]",
             "    stp x6, x7, [x12, #48]",
             "    str x10, [x12, #64]",
-            "    add x12, x12, #72",
+            "    str x14, [x12, #72]",
+            # The 32 vector registers, so the comparison has a lane to read: a slot that carried only x0-x7 and nzcv
+            # measured nothing an FP form could change, which is why the FP forms were excluded rather than swept
+            # (docs/DECISIONS.md entry 903). 512 bytes of lanes take the slot from 72 to 592.
+            *["    stp q%d, q%d, [x12, #%d]" % (2 * i, 2 * i + 1, 80 + 32 * i) for i in range(16)],
+            "    add x12, x12, #592",
             "    ret",
             "",
         ]
@@ -335,7 +352,7 @@ def main(argv):
         "    .balign 16",
         "    AA_DATA sp_out",
         "out:",
-        "    .space %d" % (72 * len(cases)),
+        "    .space %d" % (592 * len(cases)),
         "    AA_DATA_END sp_out",
         "    .balign 16",
         "    AA_DATA sp_scratch",

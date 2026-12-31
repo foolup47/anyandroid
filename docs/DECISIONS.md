@@ -43041,3 +43041,79 @@ translator_accepted 2605307
 Executable tree: `506e294c0bc26a90` over 1234 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 903. The oracle's fault path and the lanes: a case that faults is a result, and the sweep reads the vector registers
+
+**1. What the cut adds.** Three changes to the sweep and the two runners it compares. The oracle records a case that faults
+and carries on: `emu_start` raised, the script died part way through the file, and a form whose case reads an address the
+fixture does not map could not be swept at all. It now prints `name TRAP fault` for a memory or fetch error and
+`name TRAP unimplemented` for an instruction the library does not decode, and the next case runs. Both runners take
+`--lanes`, which appends FPSR and the 32 vector registers to the line they print for a case, so a case that writes a lane is
+compared on it. And the generator emits `case_fault`, which reads an address neither runner maps, so the fault path is
+exercised by a case in the corpus rather than by a description of one.
+
+**2. The rule a later reader cannot reconstruct from the diff.** A trap is a result only if the two engines can agree on
+what kind of trap it was, and they cannot agree on the words after it: the interpreter reports the pc, the address and the
+width it refused, and the oracle reports an errno. So the comparison normalises a `TRAP` line to `name TRAP <kind>` and
+compares that, and every other field byte for byte - which keeps a fault a compared outcome rather than a line both sides
+are allowed to differ on. The oracle also zeroes the 32 vector registers before every case. One `Uc` instance runs the whole
+file, so a case that writes a lane would otherwise hand it to the case after it: that is the defect the memory reset exists
+for since entry 672, and it would have arrived here as a case reading another case's state the moment the lanes were
+compared.
+
+**3. The case that proves it.** `case_fault` reads the word at the stack pointer, which neither runner maps, and both
+engines answer `case_fault TRAP fault`. The row reads that line from each side and requires it rather than trusting the
+comparison above it, because two engines that both happened to succeed would agree on a full line with the fault path never
+having run. That is the difference between a cut that has a fault path and a cut that has a comment about one.
+
+**4. What the lanes cost, and why the slot is 592 bytes.** The per-case slot in the generated fixture goes from 72 bytes to
+592: 64 for x0-x7, 8 for nzcv, 8 for fpsr, and 512 for the 32 vector registers. The out arena goes from 17,136 bytes to
+140,896. The generated source goes from 6,715 lines to 11,136, and the committed golden from 36,220 bytes to 290,299. The
+case count goes from 238 to 240, the two new ones being the probe and the fault case. A slot has to stay 16-byte aligned for
+the `stp q` pairs that store the lanes, which is why it is 592 and not a rounder 600.
+
+**5. Why `--lanes` is a flag and not the only format.** Every other rung's golden is the record of what its row printed, and
+twenty-one fixtures compare a live oracle against theirs. Widening the line for all of them would have meant regenerating
+twenty-one goldens inside a cut whose subject is the sweep, and each regeneration would have claimed less than a
+reproduction of the committed bytes - the claim entry 885 exists to protect. The flag keeps those records as they are: b1a's
+live oracle against its committed golden still compares equal on this tree, and its 85 cases are compared in the narrower
+line. The sweep, the one row that compares a lane, asks for the wider line on both sides.
+
+**6. What this host measured.** At the tip of this branch: the sweep agrees on all 240 case(s) with the proof case and the
+fault case among them, both engines record the unmapped read as a fault and carry on, and both give the same per-case
+results in the committed order, the reverse order and the fixed permutation. The arm-row reconciliation still reads 156
+declared and 156 observed, the pair row still leaves 117 refusals unnamed against its declared 117, the library tests are
+64, and the gate counts 242 rows. b1a, b2, b5c and the refusals row pass unchanged, which is the evidence that the narrower
+line is the line they had.
+
+**7. The diff, as files and line counts.** The diff is taken against f08c06883132238ee1cf474f3e9e0c20bdb5061f, which is main and the commit this cut sits on: `crates/arm64/examples/run.rs` 22 added, 3 deleted; `docs/DECISIONS.md` 76 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 4898 added, 477 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 248 added, 247 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 240 added, 239 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-oracle.py` 56 added, 4 deleted; `scripts/arm64-sp-sweep-gen.py` 24 added, 7 deleted; `scripts/row-arm64-sp-sweep.sh` 52 added, 34 deleted. That is all 10 file(s).
+
+**What this entry does not establish.** That the FP forms are swept: `fadd`, `fmul` and the rest stay in the generator's
+exclusion, and the cut after this one re-admits them and `ldr_literal`, which is where the widened lanes earn their keep.
+Nor that a lane is compared anywhere but the sweep: every other rung still compares what it compared before.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 156
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2612948
+drift_net +7641
+drift_over 19288
+drift_under 11647
+form_covered 156
+form_forms 27
+object_covered 2612948
+object_percent 82.570
+object_rows 156
+object_words 3164528
+pair_agreed 393
+pair_differed 0
+pair_enumerated 516
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+translator_accepted 2605307
+<!-- /entry-figures -->
+Executable tree: `0ad97125146ea4f8` over 1234 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

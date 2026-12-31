@@ -7,8 +7,18 @@ hand-written ELF in this environment and runs a linked one, while Unicorn takes 
 interpreter takes, at the same addresses, so both sides execute identical bytes with no second
 build and no linker on the host.
 
-usage: arm64-oracle.py [--cpu=max] <blob> <base-hex> <symbols>
+usage: arm64-oracle.py [--cpu=max] [--lanes] <blob> <base-hex> <symbols>
 prints one line per case: `name <x0> ... <x7> nzcv=<hex>`
+
+`--lanes` adds FPSR and the 32 vector registers to that line, in the order the interpreter prints them under its own
+`--lanes`. It is off by default because a fixture's golden is the record of what its row printed, and the sweep is the
+one row that compares a lane (docs/DECISIONS.md entry 903).
+
+A case that faults prints `name TRAP fault` and the run carries on to the next case. Before this the oracle had no fault
+path: `emu_start` raised and the script died part way through the file, so a form whose case reads an address the fixture
+does not map ended the run rather than being recorded, and the sweep could not admit such a form at all
+(docs/DECISIONS.md entry 903). A case that hits an instruction the library does not implement prints
+`name TRAP unimplemented`, which is the same word the interpreter uses for it.
 
 `--cpu=max` runs the widest CPU model the library has instead of its default. The default model predates the
 LSE atomics (LDADD, SWP, CAS) and raises an undefined-instruction exception on them, so the fixture that runs
@@ -16,7 +26,16 @@ those instructions asks for it; a fixture that does not asks for nothing and get
 """
 import sys
 
-from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
+from unicorn import Uc, UcError, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
+from unicorn.unicorn_const import (
+    UC_ERR_FETCH_PROT,
+    UC_ERR_FETCH_UNMAPPED,
+    UC_ERR_INSN_INVALID,
+    UC_ERR_READ_PROT,
+    UC_ERR_READ_UNMAPPED,
+    UC_ERR_WRITE_PROT,
+    UC_ERR_WRITE_UNMAPPED,
+)
 from unicorn.arm64_const import (
     UC_ARM64_REG_PC,
     UC_ARM64_REG_SP,
@@ -24,6 +43,7 @@ from unicorn.arm64_const import (
     UC_ARM64_REG_NZCV,
     UC_ARM64_REG_FPCR,
     UC_ARM64_REG_FPSR,
+    UC_ARM64_REG_Q0,
     UC_ARM64_REG_X0,
 )
 
@@ -35,10 +55,13 @@ STACK_POINTER = 0x100000000
 
 def main(argv):
     cpu = None
+    lanes = False
     args = []
     for a in argv[1:]:
         if a == "--cpu=max":
             cpu = "max"
+        elif a == "--lanes":
+            lanes = True
         elif a.startswith("--"):
             print("arm64: unknown option %s" % a, file=sys.stderr)
             return 2
@@ -100,13 +123,42 @@ def main(argv):
         # must not hand it to the next one, and the interpreter builds a fresh machine per case.
         uc.reg_write(UC_ARM64_REG_FPCR, 0)
         uc.reg_write(UC_ARM64_REG_FPSR, 0)
-        uc.emu_start(addr, STOP, count=10000)
+        # And the same for the vector registers. One Uc instance runs every case, so a case that writes a lane used to
+        # hand it to the case after it, which is the defect the memory reset above exists for; with the lanes now
+        # compared (docs/DECISIONS.md entry 903) that would be a case reading another case's state rather than a
+        # result.
+        for i in range(32):
+            uc.reg_write(UC_ARM64_REG_Q0 + i, 0)
+        try:
+            uc.emu_start(addr, STOP, count=10000)
+        except UcError as e:
+            # A fault is a result, not the end of the run. The interpreter reports the same three words and the
+            # sweep's comparison normalises a TRAP line to its kind, because the two engines cannot agree on the
+            # address: Unicorn reports an errno and this runner reports the pc, address and width it refused.
+            if e.errno == UC_ERR_INSN_INVALID:
+                print("%s TRAP unimplemented" % name)
+            elif e.errno in (
+                UC_ERR_FETCH_UNMAPPED,
+                UC_ERR_FETCH_PROT,
+                UC_ERR_READ_UNMAPPED,
+                UC_ERR_READ_PROT,
+                UC_ERR_WRITE_UNMAPPED,
+                UC_ERR_WRITE_PROT,
+            ):
+                print("%s TRAP fault" % name)
+            else:
+                raise
+            continue
         regs = [uc.reg_read(UC_ARM64_REG_X0 + i) for i in range(8)]
         raw = uc.reg_read(UC_ARM64_REG_NZCV)
         # Unicorn keeps NZCV packed at bits 31..28; print the four flags as a nibble so the line
         # means the same thing as the interpreter's.
         nzcv = ((raw >> 31) & 1) << 3 | ((raw >> 30) & 1) << 2 | ((raw >> 29) & 1) << 1 | ((raw >> 28) & 1)
-        print(name + "".join(" %016x" % r for r in regs) + " nzcv=%x" % nzcv)
+        wide = ""
+        if lanes:
+            fpsr = uc.reg_read(UC_ARM64_REG_FPSR)
+            wide = " fpsr=%x" % fpsr + "".join(" %032x" % uc.reg_read(UC_ARM64_REG_Q0 + i) for i in range(32))
+        print(name + "".join(" %016x" % r for r in regs) + " nzcv=%x" % nzcv + wide)
     return 0
 
 

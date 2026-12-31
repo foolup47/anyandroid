@@ -248,7 +248,9 @@ _start:
     bl case_237
     mov x0, #1
     adr x1, out
-    mov x2, #(72 * 238)
+    movz x13, #9824
+    movk x13, #2, lsl #16
+    mov x2, x13
     mov x8, #64
     svc #0
     mov x0, #0
@@ -264,6 +266,14 @@ case_proof:
     sub x0, x0, x11
     mov x7, sp
     and x7, x7, #15
+    ret
+
+// case_fault: a case that reads an address neither runner maps, so both have to record a fault rather than one
+// of them ending the run. The oracle had no fault path before entry 903 and died part way through the file, and
+// a row that never exercises the path is a description of it.
+case_fault:
+    mov x0, sp
+    ldr w1, [x0]
     ret
 
 // adr with Rd = 31
@@ -285,12 +295,30 @@ case_0:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // adr with Rn = 31 (the table declares no field here)
@@ -298,7 +326,7 @@ case_1:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #72
+    mov x13, #592
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -312,12 +340,30 @@ case_1:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // adr with Rm = 31 (the table declares no field here)
@@ -325,7 +371,7 @@ case_2:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #144
+    mov x13, #1184
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -339,12 +385,30 @@ case_2:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // add_imm with Rd = 31
@@ -352,7 +416,7 @@ case_3:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #216
+    mov x13, #1776
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -366,12 +430,30 @@ case_3:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // add_imm with Rn = 31
@@ -379,7 +461,7 @@ case_4:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #288
+    mov x13, #2368
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -393,12 +475,30 @@ case_4:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // sub_imm with Rd = 31
@@ -406,7 +506,7 @@ case_5:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #360
+    mov x13, #2960
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -420,12 +520,30 @@ case_5:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // sub_imm with Rn = 31
@@ -433,7 +551,7 @@ case_6:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #432
+    mov x13, #3552
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -447,12 +565,30 @@ case_6:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // add_reg with Rd = 31
@@ -460,7 +596,7 @@ case_7:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #504
+    mov x13, #4144
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -474,12 +610,30 @@ case_7:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // add_reg with Rn = 31
@@ -487,7 +641,7 @@ case_8:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #576
+    mov x13, #4736
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -501,12 +655,30 @@ case_8:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // add_reg with Rm = 31
@@ -514,7 +686,7 @@ case_9:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #648
+    mov x13, #5328
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -528,12 +700,30 @@ case_9:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // sub_reg with Rd = 31
@@ -541,7 +731,7 @@ case_10:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #720
+    mov x13, #5920
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -555,12 +745,30 @@ case_10:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // sub_reg with Rn = 31
@@ -568,7 +776,7 @@ case_11:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #792
+    mov x13, #6512
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -582,12 +790,30 @@ case_11:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // sub_reg with Rm = 31
@@ -595,7 +821,7 @@ case_12:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #864
+    mov x13, #7104
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -609,12 +835,30 @@ case_12:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // and_reg with Rd = 31
@@ -622,7 +866,7 @@ case_13:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #936
+    mov x13, #7696
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -636,12 +880,30 @@ case_13:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // and_reg with Rn = 31
@@ -649,7 +911,7 @@ case_14:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1008
+    mov x13, #8288
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -663,12 +925,30 @@ case_14:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // and_reg with Rm = 31
@@ -676,7 +956,7 @@ case_15:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1080
+    mov x13, #8880
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -690,12 +970,30 @@ case_15:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // orr_reg with Rd = 31
@@ -703,7 +1001,7 @@ case_16:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1152
+    mov x13, #9472
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -717,12 +1015,30 @@ case_16:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // orr_reg with Rn = 31
@@ -730,7 +1046,7 @@ case_17:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1224
+    mov x13, #10064
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -744,12 +1060,30 @@ case_17:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // orr_reg with Rm = 31
@@ -757,7 +1091,7 @@ case_18:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1296
+    mov x13, #10656
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -771,12 +1105,30 @@ case_18:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // eor_reg with Rd = 31
@@ -784,7 +1136,7 @@ case_19:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1368
+    mov x13, #11248
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -798,12 +1150,30 @@ case_19:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // eor_reg with Rn = 31
@@ -811,7 +1181,7 @@ case_20:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1440
+    mov x13, #11840
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -825,12 +1195,30 @@ case_20:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // eor_reg with Rm = 31
@@ -838,7 +1226,7 @@ case_21:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1512
+    mov x13, #12432
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -852,12 +1240,30 @@ case_21:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // and_reg_w with Rd = 31
@@ -865,7 +1271,7 @@ case_22:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1584
+    mov x13, #13024
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -879,12 +1285,30 @@ case_22:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // and_reg_w with Rn = 31
@@ -892,7 +1316,7 @@ case_23:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1656
+    mov x13, #13616
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -906,12 +1330,30 @@ case_23:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // and_reg_w with Rm = 31
@@ -919,7 +1361,7 @@ case_24:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1728
+    mov x13, #14208
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -933,12 +1375,30 @@ case_24:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // orr_reg_w with Rd = 31
@@ -946,7 +1406,7 @@ case_25:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1800
+    mov x13, #14800
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -960,12 +1420,30 @@ case_25:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // orr_reg_w with Rn = 31
@@ -973,7 +1451,7 @@ case_26:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1872
+    mov x13, #15392
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -987,12 +1465,30 @@ case_26:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // orr_reg_w with Rm = 31
@@ -1000,7 +1496,7 @@ case_27:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #1944
+    mov x13, #15984
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1014,12 +1510,30 @@ case_27:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // eor_reg_w with Rd = 31
@@ -1027,7 +1541,7 @@ case_28:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2016
+    mov x13, #16576
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1041,12 +1555,30 @@ case_28:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // eor_reg_w with Rn = 31
@@ -1054,7 +1586,7 @@ case_29:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2088
+    mov x13, #17168
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1068,12 +1600,30 @@ case_29:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // eor_reg_w with Rm = 31
@@ -1081,7 +1631,7 @@ case_30:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2160
+    mov x13, #17760
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1095,12 +1645,30 @@ case_30:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // and_imm_w with Rd = 31
@@ -1108,7 +1676,7 @@ case_31:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2232
+    mov x13, #18352
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1122,12 +1690,30 @@ case_31:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // and_imm_w with Rn = 31
@@ -1135,7 +1721,7 @@ case_32:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2304
+    mov x13, #18944
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1149,12 +1735,30 @@ case_32:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // and_imm_w with Rm = 31 (the table declares no field here)
@@ -1162,7 +1766,7 @@ case_33:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2376
+    mov x13, #19536
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1176,12 +1780,30 @@ case_33:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev_w with Rd = 31
@@ -1189,7 +1811,7 @@ case_34:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2448
+    mov x13, #20128
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1203,12 +1825,30 @@ case_34:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev_w with Rn = 31
@@ -1216,7 +1856,7 @@ case_35:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2520
+    mov x13, #20720
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1230,12 +1870,30 @@ case_35:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_x with Rd = 31 (the table declares no field here)
@@ -1243,7 +1901,7 @@ case_36:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2592
+    mov x13, #21312
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1257,12 +1915,30 @@ case_36:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_x with Rn = 31
@@ -1270,7 +1946,7 @@ case_37:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2664
+    mov x13, #21904
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1284,12 +1960,30 @@ case_37:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_x with Rd = 31 (the table declares no field here)
@@ -1297,7 +1991,7 @@ case_38:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2736
+    mov x13, #22496
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1311,12 +2005,30 @@ case_38:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_x with Rn = 31
@@ -1324,7 +2036,7 @@ case_39:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2808
+    mov x13, #23088
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1338,12 +2050,30 @@ case_39:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_w with Rd = 31 (the table declares no field here)
@@ -1351,7 +2081,7 @@ case_40:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2880
+    mov x13, #23680
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1365,12 +2095,30 @@ case_40:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_w with Rn = 31
@@ -1378,7 +2126,7 @@ case_41:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #2952
+    mov x13, #24272
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1392,12 +2140,30 @@ case_41:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_w with Rd = 31 (the table declares no field here)
@@ -1405,7 +2171,7 @@ case_42:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3024
+    mov x13, #24864
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1419,12 +2185,30 @@ case_42:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_w with Rn = 31
@@ -1432,7 +2216,7 @@ case_43:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3096
+    mov x13, #25456
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1446,12 +2230,30 @@ case_43:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // subs_reg with Rd = 31 (the table declares no field here)
@@ -1459,7 +2261,7 @@ case_44:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3168
+    mov x13, #26048
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1473,12 +2275,30 @@ case_44:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // subs_reg with Rn = 31
@@ -1486,7 +2306,7 @@ case_45:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3240
+    mov x13, #26640
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1500,12 +2320,30 @@ case_45:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // subs_reg with Rm = 31 (the table declares no field here)
@@ -1513,7 +2351,7 @@ case_46:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3312
+    mov x13, #27232
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1527,12 +2365,30 @@ case_46:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // subs_imm with Rd = 31 (the table declares no field here)
@@ -1540,7 +2396,7 @@ case_47:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3384
+    mov x13, #27824
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1554,12 +2410,30 @@ case_47:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // subs_imm with Rn = 31
@@ -1567,7 +2441,7 @@ case_48:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3456
+    mov x13, #28416
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1581,12 +2455,30 @@ case_48:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_w with Rd = 31
@@ -1594,7 +2486,7 @@ case_49:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3528
+    mov x13, #29008
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1608,12 +2500,30 @@ case_49:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_w with Rn = 31 (the table declares no field here)
@@ -1621,7 +2531,7 @@ case_50:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3600
+    mov x13, #29600
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1635,12 +2545,30 @@ case_50:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_w with Rm = 31 (the table declares no field here)
@@ -1648,7 +2576,7 @@ case_51:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3672
+    mov x13, #30192
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1662,12 +2590,30 @@ case_51:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_w_lsl16 with Rd = 31
@@ -1675,7 +2621,7 @@ case_52:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3744
+    mov x13, #30784
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1689,12 +2635,30 @@ case_52:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_w_lsl16 with Rn = 31 (the table declares no field here)
@@ -1702,7 +2666,7 @@ case_53:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3816
+    mov x13, #31376
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1716,12 +2680,30 @@ case_53:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_w_lsl16 with Rm = 31 (the table declares no field here)
@@ -1729,7 +2711,7 @@ case_54:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3888
+    mov x13, #31968
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1743,12 +2725,30 @@ case_54:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x with Rd = 31
@@ -1756,7 +2756,7 @@ case_55:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #3960
+    mov x13, #32560
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1770,12 +2770,30 @@ case_55:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x with Rn = 31 (the table declares no field here)
@@ -1783,7 +2801,7 @@ case_56:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4032
+    mov x13, #33152
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1797,12 +2815,30 @@ case_56:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x with Rm = 31 (the table declares no field here)
@@ -1810,7 +2846,7 @@ case_57:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4104
+    mov x13, #33744
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1824,12 +2860,30 @@ case_57:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x_lsl16 with Rd = 31
@@ -1837,7 +2891,7 @@ case_58:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4176
+    mov x13, #34336
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1851,12 +2905,30 @@ case_58:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x_lsl16 with Rn = 31 (the table declares no field here)
@@ -1864,7 +2936,7 @@ case_59:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4248
+    mov x13, #34928
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1878,12 +2950,30 @@ case_59:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x_lsl16 with Rm = 31 (the table declares no field here)
@@ -1891,7 +2981,7 @@ case_60:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4320
+    mov x13, #35520
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1905,12 +2995,30 @@ case_60:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x_lsl32 with Rd = 31
@@ -1918,7 +3026,7 @@ case_61:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4392
+    mov x13, #36112
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1932,12 +3040,30 @@ case_61:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x_lsl32 with Rn = 31 (the table declares no field here)
@@ -1945,7 +3071,7 @@ case_62:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4464
+    mov x13, #36704
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1959,12 +3085,30 @@ case_62:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x_lsl32 with Rm = 31 (the table declares no field here)
@@ -1972,7 +3116,7 @@ case_63:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4536
+    mov x13, #37296
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -1986,12 +3130,30 @@ case_63:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x_lsl48 with Rd = 31
@@ -1999,7 +3161,7 @@ case_64:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4608
+    mov x13, #37888
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2013,12 +3175,30 @@ case_64:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x_lsl48 with Rn = 31 (the table declares no field here)
@@ -2026,7 +3206,7 @@ case_65:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4680
+    mov x13, #38480
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2040,12 +3220,30 @@ case_65:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movn_x_lsl48 with Rm = 31 (the table declares no field here)
@@ -2053,7 +3251,7 @@ case_66:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4752
+    mov x13, #39072
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2067,12 +3265,30 @@ case_66:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_w with Rd = 31
@@ -2080,7 +3296,7 @@ case_67:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4824
+    mov x13, #39664
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2094,12 +3310,30 @@ case_67:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_w with Rn = 31 (the table declares no field here)
@@ -2107,7 +3341,7 @@ case_68:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4896
+    mov x13, #40256
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2121,12 +3355,30 @@ case_68:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_w with Rm = 31 (the table declares no field here)
@@ -2134,7 +3386,7 @@ case_69:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #4968
+    mov x13, #40848
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2148,12 +3400,30 @@ case_69:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_w_lsl16 with Rd = 31
@@ -2161,7 +3431,7 @@ case_70:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5040
+    mov x13, #41440
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2175,12 +3445,30 @@ case_70:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_w_lsl16 with Rn = 31 (the table declares no field here)
@@ -2188,7 +3476,7 @@ case_71:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5112
+    mov x13, #42032
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2202,12 +3490,30 @@ case_71:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_w_lsl16 with Rm = 31 (the table declares no field here)
@@ -2215,7 +3521,7 @@ case_72:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5184
+    mov x13, #42624
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2229,12 +3535,30 @@ case_72:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x with Rd = 31
@@ -2242,7 +3566,7 @@ case_73:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5256
+    mov x13, #43216
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2256,12 +3580,30 @@ case_73:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x with Rn = 31 (the table declares no field here)
@@ -2269,7 +3611,7 @@ case_74:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5328
+    mov x13, #43808
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2283,12 +3625,30 @@ case_74:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x with Rm = 31 (the table declares no field here)
@@ -2296,7 +3656,7 @@ case_75:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5400
+    mov x13, #44400
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2310,12 +3670,30 @@ case_75:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x_lsl16 with Rd = 31
@@ -2323,7 +3701,7 @@ case_76:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5472
+    mov x13, #44992
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2337,12 +3715,30 @@ case_76:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x_lsl16 with Rn = 31 (the table declares no field here)
@@ -2350,7 +3746,7 @@ case_77:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5544
+    mov x13, #45584
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2364,12 +3760,30 @@ case_77:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x_lsl16 with Rm = 31 (the table declares no field here)
@@ -2377,7 +3791,7 @@ case_78:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5616
+    mov x13, #46176
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2391,12 +3805,30 @@ case_78:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x_lsl32 with Rd = 31
@@ -2404,7 +3836,7 @@ case_79:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5688
+    mov x13, #46768
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2418,12 +3850,30 @@ case_79:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x_lsl32 with Rn = 31 (the table declares no field here)
@@ -2431,7 +3881,7 @@ case_80:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5760
+    mov x13, #47360
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2445,12 +3895,30 @@ case_80:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x_lsl32 with Rm = 31 (the table declares no field here)
@@ -2458,7 +3926,7 @@ case_81:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5832
+    mov x13, #47952
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2472,12 +3940,30 @@ case_81:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x_lsl48 with Rd = 31
@@ -2485,7 +3971,7 @@ case_82:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5904
+    mov x13, #48544
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2499,12 +3985,30 @@ case_82:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x_lsl48 with Rn = 31 (the table declares no field here)
@@ -2512,7 +4016,7 @@ case_83:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #5976
+    mov x13, #49136
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2526,12 +4030,30 @@ case_83:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movz_x_lsl48 with Rm = 31 (the table declares no field here)
@@ -2539,7 +4061,7 @@ case_84:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6048
+    mov x13, #49728
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2553,12 +4075,30 @@ case_84:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_w with Rd = 31
@@ -2566,7 +4106,7 @@ case_85:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6120
+    mov x13, #50320
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2580,12 +4120,30 @@ case_85:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_w with Rn = 31 (the table declares no field here)
@@ -2593,7 +4151,7 @@ case_86:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6192
+    mov x13, #50912
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2607,12 +4165,30 @@ case_86:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_w with Rm = 31 (the table declares no field here)
@@ -2620,7 +4196,7 @@ case_87:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6264
+    mov x13, #51504
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2634,12 +4210,30 @@ case_87:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_w_lsl16 with Rd = 31
@@ -2647,7 +4241,7 @@ case_88:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6336
+    mov x13, #52096
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2661,12 +4255,30 @@ case_88:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_w_lsl16 with Rn = 31 (the table declares no field here)
@@ -2674,7 +4286,7 @@ case_89:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6408
+    mov x13, #52688
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2688,12 +4300,30 @@ case_89:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_w_lsl16 with Rm = 31 (the table declares no field here)
@@ -2701,7 +4331,7 @@ case_90:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6480
+    mov x13, #53280
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2715,12 +4345,30 @@ case_90:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x with Rd = 31
@@ -2728,7 +4376,7 @@ case_91:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6552
+    mov x13, #53872
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2742,12 +4390,30 @@ case_91:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x with Rn = 31 (the table declares no field here)
@@ -2755,7 +4421,7 @@ case_92:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6624
+    mov x13, #54464
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2769,12 +4435,30 @@ case_92:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x with Rm = 31 (the table declares no field here)
@@ -2782,7 +4466,7 @@ case_93:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6696
+    mov x13, #55056
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2796,12 +4480,30 @@ case_93:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x_lsl16 with Rd = 31
@@ -2809,7 +4511,7 @@ case_94:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6768
+    mov x13, #55648
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2823,12 +4525,30 @@ case_94:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x_lsl16 with Rn = 31 (the table declares no field here)
@@ -2836,7 +4556,7 @@ case_95:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6840
+    mov x13, #56240
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2850,12 +4570,30 @@ case_95:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x_lsl16 with Rm = 31 (the table declares no field here)
@@ -2863,7 +4601,7 @@ case_96:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6912
+    mov x13, #56832
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2877,12 +4615,30 @@ case_96:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x_lsl32 with Rd = 31
@@ -2890,7 +4646,7 @@ case_97:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6984
+    mov x13, #57424
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2904,12 +4660,30 @@ case_97:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x_lsl32 with Rn = 31 (the table declares no field here)
@@ -2917,7 +4691,7 @@ case_98:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7056
+    mov x13, #58016
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2931,12 +4705,30 @@ case_98:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x_lsl32 with Rm = 31 (the table declares no field here)
@@ -2944,7 +4736,7 @@ case_99:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7128
+    mov x13, #58608
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2958,12 +4750,30 @@ case_99:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x_lsl48 with Rd = 31
@@ -2971,7 +4781,7 @@ case_100:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7200
+    mov x13, #59200
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -2985,12 +4795,30 @@ case_100:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x_lsl48 with Rn = 31 (the table declares no field here)
@@ -2998,7 +4826,7 @@ case_101:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7272
+    mov x13, #59792
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3012,12 +4840,30 @@ case_101:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movk_x_lsl48 with Rm = 31 (the table declares no field here)
@@ -3025,7 +4871,7 @@ case_102:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7344
+    mov x13, #60384
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3039,12 +4885,30 @@ case_102:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // lsr_imm with Rd = 31 (the table declares no field here)
@@ -3052,7 +4916,7 @@ case_103:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7416
+    mov x13, #60976
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3066,12 +4930,30 @@ case_103:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // lsr_imm with Rn = 31
@@ -3079,7 +4961,7 @@ case_104:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7488
+    mov x13, #61568
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3093,12 +4975,30 @@ case_104:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // lsr_imm_w with Rd = 31 (the table declares no field here)
@@ -3106,7 +5006,7 @@ case_105:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7560
+    mov x13, #62160
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3120,12 +5020,30 @@ case_105:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // lsr_imm_w with Rn = 31
@@ -3133,7 +5051,7 @@ case_106:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7632
+    mov x13, #62752
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3147,12 +5065,30 @@ case_106:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // lsr_imm_w with Rm = 31 (the table declares no field here)
@@ -3160,7 +5096,7 @@ case_107:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7704
+    mov x13, #63344
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3174,12 +5110,30 @@ case_107:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_lsl with Rd = 31
@@ -3187,7 +5141,7 @@ case_108:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7776
+    mov x13, #63936
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3201,12 +5155,30 @@ case_108:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_lsl with Rn = 31
@@ -3214,7 +5186,7 @@ case_109:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7848
+    mov x13, #64528
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3228,12 +5200,30 @@ case_109:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_lsl with Rm = 31 (the table declares no field here)
@@ -3241,7 +5231,7 @@ case_110:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7920
+    mov x13, #65120
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3255,12 +5245,30 @@ case_110:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_lsl_s with Rd = 31
@@ -3268,7 +5276,8 @@ case_111:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7992
+    movz x13, #176
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3282,12 +5291,30 @@ case_111:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_lsl_s with Rn = 31
@@ -3295,7 +5322,8 @@ case_112:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8064
+    movz x13, #768
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3309,12 +5337,30 @@ case_112:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_lsl_s with Rm = 31 (the table declares no field here)
@@ -3322,7 +5368,8 @@ case_113:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8136
+    movz x13, #1360
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3336,12 +5383,30 @@ case_113:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_uxtw with Rd = 31
@@ -3349,7 +5414,8 @@ case_114:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8208
+    movz x13, #1952
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3363,12 +5429,30 @@ case_114:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_uxtw with Rn = 31
@@ -3376,7 +5460,8 @@ case_115:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8280
+    movz x13, #2544
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3390,12 +5475,30 @@ case_115:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_uxtw with Rm = 31 (the table declares no field here)
@@ -3403,7 +5506,8 @@ case_116:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8352
+    movz x13, #3136
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3417,12 +5521,30 @@ case_116:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_uxtw_s with Rd = 31
@@ -3430,7 +5552,8 @@ case_117:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8424
+    movz x13, #3728
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3444,12 +5567,30 @@ case_117:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_uxtw_s with Rn = 31
@@ -3457,7 +5598,8 @@ case_118:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8496
+    movz x13, #4320
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3471,12 +5613,30 @@ case_118:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_uxtw_s with Rm = 31 (the table declares no field here)
@@ -3484,7 +5644,8 @@ case_119:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8568
+    movz x13, #4912
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3498,12 +5659,30 @@ case_119:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_lsl with Rd = 31
@@ -3511,7 +5690,8 @@ case_120:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8640
+    movz x13, #5504
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3525,12 +5705,30 @@ case_120:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_lsl with Rn = 31
@@ -3538,7 +5736,8 @@ case_121:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8712
+    movz x13, #6096
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3552,12 +5751,30 @@ case_121:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_lsl with Rm = 31 (the table declares no field here)
@@ -3565,7 +5782,8 @@ case_122:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8784
+    movz x13, #6688
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3579,12 +5797,30 @@ case_122:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_lsl_s with Rd = 31
@@ -3592,7 +5828,8 @@ case_123:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8856
+    movz x13, #7280
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3606,12 +5843,30 @@ case_123:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_lsl_s with Rn = 31
@@ -3619,7 +5874,8 @@ case_124:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8928
+    movz x13, #7872
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3633,12 +5889,30 @@ case_124:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_lsl_s with Rm = 31 (the table declares no field here)
@@ -3646,7 +5920,8 @@ case_125:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9000
+    movz x13, #8464
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3660,12 +5935,30 @@ case_125:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_uxtw with Rd = 31
@@ -3673,7 +5966,8 @@ case_126:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9072
+    movz x13, #9056
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3687,12 +5981,30 @@ case_126:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_uxtw with Rn = 31
@@ -3700,7 +6012,8 @@ case_127:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9144
+    movz x13, #9648
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3714,12 +6027,30 @@ case_127:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_uxtw with Rm = 31 (the table declares no field here)
@@ -3727,7 +6058,8 @@ case_128:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9216
+    movz x13, #10240
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3741,12 +6073,30 @@ case_128:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_uxtw_s with Rd = 31
@@ -3754,7 +6104,8 @@ case_129:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9288
+    movz x13, #10832
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3768,12 +6119,30 @@ case_129:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_uxtw_s with Rn = 31
@@ -3781,7 +6150,8 @@ case_130:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9360
+    movz x13, #11424
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3795,12 +6165,30 @@ case_130:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldr_reg_x_uxtw_s with Rm = 31 (the table declares no field here)
@@ -3808,7 +6196,8 @@ case_131:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9432
+    movz x13, #12016
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3822,12 +6211,30 @@ case_131:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_lsl with Rd = 31
@@ -3835,7 +6242,8 @@ case_132:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9504
+    movz x13, #12608
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3849,12 +6257,30 @@ case_132:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_lsl with Rn = 31
@@ -3862,7 +6288,8 @@ case_133:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9576
+    movz x13, #13200
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3876,12 +6303,30 @@ case_133:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_lsl with Rm = 31 (the table declares no field here)
@@ -3889,7 +6334,8 @@ case_134:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9648
+    movz x13, #13792
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3903,12 +6349,30 @@ case_134:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_lsl_s with Rd = 31
@@ -3916,7 +6380,8 @@ case_135:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9720
+    movz x13, #14384
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3930,12 +6395,30 @@ case_135:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_lsl_s with Rn = 31
@@ -3943,7 +6426,8 @@ case_136:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9792
+    movz x13, #14976
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3957,12 +6441,30 @@ case_136:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_lsl_s with Rm = 31 (the table declares no field here)
@@ -3970,7 +6472,8 @@ case_137:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9864
+    movz x13, #15568
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -3984,12 +6487,30 @@ case_137:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_uxtw with Rd = 31
@@ -3997,7 +6518,8 @@ case_138:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9936
+    movz x13, #16160
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4011,12 +6533,30 @@ case_138:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_uxtw with Rn = 31
@@ -4024,7 +6564,8 @@ case_139:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10008
+    movz x13, #16752
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4038,12 +6579,30 @@ case_139:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_uxtw with Rm = 31 (the table declares no field here)
@@ -4051,7 +6610,8 @@ case_140:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10080
+    movz x13, #17344
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4065,12 +6625,30 @@ case_140:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_uxtw_s with Rd = 31
@@ -4078,7 +6656,8 @@ case_141:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10152
+    movz x13, #17936
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4092,12 +6671,30 @@ case_141:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_uxtw_s with Rn = 31
@@ -4105,7 +6702,8 @@ case_142:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10224
+    movz x13, #18528
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4119,12 +6717,30 @@ case_142:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_uxtw_s with Rm = 31 (the table declares no field here)
@@ -4132,7 +6748,8 @@ case_143:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10296
+    movz x13, #19120
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4146,12 +6763,30 @@ case_143:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_lsl with Rd = 31
@@ -4159,7 +6794,8 @@ case_144:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10368
+    movz x13, #19712
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4173,12 +6809,30 @@ case_144:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_lsl with Rn = 31
@@ -4186,7 +6840,8 @@ case_145:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10440
+    movz x13, #20304
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4200,12 +6855,30 @@ case_145:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_lsl with Rm = 31 (the table declares no field here)
@@ -4213,7 +6886,8 @@ case_146:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10512
+    movz x13, #20896
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4227,12 +6901,30 @@ case_146:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_lsl_s with Rd = 31
@@ -4240,7 +6932,8 @@ case_147:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10584
+    movz x13, #21488
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4254,12 +6947,30 @@ case_147:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_lsl_s with Rn = 31
@@ -4267,7 +6978,8 @@ case_148:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10656
+    movz x13, #22080
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4281,12 +6993,30 @@ case_148:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_lsl_s with Rm = 31 (the table declares no field here)
@@ -4294,7 +7024,8 @@ case_149:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10728
+    movz x13, #22672
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4308,12 +7039,30 @@ case_149:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_uxtw with Rd = 31
@@ -4321,7 +7070,8 @@ case_150:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10800
+    movz x13, #23264
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4335,12 +7085,30 @@ case_150:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_uxtw with Rn = 31
@@ -4348,7 +7116,8 @@ case_151:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10872
+    movz x13, #23856
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4362,12 +7131,30 @@ case_151:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_uxtw with Rm = 31 (the table declares no field here)
@@ -4375,7 +7162,8 @@ case_152:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10944
+    movz x13, #24448
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4389,12 +7177,30 @@ case_152:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_uxtw_s with Rd = 31
@@ -4402,7 +7208,8 @@ case_153:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11016
+    movz x13, #25040
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4416,12 +7223,30 @@ case_153:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_uxtw_s with Rn = 31
@@ -4429,7 +7254,8 @@ case_154:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11088
+    movz x13, #25632
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4443,12 +7269,30 @@ case_154:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // str_reg_x_uxtw_s with Rm = 31 (the table declares no field here)
@@ -4456,7 +7300,8 @@ case_155:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11160
+    movz x13, #26224
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4470,12 +7315,30 @@ case_155:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldp_x with Rd = 31
@@ -4483,7 +7346,8 @@ case_156:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11232
+    movz x13, #26816
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4497,12 +7361,30 @@ case_156:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldp_x with Rn = 31
@@ -4510,7 +7392,8 @@ case_157:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11304
+    movz x13, #27408
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4524,12 +7407,30 @@ case_157:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stp_x with Rd = 31
@@ -4537,7 +7438,8 @@ case_158:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11376
+    movz x13, #28000
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4551,12 +7453,30 @@ case_158:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stp_x with Rn = 31
@@ -4564,7 +7484,8 @@ case_159:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11448
+    movz x13, #28592
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4578,12 +7499,30 @@ case_159:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldp_q with Rd = 31
@@ -4591,7 +7530,8 @@ case_160:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11520
+    movz x13, #29184
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4605,12 +7545,30 @@ case_160:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldp_q with Rn = 31
@@ -4618,7 +7576,8 @@ case_161:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11592
+    movz x13, #29776
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4632,12 +7591,30 @@ case_161:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stp_q with Rd = 31
@@ -4645,7 +7622,8 @@ case_162:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11664
+    movz x13, #30368
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4659,12 +7637,30 @@ case_162:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stp_q with Rn = 31
@@ -4672,7 +7668,8 @@ case_163:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11736
+    movz x13, #30960
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4686,12 +7683,30 @@ case_163:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // mrs_nzcv with Rd = 31
@@ -4699,7 +7714,8 @@ case_164:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11808
+    movz x13, #31552
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4713,12 +7729,30 @@ case_164:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // mrs_fpcr with Rd = 31
@@ -4726,7 +7760,8 @@ case_165:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11880
+    movz x13, #32144
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4740,12 +7775,30 @@ case_165:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // mrs_fpsr with Rd = 31
@@ -4753,7 +7806,8 @@ case_166:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11952
+    movz x13, #32736
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4767,12 +7821,30 @@ case_166:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // mrs_tpidr_el0 with Rd = 31
@@ -4780,7 +7852,8 @@ case_167:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12024
+    movz x13, #33328
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4794,12 +7867,30 @@ case_167:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // mrs_tpidrro_el0 with Rd = 31
@@ -4807,7 +7898,8 @@ case_168:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12096
+    movz x13, #33920
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4821,12 +7913,30 @@ case_168:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // msr_nzcv with Rd = 31
@@ -4834,7 +7944,8 @@ case_169:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12168
+    movz x13, #34512
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4848,12 +7959,30 @@ case_169:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // msr_fpcr with Rd = 31
@@ -4861,7 +7990,8 @@ case_170:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12240
+    movz x13, #35104
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4875,12 +8005,30 @@ case_170:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // msr_fpsr with Rd = 31
@@ -4888,7 +8036,8 @@ case_171:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12312
+    movz x13, #35696
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4902,12 +8051,30 @@ case_171:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // msr_tpidr_el0 with Rd = 31
@@ -4915,7 +8082,8 @@ case_172:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12384
+    movz x13, #36288
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4929,12 +8097,30 @@ case_172:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // sshll_s with Rd = 31
@@ -4942,7 +8128,8 @@ case_173:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12456
+    movz x13, #36880
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4956,12 +8143,30 @@ case_173:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // sshll_s with Rn = 31
@@ -4969,7 +8174,8 @@ case_174:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12528
+    movz x13, #37472
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -4983,12 +8189,30 @@ case_174:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ushll_s with Rd = 31
@@ -4996,7 +8220,8 @@ case_175:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12600
+    movz x13, #38064
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5010,12 +8235,30 @@ case_175:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ushll_s with Rn = 31
@@ -5023,7 +8266,8 @@ case_176:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12672
+    movz x13, #38656
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5037,12 +8281,30 @@ case_176:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movi with Rd = 31
@@ -5050,7 +8312,8 @@ case_177:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12744
+    movz x13, #39248
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5064,12 +8327,30 @@ case_177:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // movi with Rn = 31 (the table declares no field here)
@@ -5077,7 +8358,8 @@ case_178:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12816
+    movz x13, #39840
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5091,12 +8373,30 @@ case_178:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldur_x with Rd = 31
@@ -5104,7 +8404,8 @@ case_179:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12888
+    movz x13, #40432
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5118,12 +8419,30 @@ case_179:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldur_x with Rn = 31
@@ -5131,7 +8450,8 @@ case_180:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12960
+    movz x13, #41024
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5145,12 +8465,30 @@ case_180:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldur_w with Rd = 31
@@ -5158,7 +8496,8 @@ case_181:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13032
+    movz x13, #41616
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5172,12 +8511,30 @@ case_181:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldur_w with Rn = 31
@@ -5185,7 +8542,8 @@ case_182:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13104
+    movz x13, #42208
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5199,12 +8557,30 @@ case_182:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldur_q with Rd = 31
@@ -5212,7 +8588,8 @@ case_183:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13176
+    movz x13, #42800
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5226,12 +8603,30 @@ case_183:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldur_q with Rn = 31
@@ -5239,7 +8634,8 @@ case_184:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13248
+    movz x13, #43392
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5253,12 +8649,30 @@ case_184:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stur_x with Rd = 31
@@ -5266,7 +8680,8 @@ case_185:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13320
+    movz x13, #43984
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5280,12 +8695,30 @@ case_185:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stur_x with Rn = 31
@@ -5293,7 +8726,8 @@ case_186:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13392
+    movz x13, #44576
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5307,12 +8741,30 @@ case_186:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stur_q with Rd = 31
@@ -5320,7 +8772,8 @@ case_187:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13464
+    movz x13, #45168
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5334,12 +8787,30 @@ case_187:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stur_q with Rn = 31
@@ -5347,7 +8818,8 @@ case_188:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13536
+    movz x13, #45760
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5361,12 +8833,30 @@ case_188:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldur_b with Rd = 31
@@ -5374,7 +8864,8 @@ case_189:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13608
+    movz x13, #46352
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5388,12 +8879,30 @@ case_189:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldur_b with Rn = 31
@@ -5401,7 +8910,8 @@ case_190:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13680
+    movz x13, #46944
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5415,12 +8925,30 @@ case_190:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stur_b with Rd = 31
@@ -5428,7 +8956,8 @@ case_191:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13752
+    movz x13, #47536
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5442,12 +8971,30 @@ case_191:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stur_b with Rn = 31
@@ -5455,7 +9002,8 @@ case_192:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13824
+    movz x13, #48128
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5469,12 +9017,30 @@ case_192:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldur_h with Rd = 31
@@ -5482,7 +9048,8 @@ case_193:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13896
+    movz x13, #48720
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5496,12 +9063,30 @@ case_193:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ldur_h with Rn = 31
@@ -5509,7 +9094,8 @@ case_194:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13968
+    movz x13, #49312
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5523,12 +9109,30 @@ case_194:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stur_h with Rd = 31
@@ -5536,7 +9140,8 @@ case_195:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14040
+    movz x13, #49904
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5550,12 +9155,30 @@ case_195:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stur_h with Rn = 31
@@ -5563,7 +9186,8 @@ case_196:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14112
+    movz x13, #50496
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5577,12 +9201,30 @@ case_196:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stur_w with Rd = 31
@@ -5590,7 +9232,8 @@ case_197:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14184
+    movz x13, #51088
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5604,12 +9247,30 @@ case_197:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // stur_w with Rn = 31
@@ -5617,7 +9278,8 @@ case_198:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14256
+    movz x13, #51680
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5631,12 +9293,30 @@ case_198:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // addp_s with Rd = 31
@@ -5644,7 +9324,8 @@ case_199:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14328
+    movz x13, #52272
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5658,12 +9339,30 @@ case_199:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // addp_s with Rn = 31
@@ -5671,7 +9370,8 @@ case_200:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14400
+    movz x13, #52864
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5685,12 +9385,30 @@ case_200:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // addp_s with Rm = 31
@@ -5698,7 +9416,8 @@ case_201:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14472
+    movz x13, #53456
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5712,12 +9431,30 @@ case_201:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // addv_s with Rd = 31
@@ -5725,7 +9462,8 @@ case_202:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14544
+    movz x13, #54048
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5739,12 +9477,30 @@ case_202:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // addv_s with Rn = 31
@@ -5752,7 +9508,8 @@ case_203:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14616
+    movz x13, #54640
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5766,12 +9523,30 @@ case_203:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmgt_s with Rd = 31
@@ -5779,7 +9554,8 @@ case_204:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14688
+    movz x13, #55232
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5793,12 +9569,30 @@ case_204:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmgt_s with Rn = 31
@@ -5806,7 +9600,8 @@ case_205:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14760
+    movz x13, #55824
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5820,12 +9615,30 @@ case_205:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmgt_s with Rm = 31
@@ -5833,7 +9646,8 @@ case_206:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14832
+    movz x13, #56416
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5847,12 +9661,30 @@ case_206:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmgt_b with Rd = 31
@@ -5860,7 +9692,8 @@ case_207:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14904
+    movz x13, #57008
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5874,12 +9707,30 @@ case_207:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmgt_b with Rn = 31
@@ -5887,7 +9738,8 @@ case_208:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14976
+    movz x13, #57600
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5901,12 +9753,30 @@ case_208:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmgt_b with Rm = 31
@@ -5914,7 +9784,8 @@ case_209:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15048
+    movz x13, #58192
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5928,12 +9799,30 @@ case_209:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // srshr_h with Rd = 31
@@ -5941,7 +9830,8 @@ case_210:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15120
+    movz x13, #58784
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5955,12 +9845,30 @@ case_210:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // srshr_h with Rn = 31
@@ -5968,7 +9876,8 @@ case_211:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15192
+    movz x13, #59376
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -5982,12 +9891,30 @@ case_211:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // urshr_h with Rd = 31
@@ -5995,7 +9922,8 @@ case_212:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15264
+    movz x13, #59968
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6009,12 +9937,30 @@ case_212:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // urshr_h with Rn = 31
@@ -6022,7 +9968,8 @@ case_213:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15336
+    movz x13, #60560
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6036,12 +9983,30 @@ case_213:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmge_s with Rd = 31
@@ -6049,7 +10014,8 @@ case_214:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15408
+    movz x13, #61152
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6063,12 +10029,30 @@ case_214:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmge_s with Rn = 31
@@ -6076,7 +10060,8 @@ case_215:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15480
+    movz x13, #61744
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6090,12 +10075,30 @@ case_215:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmge_s with Rm = 31
@@ -6103,7 +10106,8 @@ case_216:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15552
+    movz x13, #62336
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6117,12 +10121,30 @@ case_216:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmge_b with Rd = 31
@@ -6130,7 +10152,8 @@ case_217:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15624
+    movz x13, #62928
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6144,12 +10167,30 @@ case_217:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmge_b with Rn = 31
@@ -6157,7 +10198,8 @@ case_218:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15696
+    movz x13, #63520
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6171,12 +10213,30 @@ case_218:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // cmge_b with Rm = 31
@@ -6184,7 +10244,8 @@ case_219:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15768
+    movz x13, #64112
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6198,12 +10259,30 @@ case_219:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev64_b with Rd = 31
@@ -6211,7 +10290,8 @@ case_220:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15840
+    movz x13, #64704
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6225,12 +10305,30 @@ case_220:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev64_b with Rn = 31
@@ -6238,7 +10336,8 @@ case_221:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15912
+    movz x13, #65296
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6252,12 +10351,30 @@ case_221:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev64_8b with Rd = 31
@@ -6265,7 +10382,8 @@ case_222:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15984
+    movz x13, #352
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6279,12 +10397,30 @@ case_222:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev64_8b with Rn = 31
@@ -6292,7 +10428,8 @@ case_223:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16056
+    movz x13, #944
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6306,12 +10443,30 @@ case_223:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev32_b with Rd = 31
@@ -6319,7 +10474,8 @@ case_224:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16128
+    movz x13, #1536
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6333,12 +10489,30 @@ case_224:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev32_b with Rn = 31
@@ -6346,7 +10520,8 @@ case_225:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16200
+    movz x13, #2128
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6360,12 +10535,30 @@ case_225:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev32_8b with Rd = 31
@@ -6373,7 +10566,8 @@ case_226:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16272
+    movz x13, #2720
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6387,12 +10581,30 @@ case_226:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev32_8b with Rn = 31
@@ -6400,7 +10612,8 @@ case_227:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16344
+    movz x13, #3312
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6414,12 +10627,30 @@ case_227:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev16_b with Rd = 31
@@ -6427,7 +10658,8 @@ case_228:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16416
+    movz x13, #3904
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6441,12 +10673,30 @@ case_228:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev16_b with Rn = 31
@@ -6454,7 +10704,8 @@ case_229:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16488
+    movz x13, #4496
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6468,12 +10719,30 @@ case_229:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev16_8b with Rd = 31
@@ -6481,7 +10750,8 @@ case_230:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16560
+    movz x13, #5088
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6495,12 +10765,30 @@ case_230:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // rev16_8b with Rn = 31
@@ -6508,7 +10796,8 @@ case_231:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16632
+    movz x13, #5680
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6522,12 +10811,30 @@ case_231:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ext_b with Rd = 31
@@ -6535,7 +10842,8 @@ case_232:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16704
+    movz x13, #6272
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6549,12 +10857,30 @@ case_232:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ext_b with Rn = 31
@@ -6562,7 +10888,8 @@ case_233:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16776
+    movz x13, #6864
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6576,12 +10903,30 @@ case_233:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ext_b with Rm = 31
@@ -6589,7 +10934,8 @@ case_234:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16848
+    movz x13, #7456
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6603,12 +10949,30 @@ case_234:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ext_8b with Rd = 31
@@ -6616,7 +10980,8 @@ case_235:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16920
+    movz x13, #8048
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6630,12 +10995,30 @@ case_235:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ext_8b with Rn = 31
@@ -6643,7 +11026,8 @@ case_236:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16992
+    movz x13, #8640
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6657,12 +11041,30 @@ case_236:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
 // ext_8b with Rm = 31
@@ -6670,7 +11072,8 @@ case_237:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #17064
+    movz x13, #9232
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
@@ -6684,12 +11087,30 @@ case_237:
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
+    mrs x14, fpsr
     stp x0, x1, [x12, #0]
     stp x2, x3, [x12, #16]
     stp x4, x5, [x12, #32]
     stp x6, x7, [x12, #48]
     str x10, [x12, #64]
-    add x12, x12, #72
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
     ret
 
     AA_DATA sp_in
@@ -6706,7 +11127,7 @@ in:
     .balign 16
     AA_DATA sp_out
 out:
-    .space 17136
+    .space 140896
     AA_DATA_END sp_out
     .balign 16
     AA_DATA sp_scratch

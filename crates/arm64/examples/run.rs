@@ -1,7 +1,12 @@
 //! Run one case at a time through the interpreter in `anyandroid-arm64`, and print what the oracle
 //! prints: the eight registers the case returns in, and the condition flags.
 //!
-//! usage: run <blob> <base-hex> <symbols>
+//! usage: run [--lanes] <blob> <base-hex> <symbols>
+//!
+//! `--lanes` prints FPSR and the 32 vector registers after the flags. It is off by default because a fixture's golden is
+//! the record of what its row printed, and the sweep is the one row that compares a lane: it is the row whose subject is
+//! a register field set to 31, so it asks for the wider line and every other rung keeps the record it has
+//! (docs/DECISIONS.md entry 903).
 //!
 //! `symbols` is one `name address` pair per line, as `llvm-nm` prints them; the `in` symbol names
 //! the eight inputs, so the fixture's own table is what both runners start from.
@@ -10,9 +15,12 @@ use anyandroid_arm64::{Machine, Trap};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().collect();
+    let mut argv: Vec<String> = std::env::args().collect();
+    let lanes = argv.iter().any(|a| a == "--lanes");
+    argv.retain(|a| a != "--lanes");
+    let args = argv;
     if args.len() < 4 {
-        eprintln!("usage: run <blob> <base-hex> <symbols>");
+        eprintln!("usage: run [--lanes] <blob> <base-hex> <symbols>");
         return ExitCode::from(2);
     }
     let blob = match std::fs::read(&args[1]) {
@@ -91,6 +99,17 @@ fn main() -> ExitCode {
                     line.push_str(&format!(" {v:016x}"));
                 }
                 line.push_str(&format!(" nzcv={:x}", m.nzcv));
+                if lanes {
+                    // The floating point status and the 32 vector registers, so a case that leaves a lane behind is
+                    // compared rather than assumed: the sweep used to read eight general registers and nzcv, and an FP
+                    // form swept through it measured no lane at all (docs/DECISIONS.md entry 903). The oracle prints
+                    // these in the same order and the same width under its own `--lanes`, because the two lines are
+                    // compared byte for byte.
+                    line.push_str(&format!(" fpsr={:x}", m.fpsr));
+                    for v in &m.v {
+                        line.push_str(&format!(" {v:032x}"));
+                    }
+                }
                 println!("{line}");
             }
             Err(trap) => {

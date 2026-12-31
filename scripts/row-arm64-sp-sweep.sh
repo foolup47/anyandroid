@@ -112,6 +112,29 @@ fail() {
 ok() {
   echo "sp sweep: ok: $*"
 }
+# The interpreter over one ordering of the cases. A trap is a result now: the interpreter prints its own TRAP line and exits
+# non-zero because it saw one, and the oracle records the same case and carries on, so the comparison is where the two are
+# held to account (docs/DECISIONS.md entry 903). What is not a result is a run that stopped before every case had a line, or
+# one that wrote to stderr, which is where a panic goes - and a fault probe is exactly the change that would hide the second
+# if the exit status alone were still the check.
+run_ours() {  # run_ours <label> <out> <err> <syms>
+  local label=$1 out=$2 err=$3 syms=$4 status=0 want got
+  cargo run -q -p anyandroid-arm64 --example run -- --lanes "$work/cases.text" 0x0 "$syms" > "$out" 2> "$err" || status=$?
+  want=$(grep -c '^case_' "$syms" || true)
+  got=$(grep -c '^case_' "$out" || true)
+  if [ "$got" -ne "$want" ]; then
+    fail "the interpreter run ($label) exited $status after $got of $want case(s): last line \"$(tail -1 "$out" 2>/dev/null || true)\"; stderr tail: $(tail -1 "$err" 2>/dev/null || true)"
+    return 1
+  fi
+  if [ -s "$err" ]; then
+    fail "the interpreter wrote to stderr ($label), which is where a panic goes: $(tail -1 "$err")"
+    return 1
+  fi
+  if [ "$status" -ne 0 ]; then
+    ok "the interpreter ($label) exited $status with a line for all $want case(s), because $(grep -c TRAP "$out" || true) of them trapped and a trap is a result"
+  fi
+  return 0
+}
 
 # 1. The committed bytes are the bytes the pins describe. The regenerator's write run skips this and step 1b: it is
 # replacing those bytes, so the pins describing the old ones are what it is about to rewrite, and reading them would red
@@ -234,28 +257,14 @@ fi
 cp "$fixture/prebuilt/cases.text" "$work/cases.text"
 cp "$fixture/prebuilt/cases.syms" "$work/cases.syms"
 
-# 4. The interpreter over the committed bytes. A case that traps is not a case that ran.
-# Guarded, not left to `set -e`: a non-zero exit used to end the row on the spot, before the TRAP check below that exists
-# to report exactly that case, so the diagnostic never ran and the row failed with no reason on Windows
-# (docs/DECISIONS.md entry 646). The message carries the exit status, the last line of the run's own output, and the case
-# name when the run printed one, because a gate host is not a box anyone can open afterwards.
-if cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/cases.syms" > "$work/ours.txt" 2> "$work/ours.err"; then
-  :
-else
-  status=$?
-  last=$(tail -1 "$work/ours.txt" 2>/dev/null || true)
-  named=$(sed -n 's/^\(case_[A-Za-z0-9_.]*\).*/\1/p' "$work/ours.txt" 2>/dev/null | tail -1 || true)
-  fail "the interpreter run exited $status on the sweep's cases${named:+ at case $named}: last line \"${last:-none}\"${named:+}; stderr tail: $(tail -1 "$work/ours.err" 2>/dev/null || true)}"
-fi
-if grep -q TRAP "$work/ours.txt"; then
-  fail "a case trapped in the interpreter, so the sweep is incomplete:"
-  grep TRAP "$work/ours.txt"
-fi
+# 4. The interpreter over the committed bytes. A case that traps is a case that ran and reported, not a case that ran away:
+# the fault probe added in entry 903 traps on purpose, and the oracle records it the same way.
+run_ours "in the committed order" "$work/ours.txt" "$work/ours.err" "$work/cases.syms" || true
 
 # 5. The oracle, and the two engines against each other.
 . scripts/arm64-oracle.sh
 if install_arm64_oracle "$work/py" "sp sweep" > "$work/oracle-install.log" 2>&1; then
-  PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}" python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/cases.syms" > "$work/oracle.txt"
+  PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}" python3 scripts/arm64-oracle.py --lanes "$work/cases.text" 0x0 "$work/cases.syms" > "$work/oracle.txt"
 else
   tail -5 "$work/oracle-install.log"
   fail "the oracle could not be installed, so nothing was compared"
@@ -285,22 +294,36 @@ if [ -s "$work/oracle.txt" ]; then
   done
 
   cases=$(grep -c '^case_' "$work/oracle.txt" || true)
-  if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
-    ok "the interpreter and the oracle agree on all $cases case(s), the proof case among them"
+  # A fault line is compared by its kind and not by its detail: the interpreter reports the pc, address and width it
+  # refused, and the oracle reports an errno, so the two can agree that a case faulted and never agree on the words after
+  # the word `fault` (docs/DECISIONS.md entry 903). Everything else is compared byte for byte, lanes and fpsr included.
+  for side in oracle ours; do
+    sed -E 's/^(case_[A-Za-z0-9_]+ TRAP [a-z]+).*/\1/' "$work/$side.txt" > "$work/$side.cmp"
+  done
+  if diff -u "$work/oracle.cmp" "$work/ours.cmp" > "$work/diff.txt"; then
+    ok "the interpreter and the oracle agree on all $cases case(s), the proof case and the fault case among them"
   else
     fail "the interpreter and the oracle disagree, so a form is not read the same way by both:"
     grep '^[+-]case_' "$work/diff.txt" | head -10
   fi
+  # The fault path is proved rather than described: `case_fault` reads an address neither runner maps, so both have to
+  # record a fault. A run where both engines happened to succeed would otherwise pass the comparison above without the
+  # path having run at all (docs/DECISIONS.md entry 903).
+  for side in oracle ours; do
+    line=$(grep '^case_fault ' "$work/$side.cmp" || true)
+    if [ -z "$line" ]; then
+      fail "$side printed no case_fault line, so the fault path was not exercised there"
+    elif [ "$line" = "case_fault TRAP fault" ]; then
+      ok "$side recorded the unmapped read as a fault and carried on to the next case"
+    else
+      fail "$side recorded \"$line\" for the unmapped read, and a fault was intended"
+    fi
+  done
 
   # 6. The permutation phase: the same cases in the reverse order, required to leave the same per-case results.
   awk '{ a[NR] = $0 } END { for (i = NR; i > 0; i--) print a[i] }' "$work/cases.syms" > "$work/reversed.syms"
-  if cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/reversed.syms" > "$work/ours-rev.txt" 2> "$work/ours-rev.err"; then
-    :
-  else
-    status=$?
-    fail "the interpreter run in the reversed order exited $status: last line \"$(tail -1 "$work/ours-rev.txt" 2>/dev/null || true)\""
-  fi
-  PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}" python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/reversed.syms" > "$work/oracle-rev.txt"
+  run_ours "in the reversed order" "$work/ours-rev.txt" "$work/ours-rev.err" "$work/reversed.syms" || true
+  PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}" python3 scripts/arm64-oracle.py --lanes "$work/cases.text" 0x0 "$work/reversed.syms" > "$work/oracle-rev.txt"
   for side in oracle ours; do
     sort "$work/$side.txt" > "$work/$side.sorted"
     sort "$work/$side-rev.txt" > "$work/$side-rev.sorted"
@@ -321,13 +344,8 @@ lines = [l for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if l
 random.Random(672).shuffle(lines)
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines) + "\n")
 PYSHUF
-  if cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/shuffled.syms" > "$work/ours-shuf.txt" 2> "$work/ours-shuf.err"; then
-    :
-  else
-    status=$?
-    fail "the interpreter run in the shuffled order exited $status: last line \"$(tail -1 "$work/ours-shuf.txt" 2>/dev/null || true)\""
-  fi
-  PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}" python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/shuffled.syms" > "$work/oracle-shuf.txt"
+  run_ours "in the shuffled order" "$work/ours-shuf.txt" "$work/ours-shuf.err" "$work/shuffled.syms" || true
+  PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}" python3 scripts/arm64-oracle.py --lanes "$work/cases.text" 0x0 "$work/shuffled.syms" > "$work/oracle-shuf.txt"
   for side in oracle ours; do
     sort "$work/$side-shuf.txt" > "$work/$side-shuf.sorted"
     if cmp -s "$work/$side.sorted" "$work/$side-shuf.sorted"; then
