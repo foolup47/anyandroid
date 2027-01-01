@@ -44007,3 +44007,192 @@ translator_accepted 2618531
 <!-- /entry-figures -->
 
 Executable tree: `96b3b64810148c44` over 1237 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 919. Seven floating-point status differences, five of them the interpreter's, and the 8 January estimate.
+
+**1. What the cut adds.** Two fixes in the interpreter, both chosen by the oracle rather than by the pair row. The narrowing
+conversion `fcvt s(d), d(n)` now raises inexact when the result does not widen back to its source, in every rounding mode:
+`fp_narrow` in `crates/arm64/src/lib.rs` took the rounding mode and no FPSR at all, so its caller now hands it the register
+and the flag is set where the value is lost. And `fadd` with a signalling NaN operand now raises invalid: `fp_add_f64`'s
+early return for any NaN quieted the operand and returned without touching the flag, so an SNaN sum agreed with the
+translator and disagreed with the architecture.
+Both were measured with FPSR added to the pair example's compared state in a scratch build, which is the only instrument
+that can see them: at 67e051c that build gives 467 agreed and 7 differed, and at this sha it gives 472 agreed and 2
+differed, the two being one case in b4 and one in b4b - the translator's, and the reason the comparison is not in this
+cut.
+
+**2. How the side was chosen, before any fix.** The pair row does not compare FPSR. It compares x0 to x30, sp, v0 to v31
+and nzcv, so every floating-point status claim the entries of this month make - 902's FPSR write, 904's single-precision
+flags, 910's rounding-mode matrix, 911's FZ, 912's input denormal - is checked by the sweep under `--lanes` and by nothing
+else. That is one instrument with a blind spot, and it is how 902's default NaN survived at double width and went missing at
+single. So the question was measured first: with FPSR added to the compared state in a scratch build of `pair.rs`, at
+67e051c, 7 of the 597 enumerated cases differ on FPSR alone - the row goes from 474 agreed to 467 agreed, with the refused
+count and the both-faulted count unchanged. The seven, with Unicorn 2.0.1.post1's own answer beside both engines:
+
+In prose, because no row prints this table and a fence nothing reproduces is a fence the coverage guard refuses: `case_add_snan` oracle 0x1, interpreter 0x0, translator 0x1, so the interpreter was wrong; `case_max_nan` oracle 0x0, interpreter 0x0, translator 0x1, so the translator was wrong; `case_fcvt_rn`, `case_fcvt_rp`, `case_fcvt_rm` and `case_fcvt_rz` each oracle 0x10, interpreter 0x0, translator 0x10, so the interpreter was wrong in all four; and `case_cvtzu_neg` oracle 0x1, interpreter 0x1, translator 0x10, so the translator was wrong.
+
+Five of the seven were the interpreter's fault. A cut that had fixed "the side that differs from the other" would have
+broken five correct answers and recorded seven fixes; this is why the oracle was consulted first and why the entry states
+each side rather than a count.
+
+**3. What this cut does not fix, and what waits on it.** The two translator cases are named here and not fixed: `fmax` with
+a quiet NaN raises invalid where the architecture raises nothing, in the arm at 0x1e20_4800, and `fcvtzu` of a negative
+raises inexact where it should raise invalid, in the saturating arm. They wait because each needs the emitter's NaN and
+saturation masks extended, and a fix I cannot measure in the same cut is a fix I would be guessing at. The pair row's FPSR
+comparison waits on them: adding it now would red the gate on two cases I have not fixed, and narrowing the comparison to
+avoid them would be the defect this record exists to stop. It is the next cut's first change, and with it the flags are
+measured by two instruments instead of one. The six SSE2-native saturating subs wait too, for the same reason: their QC path
+needs the emitter work the two translator cases need. And one debt is visible here for whoever writes the JIT: both
+interpreter fixes are flags a second engine will have to get right again, so the JIT inherits them rather than the
+interpreter's agreement settling anything.
+
+**4. What this entry is.** A named list rather than a schedule guess, read from docs/PLAN-M6.md and this record at the tree
+that carries it. Each rung of B1 to B7 gets what it covers, what would close it, what it waits on, and what the record says
+about it now; then the performance stage, which is not a rung; then the four rungs that cannot close by 8 January and what
+each is waiting for. A fact that shapes every status below: no B rung has a closure entry. A1 to A5 have closure sentences,
+and entry 825 is one; B1 to B7 have none, and the entries say it in the negative - "nothing about B3 acceptance, which stays
+open" from entry 217 onward, "B4 stays open" at entry 14315, "B2's cross-thread reservation gap ... stays open" at 239. So
+each status is read from that rung's own pass condition in section 4's table plus what the entries state they do not cover.
+
+**5. B1, integer, branches, loads and stores.** The plan's pass condition is a fixture per instruction group whose result
+equals the oracle's, including the flag-setting forms, and not a fixture that only runs. At this tree the pair row reads 597
+case(s) enumerated, 474 agreed, 117 refused a form, 6 both faulted and 0 differed, and the 117 refusals are the list entry
+916 committed, with 0 joined and 0 departed. B1 is partly closed: the instrument that counts it is reproducible (entry 892)
+and the count now names its members (916), and what is left is the 117. It closes when that number is 0, each refused word
+either translated or refused on a named form, and it closes with B5 because every family B5 finishes moves its cases from
+refused to agreed.
+
+**6. B2, memory ordering, atomics, unaligned access and mprotect.** The pass condition is a multi-threaded fixture stable over
+repeated runs and equal to the oracle's, plus a self-modifying-code fixture that invalidates a cached block. B2 is untouched
+against that condition. Entry 237 runs three contention schedules through the two-thread harness and prints its own limit,
+"no concurrency and no ordering claim", because the schedule is a written-down round robin rather than a race; 239 keeps the
+cross-thread reservation gap open; 262 reads the pinned object's thirty-six exclusive-pair sites and finds all of them inside
+`__emutls_get_address`, compiler-rt's emulated thread-local storage, so the app-level contention surface in this object is one
+runtime function rather than a game's own atomics. It closes when two OS threads run guest code through one interpreter over
+one memory image under a stated reservation model, and it waits on B6's per-thread state and on a design call the record has
+not taken.
+
+**7. B3, exceptions and unwinding.** The pass condition is a C++ `.so` that throws and catches across guest frames and a
+fixture where the unwind crosses a thunk. B3 is half closed: entry 216 carries a throw to a completed catch across three
+frames, and every entry since keeps the thunk half open, restated at 228; the census side closed at 239, where every word the
+B3 census found refused was named and nothing was refused outside a list. It closes when an unwind crosses a thunk boundary in
+both directions, and it waits on the Windows host, because the two rows that would measure it, b3cfi and b3frames, still
+carry `require_linux`.
+
+**8. B4, scalar floating point.** The pass condition is bit-exact comparison against the oracle over NaN payloads, denormals,
+signed zero and conversion saturation, and not approximate equality or a rounding mode never exercised. B4 is narrowed rather
+than closed, and the narrowing is this month's work: entry 902 brought the two-source arithmetic family with ARM's NaN rule,
+the rounding-mode and flush-to-zero sync and the FPSR write; 904 fixed the single-precision default NaN and the flags that had
+been set at double width only; 910 measured inexact, underflow and overflow at every rounding mode rather than only the
+directed ones; 911 put FPCR.FZ on both sides; 912 and 913 moved the input-denormal flag onto the translated path and made its
+gate a skip label. What is left is specific: the double-precision flag matrix at the directed modes, and the conversion
+saturation table the pass condition names, which `crates/arm64/src/block.rs` carries only in part. Two or three cuts of the
+shape 910 established would close it. This cut is the first of that work and the entry above is where its own record is: two interpreter flags, the narrowing conversion's inexact and the SNaN sum's invalid, fixed and measured against the oracle, with the two translator flags still differing and the pair row not yet comparing FPSR, so neither fix is held by CI until the next cut.
+
+**9. B5, Advanced SIMD.** The pass condition is bit-exact comparison over lane widths, saturating arithmetic, pairwise
+operations and shuffles, and not an implementation that covers the common opcodes and traps the rest. B5 is narrowed and it is
+where the refused surface lives: entries 888, 889, 890, 891 and 893 closed the widening shift, cmge at 4s and 16b, addp and
+addv, cmle, cmlt and the rounding shifts, and the eight byte reversals with ext. The worklist is now printed rather than
+chosen: entry 916's row groups the 117 unnamed refusals by family and the largest are SIMD saturating at 16, integer
+data-processing at 14 and SIMD permute at 12. It closes when the refused count reaches 0 across those families, and it waits on
+nothing outside itself.
+
+**10. B6, threads and thread-local storage.** The pass condition is a threaded fixture whose TLS values are correct per thread
+and an oracle match on a program that uses `__thread`. B6 is partly closed on fixtures and untouched on real runs: entries 606
+and 607 committed b6a, b6b, b6e and b6g as pinned fixtures whose portable half runs on every host, b6c and b6f still carry
+`require_linux`, and 897 deferred the row's remaining work. It closes when a guest that spawns a thread reads its own
+`TPIDR_EL0` correctly in a real run rather than under a round robin, and it waits on B2.
+
+**11. B7, a real game's own arm64 library.** The pass condition is the game's own native code returning a value only it can
+produce, with its APK sha256 pinned, and not a run that reaches a Java frame and never enters native code. B7 is untouched
+past preparation: entry 221 pinned the Dolphin APK, loaded and relocated `libmain.so` with 31331 relative and 4531 absolute
+relocations applied and 369 deferred, and ran `LZ4_versionNumber` to 10904 in two steps. The entry point cannot start -
+`JNI_OnLoad` traps at 0x481b50 on `ldr x8, [x8, #48]` because the JavaVM is null - and everything behind that pointer is A3's
+JNI tables, untested against a real library. It closes when `JNI_OnLoad` completes against a real JavaVM and the library
+returns a game-specific value, and it waits on those tables being reachable from a real library.
+
+**12. The performance stage, which is not a rung.** PLAN-M6 section 7 says the number is unknown and does not invent one: the
+benchmark gate comes before any claim, with a fixed scene, a fixed camera path, frame times as a distribution rather than an
+average, the machine named, and three numbers kept apart - instructions per frame, time per frame, pixels per frame. Line 368
+says the JIT is decided after B1 to B6 pass, with its own oracle and its own performance evidence. Nothing of it exists, and it
+cannot begin before B7 runs an app.
+
+**13. What 8 January can hold.** At the cadence of the last two days, six cuts across entries 909 to 915, the three that can
+close are B1, B4 and B5, and B1 and B5 close together. The four that cannot close by then are B2, B3's thunk half, B6's real
+runs and B7, and each is waiting on something that does not exist yet: real threads for B2 and B6, a Windows thunk row for
+B3, and a JavaVM behind a real library for B7. The performance stage sits behind all four.
+
+**14. Three decisions the record takes under the standing rule, and one correction.** PLAN-M6 section 10 lists six decisions
+for Ayman and says nothing in M6 should start before the first two are answered; entry 6578 records that it did, and 6584 says
+D1 to D6 are still his. Three of them are answered by the tree rather than by a sentence, and a record that leaves them open
+reads as a question when it is a practice. Each is recorded here with its basis and with what reversal would cost.
+The oracle is the first. The plan recommends QEMU user mode as a separate process; the tree's oracle is one layer down and
+says so in its own first paragraph - `scripts/arm64-oracle.py` runs each case through Unicorn 2.0.1.post1, QEMU's CPU core as
+a library, installed as a wheel by `scripts/arm64-oracle.sh` into a work directory and never committed, because the
+`qemu-aarch64` binary refuses the hand-written ELF the fixtures are. That is the correction this entry carries: an instruction
+that went to this builder said the oracle is QEMU user mode, and the tree contradicts it, so the record states the library.
+Reversal would cost every fixture's committed `oracle.txt`, because the goldens are what that script printed.
+The provenance rule is the second. It is Ayman's and it governs the work: whoever opens FEX or QEMU source documents the
+influence, so that learned-by-reading stays distinct from copied-and-modified. The mechanism the plan recommends for that
+record, a repo-root `PROVENANCE.md` with one entry per reading and a check that a bundle touching a listed area carries one, is
+not in the tree; `NOTICE` is, and it is the precedent the plan cites. B2, which is the rung that needs the reading, starts under
+the rule with that file created in the same bundle as the code it informs.
+The subject is the third. PLAN-M6 line 781 lists the target app for A5 and B7 as needed before any code; entry 221 settled it
+by pinning Dolphin's APK after finding that the gate's own pinned app, org.billthefarmer.editor 1.98, has no native code at
+all. That is the record choosing rather than Ayman, it is inside his decide-yourself grant, and it is reversible: the cost of
+reversal is another pinned APK and another first function.
+
+**15. The code this entry describes, and what this cut changes.** Every claim above is about code that exists at this
+tree: `crates/arm64/src/block.rs` for the translated forms, `scripts/arm64-refusal-census.py` and
+`scripts/arm64-refusal-families.txt` for the worklist, `scripts/arm64-refusal-unnamed.txt` and
+`scripts/arm64-refusal-unnamed-check.py` for the list entry 916 committed, `scripts/row-arm64-pair.sh` for the count,
+`scripts/arm64-oracle.py` and `scripts/arm64-oracle.sh` for the oracle, and the fixture rows `scripts/row-arm64-b2contend.sh`,
+`scripts/row-arm64-b3cfi.sh`, `scripts/row-arm64-b3frames.sh`, `scripts/row-arm64-b6c.sh`, `scripts/row-arm64-b6f.sh` and
+`scripts/row-arm64-b7a.sh` for the four that carry `require_linux`. Nothing small and real is left undone in the tree that
+belongs with an estimate: the class check that would have gone beside it was withdrawn before it landed because its subject
+was wrong, and it waits on a convention rather than on this entry. What this cut changes is in the interpreter and nowhere else: `fp_narrow` and `fp_add_f64` in
+`crates/arm64/src/lib.rs`, 25 lines added and 2 deleted. It carries no translator change, and it carries no
+FPSR comparison in the pair row, because the two disagreements left are the translator's and a comparison
+that reds the gate on cases this cut does not fix would have to be narrowed to pass, which is the defect
+this record exists to stop. The next cut is those two cases and that comparison together.
+
+**16. The diff, as files and line counts.** The diff is taken against 67e051cc68578be3908f2748af0f674724897c9d, which is 918 and the commit this cut sits on: `crates/arm64/src/lib.rs` 25 added, 2 deleted; `docs/DECISIONS.md` 189 added, 0 deleted. That is all 2 file(s).
+
+**What this entry does not establish.** That the pair row's FPSR comparison is in the tree: it is measured in a scratch
+build and the committed row still compares the register file, the flags and the vector file only, so the two interpreter
+fixes are checked here by the oracle and by nothing in CI. Nor that the seven are all of the FPSR disagreement: the
+measurement is over the 597 cases this corpus enumerates, and a case the corpus does not carry is a case neither instrument
+sees. Nor any date for a cut this entry does not name: the estimate says which rungs can close and what they wait on, and it
+does not say how many cuts B5's remaining families are. And the two translator cases it names are unfixed by design, which
+means the record now carries a known disagreement where before it carried none.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are CI's to report, by the run that lands this entry. The figures block is filled from that run's log, at the tree that carries this entry.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 158
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2613917
+drift_net -4614
+drift_over 19288
+drift_under 23902
+form_covered 158
+form_forms 30
+object_covered 2613917
+object_percent 82.601
+object_rows 158
+object_words 3164528
+pair_agreed 474
+pair_differed 0
+pair_enumerated 597
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+pair_unnamed 117
+pair_unnamed_declared 117
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2618531
+<!-- /entry-figures -->
+
+Executable tree: `15fab073a0422b00` over 1237 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

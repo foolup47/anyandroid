@@ -904,6 +904,12 @@ impl Machine {
         // A NaN operand takes the ordinary path, which quiets it the way the architecture says and keeps its
         // payload: the host's own addition picks a different quiet NaN.
         if a.is_nan() || b.is_nan() {
+            // A signalling NaN operand is an invalid operation and the architecture raises it; a quiet NaN is propagated
+            // with no flag. This early return raised nothing for either, so fadd on an SNaN agreed with the translator's
+            // flag and disagreed with the oracle's (docs/DECISIONS.md entry 919).
+            if Self::is_snan_f64(a) || Self::is_snan_f64(b) {
+                *fpsr |= 0x1;
+            }
             return Self::fp_binary_f64(a, b, |x, y| x + y);
         }
         let nearest = a + b;
@@ -1006,7 +1012,23 @@ impl Machine {
     /// Narrow a double to a single in the rounding mode FPCR asks for. The nearest-even result comes from
     /// the host; the other three modes are one step away from it, and whether a step is owed is decided by
     /// comparing the narrowed value back against the source, so no second rounding enters.
-    fn fp_narrow(source: f64, mode: u32) -> u32 {
+    /// Whether this NaN is signalling: the quiet bit is bit 51 of the double's mantissa, and an SNaN has it clear.
+    fn is_snan_f64(v: f64) -> bool {
+        v.is_nan() && v.to_bits() & 0x0008_0000_0000_0000 == 0
+    }
+
+    fn fp_narrow(source: f64, mode: u32, fpsr: &mut u32) -> u32 {
+        let bits = Self::fp_narrow_bits(source, mode);
+        // A narrowing that does not widen back to its source was inexact, and the architecture raises the flag in every
+        // rounding mode including nearest. This path set no flag at all, so the pair row's FPSR comparison and the oracle
+        // disagreed on all four fcvt cases and the translator was the side that was right (docs/DECISIONS.md entry 919).
+        if source.is_finite() && f32::from_bits(bits) as f64 != source {
+            *fpsr |= 0x10;
+        }
+        bits
+    }
+
+    fn fp_narrow_bits(source: f64, mode: u32) -> u32 {
         let nearest = source as f32;
         if mode == 0 || !source.is_finite() || nearest.is_infinite() {
             return nearest.to_bits();
@@ -2481,7 +2503,8 @@ impl Machine {
                 let rn = ((insn >> 5) & 0x1f) as usize;
                 let rd = (insn & 0x1f) as usize;
                 let source = f64::from_bits(self.v[rn] as u64);
-                self.v[rd] = Self::fp_narrow(source, self.fpcr >> 22 & 3) as u128;
+                let narrowed = Self::fp_narrow(source, self.fpcr >> 22 & 3, &mut self.fpsr);
+                self.v[rd] = narrowed as u128;
             }
             _ if insn & 0x5f3f_fc00 == 0x1e22_c000 => {
                 // FCVT Dd, Sn: widening is exact in every mode.
