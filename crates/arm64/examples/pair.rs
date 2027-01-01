@@ -64,7 +64,7 @@ fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<Side> {
             let mut out = [0u64; 32];
             out[..31].copy_from_slice(&m.x);
             out[31] = m.sp;
-            Some(Side::Ran((out, m.nzcv, m.v)))
+            Some(Side::Ran((out, m.nzcv, m.v, m.fpsr)))
         }
         // The interpreter's own fault is the reference shape: the translated side constructs the same three fields, so
         // the comparison is between two faults of one form rather than between two different ideas of failing.
@@ -76,7 +76,7 @@ fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<Side> {
                 pc,
                 addr,
                 len,
-                state: (out, m.nzcv, m.v),
+                state: (out, m.nzcv, m.v, m.fpsr),
             })
         }
         Err(_) => None,
@@ -84,7 +84,7 @@ fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<Side> {
 }
 
 /// What a translated case ends with: the register file, the flags, and the vector file.
-type Ended = ([u64; 32], u8, [u128; 32]);
+type Ended = ([u64; 32], u8, [u128; 32], u32);
 
 /// How one engine ended a case: with a state, or with a fault naming where it happened.
 ///
@@ -168,7 +168,7 @@ fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<Side, Refusal> {
                     pc: ctx.fault_pc,
                     addr: ctx.fault_addr,
                     len: ctx.fault_len as usize,
-                    state: (ctx.x, ctx.nzcv as u8, ctx.v),
+                    state: (ctx.x, ctx.nzcv as u8, ctx.v, ctx.sysreg[1] as u32),
                 });
             }
         };
@@ -177,13 +177,18 @@ fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<Side, Refusal> {
         }
         pc = next;
     }
-    Ok(Side::Ran((ctx.x, ctx.nzcv as u8, ctx.v)))
+    Ok(Side::Ran((
+        ctx.x,
+        ctx.nzcv as u8,
+        ctx.v,
+        ctx.sysreg[1] as u32,
+    )))
 }
 
 /// Every difference between the two states, named.
 fn differences(
-    want: &([u64; 32], u8, [u128; 32]),
-    got: &([u64; 32], u8, [u128; 32]),
+    want: &([u64; 32], u8, [u128; 32], u32),
+    got: &([u64; 32], u8, [u128; 32], u32),
 ) -> Vec<String> {
     let mut named = Vec::new();
     for i in 0..32 {
@@ -199,6 +204,12 @@ fn differences(
                 got.0[i]
             ));
         }
+    }
+    if got.3 != want.3 {
+        named.push(format!(
+            "fpsr: interpreter {:#010x}, translated {:#010x}",
+            want.3, got.3
+        ));
     }
     if got.1 != want.1 {
         named.push(format!(
@@ -223,8 +234,8 @@ fn differences(
 /// does.
 fn lanes_exercised(
     seed: &[u64; 32],
-    want: &([u64; 32], u8, [u128; 32]),
-    got: &([u64; 32], u8, [u128; 32]),
+    want: &([u64; 32], u8, [u128; 32], u32),
+    got: &([u64; 32], u8, [u128; 32], u32),
 ) -> Vec<String> {
     let mut lanes = Vec::new();
     for i in 0..32 {
@@ -353,18 +364,18 @@ fn run() -> ExitCode {
         // The harness must be able to see a difference before it reports that it sees none: two probes, one on the
         // comparator (a register bit and a flag), and one on the engines themselves (the same case, one engine's input
         // register changed). The comparator probe alone proves nothing about the engines.
-        let mut altered = (base_state, 0u8, [0u128; 32]);
+        let mut altered = (base_state, 0u8, [0u128; 32], 0u32);
         altered.0[0] ^= 1;
-        let named = differences(&(base_state, 0u8, [0u128; 32]), &altered);
+        let named = differences(&(base_state, 0u8, [0u128; 32], 0u32), &altered);
         if named.is_empty() {
             eprintln!("pair: FAILED: the comparator saw no difference in a state whose x0 differs");
             return ExitCode::from(1);
         }
         // The same probe for the vector file: a comparator that does not look at v0-v31 would pass every SIMD case while
         // saying nothing about it (entry 667), so the probe proves it can see a vector difference before the corpus does.
-        let mut altered_v = (base_state, 0u8, [0u128; 32]);
+        let mut altered_v = (base_state, 0u8, [0u128; 32], 0u32);
         altered_v.2[0] ^= 1;
-        let named_v = differences(&(base_state, 0u8, [0u128; 32]), &altered_v);
+        let named_v = differences(&(base_state, 0u8, [0u128; 32], 0u32), &altered_v);
         if named_v.is_empty() {
             eprintln!("pair: FAILED: the comparator saw no difference in a state whose v0 differs");
             return ExitCode::from(1);
@@ -445,7 +456,7 @@ fn run() -> ExitCode {
             (Side::Ran(want), Side::Ran(got)) => {
                 let named = differences(want, got);
                 let lanes = lanes_exercised(&base_state, want, got);
-                lanes_compared += 36 + 32;
+                lanes_compared += 37 + 32;
                 lanes_seen += lanes.len();
                 if lanes.is_empty() {
                     proves_nothing.push(name.clone());
@@ -464,7 +475,7 @@ fn run() -> ExitCode {
         args[3]
     );
     println!(
-        "pair: {lanes_compared} lane(s) compared (32 register lanes: x0 to x30 and sp, 32 vector lanes: v0 to v31 as 128-bit values, plus 4 flag lanes, per case) and {lanes_seen} exercised, {:.1}% of the lanes the corpus touched",
+        "pair: {lanes_compared} lane(s) compared (32 register lanes: x0 to x30 and sp, 32 vector lanes: v0 to v31 as 128-bit values, plus 5 flag lanes: nzcv and fpsr, per case) and {lanes_seen} exercised, {:.1}% of the lanes the corpus touched",
         if lanes_compared == 0 { 0.0 } else { 100.0 * lanes_seen as f64 / lanes_compared as f64 }
     );
     if proves_nothing.is_empty() {

@@ -44196,3 +44196,162 @@ translator_accepted 2618531
 <!-- /entry-figures -->
 
 Executable tree: `15fab073a0422b00` over 1237 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 920. FPSR in the pair row, the two translator cases 919 named, the interpreter case the new fixtures found, and one concurrency key for three workflows.
+
+**1. What the cut adds.** The three things entry 919 said the next cut would be, in one commit. The pair row now compares FPSR:
+`Ended` in `crates/arm64/examples/pair.rs` carries a fourth field, the translated side reads `ctx.sysreg[1] as u32`, and
+`differences()` names a mismatch `fpsr: interpreter 0x..., translated 0x...` beside the register lanes. The two translator
+cases 919 listed in its section 3 and did not fix are fixed here: `fmax` with a quiet NaN no longer raises invalid, and
+`fcvtzu` of a negative raises invalid instead of inexact. And the cut carries five new fixture cases, which is where it stops
+being the cut 919 planned: the cases were added to show that the fixes do not clear a flag they should keep, and two of them
+found a third wrong side.
+
+**2. Which case forced which correction, one line each.**
+`case_max_snan` (b4, `fmax(SNaN, 3.0)`) and `case_max_both_snan` (b4, `fmax(SNaN, SNaN)`) forced the interpreter's
+correction: FMAX and FMIN raise the invalid operation for a signalling NaN operand, and the interpreter's `fp_max_f64`,
+`fp_min_f64`, `fp_max_f32` and `fp_min_f32` took no FPSR at all, so both cases answered 0x0 where the oracle answers 0x1.
+The fix sets 0x1 at the four call sites in `crates/arm64/src/lib.rs`, using `is_snan_f64` and a new `is_snan_f32`.
+`case_max_plain` (b4, `fmax(1.0, 3.0)`) carries the translator's `fmax` fix: with the quiet-NaN bit suppressed, an ordinary
+pair must still raise nothing and still answer the larger operand, and this case is what shows the fix did not simply stop
+setting the flag everywhere.
+`case_cvtzu_exact_neg` (b4b, `fcvtzu` of -1.0) carries the translator's `fcvtzu` fix: invalid and no inexact, the flag the
+arm used to get wrong in both directions at once.
+`case_cvtzu_big_neg` (b4b, `fcvtzu` of -2^40, outside both unsigned ranges) shows the same for a value with no exact result
+at any width, so the correction does not depend on the operand being representable.
+
+**3. The finding, which is the point of the cases.** The pair row's other arm is not an oracle. It is a second
+implementation of the same instruction, and where the two agree the row has read agreement between two things neither of
+which has been checked against ARM's own answer. `case_max_snan` is the first time these fixtures asked a question the
+interpreter could get wrong, and it did: the translator was right, the interpreter was wrong, and the row said so only
+because a case existed that both arms could fail. So the row's figure reads: 479 agreed means 479 cases where neither arm's
+reading is contradicted by the other, not 479 cases proved right. A reader who takes agreed for correct will trust the row
+more than it earns, and this cut is the evidence for the sentence. The oracle remains the only instrument in this tree that
+answers what the architecture does, and it is a fixture-wide run rather than a row.
+
+**4. What the new cases did not cover, as a worklist line.** FMAXNM and FMINNM are left exactly as they were, and no case in
+this corpus carries a signalling NaN through either of them. The gap is specific: instructions `fmaxnm` and `fminnm`, operand
+shape one signalling NaN and one ordinary number, the FPSR bit that would settle it is the oracle's answer on that case, and
+the cases that would show it are `case_maxnm_snan` and `case_minnm_snan` in b4 - `fmaxnm(SNaN, 3.0)` and `fminnm(SNaN, 3.0)`,
+each declared `compare: x0` with the value and the flags compared. This entry does not state which bit is correct, because the
+oracle has not been asked, and a bit asserted from memory is the kind of claim this record exists to stop. Whoever adds those
+two cases gets the answer in the same run that would show whether the interpreter and the translator agree on it, and until
+then the pair row's FPSR comparison is silent about the *NM forms rather than wrong about them.
+
+**5. The measurement at this tree.** The pair row with FPSR in the compared state reads 602 cases enumerated, 479 agreed, 117
+refused a form, 6 both faulted and 0 differed, over 17 fixtures. The same corpus before the five new cases read 597, 474, 117,
+6 and 0; at 67e051c with the comparison in a scratch build it read 597, 467, 117, 6 and 7, which is the number entry 919
+carried. The b4 row reads 24 cases and 7 of 7 groups, up from 21; the b4b row reads 22 cases and 9 of 9 groups, up from 20.
+`row-arm64-sp-sweep.sh` exits 0 with both engines agreeing in both orders, and the crate tests read 64 passed. Every figure
+here is a run at this sha and none is carried over from 919.
+
+**6. How the fixtures were regenerated.** By `scripts/arm64-fixture-regen.sh` and nothing else: a record run over HEAD's
+source to establish that the generator reproduces the committed fixture, then `--write`, which regenerated the pins over four
+files and then generated a second time and compared the bytes, the golden and the pins. The `FIXTURE_WRITE=1` path in
+`scripts/arm64-fixture.sh` refuses to write when the source differs from HEAD without that record, which is why the record run
+came first; a hand-edited `oracle.txt` would have been the alternative and is the thing the pins exist to catch.
+
+**7. The -1.5 probe finding.** `case_cvtzu_neg` in b4b is not -15.0. Its literal `lit_neg15` holds `0xbff8000000000000`, which
+is -1.5, and the host's inexact for an inexact truncation is the honest answer for it, which is why the fix for that case is
+the invalid bit and not the inexact one. A probe that read the case's name and wrote the operand into a plan would have
+carried -15.0 into the record; the fixture is what settles an operand, not the name. This is why the two new `fcvtzu` cases
+are named for what they do rather than for the value they carry.
+
+**8. What this cut does not fix.** The six SSE2-native saturating subs and their QC path wait, as entry 919 said they would,
+because QC is bit 27 and the emitter's `accumulate_fpsr` map does not carry it; the 32- and 64-bit saturating lanes and the
+two SQSHL immediates wait behind them. The *NM forms above wait for their two cases. And the interpreter's two new flags are
+flags a second engine will have to get right again, so the JIT inherits them rather than the translator's agreement settling
+anything.
+
+**9. B4, scalar floating point, at this tree.** The pass condition is bit-exact comparison against the oracle over NaN
+payloads, denormals, signed zero and conversion saturation, and not approximate equality or a rounding mode never exercised.
+This cut moves B4 by making the flags visible to the row: from here a floating-point status claim is checked by the pair row
+and by the sweep, where before it was checked by the sweep alone. It does not close B4: the conversion saturation table is
+still partial in `crates/arm64/src/block.rs`, the *NM gap above is open, and the double-precision flag matrix at the directed
+modes is still unmeasured.
+
+**10. What this cut changes, as files.** `crates/arm64/examples/pair.rs` for the compared state and its self-check probes,
+`crates/arm64/src/block.rs` for the two translator arms, `crates/arm64/src/lib.rs` for the interpreter's FMAX and FMIN flags,
+`fixtures/arm64/b4/cases.s` and `fixtures/arm64/b4b/cases.s` for the five cases, the regenerated `prebuilt` files of both
+fixtures, and `.github/workflows/ci.yml`, `.github/workflows/native-loader.yml` and `.github/workflows/tls-spike.yml` for the
+concurrency key section 12 describes. `docs/DECISIONS.md` carries this entry and nothing else.
+
+**11. The diff, as files and line counts.** The diff is taken against a443ab70cc1bc835b75211dded7504b20f25fc55, which is 919 and the commit this cut sits on: `.github/workflows/ci.yml` 15 added, 5 deleted; `.github/workflows/native-loader.yml` 15 added, 14 deleted; `.github/workflows/tls-spike.yml` 9 added, 0 deleted; `crates/arm64/examples/pair.rs` 26 added, 15 deleted; `crates/arm64/src/block.rs` 45 added, 0 deleted; `crates/arm64/src/lib.rs` 34 added, 4 deleted; `docs/DECISIONS.md` 159 added, 0 deleted; `fixtures/arm64/b4/cases.s` 30 added, 0 deleted; `fixtures/arm64/b4/prebuilt/cases.syms` 38 added, 35 deleted; `fixtures/arm64/b4/prebuilt/cases.text` binary, so it has no line counts; `fixtures/arm64/b4/prebuilt/oracle.txt` 3 added, 0 deleted; `fixtures/arm64/b4/prebuilt/pins.txt` 4 added, 4 deleted; `fixtures/arm64/b4b/cases.s` 27 added, 0 deleted; `fixtures/arm64/b4b/prebuilt/cases.syms` 53 added, 45 deleted; `fixtures/arm64/b4b/prebuilt/cases.text` binary, so it has no line counts; `fixtures/arm64/b4b/prebuilt/oracle.txt` 2 added, 0 deleted; `fixtures/arm64/b4b/prebuilt/pins.txt` 4 added, 3 deleted; `scripts/row-arm64-pair.sh` 1 added, 1 deleted. That is all 18 file(s).
+
+**12. The workflow change, and why the key is not the sha.** The three workflows this repository runs on a push now carry
+one concurrency block: the group is `${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}` and
+`cancel-in-progress` is `${{ github.ref != 'refs/heads/main' }}`. Both lines were extracted from the files at build time rather than typed - `ci.yml` and `native-loader.yml` had a group
+each and `tls-spike.yml` had none - and the copies in this entry were diffed against the files' own lines by a command run
+here. That comparison is not a check the gate runs: no row compares an entry's quoted expression to the file it came from, so
+an edit to either one could part them with every row still green, and this sentence is a record of what was done rather than
+a claim that something enforces it. The row that would is not written; it would read the newest entry's quoted expressions,
+resolve each to the file it names, and compare them, in the shape `scripts/row-entry-names-code.sh` uses when it compares a
+path an entry names to HEAD. They are prose rather than a fenced block because no row prints them, and a fence nothing reproduces is a fence the
+coverage guard refuses (docs/DECISIONS.md entry 919).
+
+The mechanism it is written for, because without it the expression looks arbitrary: GitHub holds one running run and one
+pending run per group, and a third arrival in the same group cancels the pending one. A group keyed on the ref and the event
+alone therefore lets three pushes close together leave the middle sha with no run at all - that is entry 533's hole by another
+route, and it is why the sha is in the key on main and not on a branch. The cancel flag alone does not close it: it governs
+whether the running run is cancelled, not whether a pending one is displaced.
+
+Two clauses, one per branch kind. On main every sha gets a group of its own, so no push can displace another sha's run and no
+run on main is ever cancelled. On a branch the group is that branch's, so a new push cancels the run of the sha it superseded
+and hands the runner back.
+
+Why it is worth a cut: the token this automation holds has no Actions write, so a superseded run cannot be cancelled by hand -
+the cancel endpoint answers 403, the same as the rerun endpoint - and 919's `gate-windows` job was in its gate step for 28m42s
+behind superseded runs that held Windows runners and that nothing could clear. The alternative is a token with Actions write,
+which is a credential change in Ayman's name and not ours to make.
+
+The holes it closes are named so a reader does not have to find them. Entry 697: a push to main cancelled the run gating the
+sha before it, and 694's Linux gate was cancelled two minutes in, so the record had no gate for 694 at all - on main nothing
+is cancelled now. Entry 533: 529's gate-windows was cancelled by 530's push and 531's by 532's, so two shas in a row had no
+Windows measurement, and the pending-run displacement above is the same hole reached from a third push. Entry 366 keeps the
+event name in the key, because a job-level `concurrency` does not protect a run from the workflow's own.
+
+What it does to a second push of the same sha, which is the only case the change reaches: on a branch it cancels the earlier
+attempt, which is the point; on main the two pushes share a group and run one behind the other, so both run and the later one
+is the answer. A re-run is not this case - it is a new attempt of the same run rather than a new run, so it never made a
+second entry in a group and concurrency never applied to it. What it does not change: no row's measurement, no fixture, no
+case count. What it does change is the tree, so the executable tree hash and the file count move with it and nothing else in
+this entry does.
+
+**What this entry does not establish.** That the pair row's agreement is correctness: section 3 is here because it is not.
+That the FPSR comparison covers the *NM forms: section 4 names the two cases that would. That 0 differed means the
+floating-point flags are right across the corpus: it means the two arms agree on the 479 cases the corpus carries, and the
+oracle's goldens were the third opinion only where a case was written to ask. Nor that the concurrency block has been seen to work: it is a workflow change and its
+effect appears on the next push to a branch, so what this entry establishes about it is what the files say and what the three
+earlier entries require, not a run. Nor any date: this cut is not part of the 8 January estimate and the entry claims nothing
+about it.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry, and neither the builder nor the verifier ran the whole 242 rows locally, so nothing here reads as though a cold pass was taken.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 158
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2613917
+drift_net -4614
+drift_over 19288
+drift_under 23902
+form_covered 158
+form_forms 30
+object_covered 2613917
+object_percent 82.601
+object_rows 158
+object_words 3164528
+pair_agreed 479
+pair_differed 0
+pair_enumerated 602
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+pair_unnamed 117
+pair_unnamed_declared 117
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2618531
+<!-- /entry-figures -->
+
+Executable tree: `93e40d42ff5cffb2` over 1237 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

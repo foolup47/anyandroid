@@ -86,6 +86,36 @@ case_max_nan:
     fmov x0, d2
     ret
 
+// FMAX with a signalling NaN: the operand is quieted, wins the priority rule, and the invalid bit is raised - the one
+// NaN case ARM and the host agree on, which is why the arm keeps the host's bit when a signalling operand was present
+// (docs/DECISIONS.md entry 920).
+// compare: x0
+case_max_snan:
+    fmov d0, x1
+    fmov d1, x3
+    fmax d2, d0, d1
+    fmov x0, d2
+    ret
+
+// FMAX of two ordinary numbers: nothing is raised, and the larger is the answer. The case that shows the fix does not
+// clear a flag it should keep, and does not invent one.
+// compare: x0
+case_max_plain:
+    fmov d0, x2
+    fmov d1, x3
+    fmax d2, d0, d1
+    fmov x0, d2
+    ret
+
+// FMAX of two signalling NaNs: the first operand wins the priority rule and the invalid bit is raised once.
+// compare: x0
+case_max_both_snan:
+    fmov d0, x1
+    fmov d1, x1
+    fmax d2, d0, d1
+    fmov x0, d2
+    ret
+
 // FMIN of two negative zeros keeps the negative sign.
 // compare: x0
 case_min_zeros:

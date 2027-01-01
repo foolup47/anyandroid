@@ -91,6 +91,25 @@ case_cvtzu_inf:
     fcvtzu x1, d0
     ret
 
+// fcvtzu of a negative that truncates exactly: invalid and no inexact. The case that shows the fix does not clear a
+// flag it should keep, since there is nothing here for the host to have raised (docs/DECISIONS.md entry 920).
+// compare: x0 x1
+case_cvtzu_exact_neg:
+    ldr x9, lit_neg_one
+    fmov d0, x9
+    fcvtzu w0, d0
+    fcvtzu x1, d0
+    ret
+
+// fcvtzu of a negative outside both unsigned ranges: invalid and no inexact.
+// compare: x0 x1
+case_cvtzu_big_neg:
+    ldr x9, lit_neg_big
+    fmov d0, x9
+    fcvtzu w0, d0
+    fcvtzu x1, d0
+    ret
+
 // Integers back to floating point, both widths, both signs.
 // compare: x0 x1 x2
 case_scvtf_neg:
@@ -211,6 +230,14 @@ lit_neg15:
     AA_DATA b4b_5
     .quad 0xbff8000000000000
     AA_DATA_END b4b_5
+lit_neg_one:
+    AA_DATA b4b_15
+    .quad 0xbff0000000000000   // -1.0, exact in both widths
+    AA_DATA_END b4b_15
+lit_neg_big:
+    AA_DATA b4b_16
+    .quad 0xc2d0000000000000   // -2^40, exact and outside both unsigned ranges
+    AA_DATA_END b4b_16
 lit_twofive:
     AA_DATA b4b_6
     .quad 0x4004000000000000

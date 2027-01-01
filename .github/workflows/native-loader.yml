@@ -35,21 +35,22 @@ env:
 # (docs/DECISIONS.md entry 136). "The run" then means one attempt at a time per ref, which is what the artifact
 # names below assume.
 #
-# The event name is in the group because a job-level `concurrency` does not protect a run from this: this key
-# cancels the whole run, every job in it, before a job's own settings are read (docs/DECISIONS.md entry 366). With
-# the group keyed on the ref alone, a push to main cancelled the nightly cold run and cancelled a hand-dispatched
-# one too - native-loader #155 and #156 on 76a4463. Keyed on the ref and the event, a push still cancels a push and
-# a pull_request still cancels a pull_request, while the schedule and a workflow_dispatch each have a group of
-# their own and are not cancelled by a push landing while they run.
-# Keyed on the sha as well, so a push never cancels another sha's run (docs/DECISIONS.md entry 533). With the ref alone, a
-# push to main cancelled the previous sha's run, and the cancellation lands after the failure line: the job reads `cancelled`
-# while its log already holds the red, so the record says "no Windows answer" when it means "superseded". 529's gate-windows
-# was cancelled by 530's push and 531's by 532's, which is how two shas in a row came to have no Windows measurement. A run of
-# the same sha still cancels its own predecessor, which is what a re-run wants. What it costs: every push's run completes, so N
-# pushes cost N runs of this workflow rather than one, and the minutes are spent on evidence rather than on a cancelled job.
+# History, not a current claim: this block used to be keyed on the ref and the event, and before that on the ref alone. With
+# the ref alone a push to main cancelled the nightly cold run and a hand-dispatched one too - native-loader #155 and #156 on
+# 76a4463 - which is why the event name is in the key, because a job-level `concurrency` does not protect a run from the
+# workflow's own (docs/DECISIONS.md entry 366). Keyed on the ref and the event but not the sha, a push cancelled the previous
+# sha's run and the cancellation landed after the failure line, so the job read `cancelled` while its log held the red: 529's
+# gate-windows was cancelled by 530's push and 531's by 532's (docs/DECISIONS.md entry 533).
+#
+# Since entry 920 the key is the workflow, the ref and the event, plus the sha on main. On main every sha gets its own group,
+# so a push queues behind the run before it and nothing on main is cancelled - 533's two shas in a row cannot happen again,
+# and neither can the pending-run displacement a ref-only group allows. On a branch the group is that branch's, so a new push
+# cancels the run of the sha it superseded, which is the one place a cancelled run is worth nothing; 919's gate-windows was in
+# its gate step for 28m42s behind superseded runs that held Windows runners and could not be cancelled by hand, because the
+# token this automation holds has no Actions write and the cancel endpoint answers 403.
 concurrency:
-  group: native-loader-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   fixture:

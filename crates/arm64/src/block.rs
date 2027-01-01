@@ -2530,8 +2530,23 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
                 emit::movaps(bytes, dst, 5);
             };
             snan_mask(&mut a.bytes, 2, 1);
+            // FMAX and FMIN: SSE's maxsd and minsd raise invalid for any NaN operand, quiet or not, and ARM raises it
+            // only for a signalling one. The masks the propagation builds say which operands signalled, and the selects
+            // below consume them, so the answer is taken here and carried on the stack until the flags are read. A double
+            // operand is one lane, so the low qword of the mask is the whole of it (docs/DECISIONS.md entry 920).
+            let raises_on_nan_only = name == "fmax_fp" || name == "fmin_fp";
+            if raises_on_nan_only {
+                emit::movq_from_xmm(&mut a.bytes, Reg::RAX, 2);
+                emit::push_reg(&mut a.bytes, Reg::RAX);
+            }
             select(&mut a.bytes, 2, 1, 0, 5);
             snan_mask(&mut a.bytes, 3, 7);
+            if raises_on_nan_only {
+                emit::movq_from_xmm(&mut a.bytes, Reg::RAX, 3);
+                emit::pop_reg(&mut a.bytes, Reg::RCX);
+                emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+                emit::push_reg(&mut a.bytes, Reg::RAX);
+            }
             select(&mut a.bytes, 3, 7, 0, 5);
             // Whatever NaN was selected is a quiet NaN in the result.
             nan_mask(&mut a.bytes, 2, 0);
@@ -2560,6 +2575,19 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             let _ = size;
             note_input_denormal(a, rn, rm, double);
             accumulate_fpsr(a);
+            if raises_on_nan_only {
+                // No signalling operand means the invalid bit the host raised came from a quiet NaN, which ARM propagates
+                // without raising anything: clear it. A signalling operand leaves the bit where the host put it, which is
+                // the one case ARM and the host agree on (docs/DECISIONS.md entry 920).
+                emit::pop_reg(&mut a.bytes, Reg::RAX);
+                emit::test_reg(&mut a.bytes, Reg::RAX, Reg::RAX);
+                a.skip_placeholder(0x5); // NE: a signalling NaN was an operand, so the bit stays
+                emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_SYSREG + SYSREG_FPSR);
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, 0xffff_ffff_ffff_fffe);
+                emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+                emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + SYSREG_FPSR, Reg::RAX);
+                a.bind_skip_here();
+            }
             return Ok(Flow::Next);
         }
     }
@@ -2647,6 +2675,23 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         }
         st_x(a, rd, Reg::RAX);
         accumulate_fpsr(a);
+        if unsigned {
+            // ARM's fcvtzu raises invalid for a negative operand and raises no inexact, and the host raises inexact for
+            // the truncation and nothing else - measured on the fixture's -1.5, where the translator reported 0x10 and
+            // the oracle 0x1. The sign bit is the whole difference, and it is read from the operand rather than from the
+            // saturation masks because those have been consumed by the selects above (docs/DECISIONS.md entry 920).
+            emit::movq_from_xmm(&mut a.bytes, Reg::RAX, 0);
+            emit::shr_imm(&mut a.bytes, Reg::RAX, 63);
+            emit::test_reg(&mut a.bytes, Reg::RAX, Reg::RAX);
+            a.skip_placeholder(0x4); // E: the operand was not negative, so the host's own flags stand
+            emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_SYSREG + SYSREG_FPSR);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0xffff_ffff_ffff_ffef);
+            emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 1);
+            emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + SYSREG_FPSR, Reg::RAX);
+            a.bind_skip_here();
+        }
         return Ok(Flow::Next);
     }
     // The FP conditional select (docs/DECISIONS.md entry 900): `fcsel d(d), d(n), d(m), cond` answers `n` when the

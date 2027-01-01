@@ -1017,6 +1017,11 @@ impl Machine {
         v.is_nan() && v.to_bits() & 0x0008_0000_0000_0000 == 0
     }
 
+    /// The same question for a single: the quiet bit is bit 22 of the mantissa.
+    fn is_snan_f32(v: f32) -> bool {
+        v.is_nan() && v.to_bits() & 0x0040_0000 == 0
+    }
+
     fn fp_narrow(source: f64, mode: u32, fpsr: &mut u32) -> u32 {
         let bits = Self::fp_narrow_bits(source, mode);
         // A narrowing that does not widen back to its source was inexact, and the architecture raises the flag in every
@@ -2306,8 +2311,22 @@ impl Machine {
                             0b0001 => Self::fp_binary_f64(a, b, |x, y| x / y),
                             0b0010 => Self::fp_binary_f64(a, b, |x, y| x + y),
                             0b0011 => Self::fp_binary_f64(a, b, |x, y| x - y),
-                            0b0100 => Self::fp_max_f64(a, b),
-                            0b0101 => Self::fp_min_f64(a, b),
+                            // FMAX and FMIN raise the invalid operation for a signalling NaN operand: the oracle answers
+                            // 0x1 for fmax(SNaN, 3.0) and 0x1 for fmax(SNaN, SNaN), and this path answered 0 for both
+                            // (docs/DECISIONS.md entry 920). FMAXNM and FMINNM are left as they were, and no case in this
+                            // corpus carries a signalling NaN through either of them.
+                            0b0100 => {
+                                if Self::is_snan_f64(a) || Self::is_snan_f64(b) {
+                                    self.fpsr |= 0x1;
+                                }
+                                Self::fp_max_f64(a, b)
+                            }
+                            0b0101 => {
+                                if Self::is_snan_f64(a) || Self::is_snan_f64(b) {
+                                    self.fpsr |= 0x1;
+                                }
+                                Self::fp_min_f64(a, b)
+                            }
                             0b0110 => Self::fp_maxnm_f64(a, b),
                             0b0111 => Self::fp_minnm_f64(a, b),
                             _ => return Err(Trap::Unimplemented { pc, word: insn }),
@@ -2335,8 +2354,19 @@ impl Machine {
                         0b0001 => Self::fp_div_f32(a, b, rmode, &mut self.fpsr),
                         0b0010 => Self::fp_add_f32(a, b, false, rmode, &mut self.fpsr),
                         0b0011 => Self::fp_add_f32(a, b, true, rmode, &mut self.fpsr),
-                        0b0100 => Self::fp_max_f32(a, b),
-                        0b0101 => Self::fp_min_f32(a, b),
+                        // The single-precision half of the rule above, and the same declared gap for the *NM forms.
+                        0b0100 => {
+                            if Self::is_snan_f32(a) || Self::is_snan_f32(b) {
+                                self.fpsr |= 0x1;
+                            }
+                            Self::fp_max_f32(a, b)
+                        }
+                        0b0101 => {
+                            if Self::is_snan_f32(a) || Self::is_snan_f32(b) {
+                                self.fpsr |= 0x1;
+                            }
+                            Self::fp_min_f32(a, b)
+                        }
                         0b0110 => Self::fp_maxnm_f32(a, b),
                         0b0111 => Self::fp_minnm_f32(a, b),
                         _ => return Err(Trap::Unimplemented { pc, word: insn }),

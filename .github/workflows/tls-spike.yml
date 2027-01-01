@@ -23,6 +23,15 @@ on:
       - '.github/workflows/tls-spike.yml'
   workflow_dispatch:
 
+# One group per branch and event, plus the sha on main, and nothing cancelled on main (docs/DECISIONS.md entry 920). This
+# workflow had no group at all, so a superseded push held its runner to the end. Same key as ci.yml and native-loader.yml, for
+# the reasons those two state: the event name keeps a push from cancelling a dispatched run (docs/DECISIONS.md entry 366), the
+# sha on main keeps one sha's push from displacing another's pending run (docs/DECISIONS.md entry 533), and a cancelled run on
+# main would be a hole in the record (docs/DECISIONS.md entry 697).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 env:
   CARGO_TERM_COLOR: never
 
