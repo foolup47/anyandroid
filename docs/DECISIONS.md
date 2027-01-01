@@ -43581,9 +43581,8 @@ prints, so it is stated here rather than quoted.
 **5. What this host measured.** b4: 21 case(s) enumerated, 21 declared, 21 compared, 0 with flags compared, 0 written but
 undeclared, and every case agrees with the oracle. The pair row over all 17 fixtures with a case corpus: 597 enumerated, 474
 agreed, 117 refused, 6 both faulted, 0 differed, and 117 unnamed refusals, which is its declared count. The sweep agrees on
-all 310 cases in all three orders, the arm-row reconciliation reads 158 declared and 158 observed, and 63 test binaries
-report passing. `cargo fmt --all --check` and `clippy --all -D warnings` are clean. The cost of the test is stated
-statically and not measured: 26 instructions are emitted per binary floating-point operation, always executed. The dynamic
+all 310 cases in all three orders, the arm-row reconciliation reads 158 declared and 158 observed, and the crate tests
+report 64 passed, which is the number the row prints. `cargo fmt --all --check` and `clippy --all -D warnings` are clean. The dynamic
 cost on the FZ-set path in the P0 rows' form is owed, and this entry does not claim it.
 
 **6. The diff, as files and line counts.** The diff is taken against fc469c38e669032edced224b3c4351ff9828283f, which is 911 and the commit this cut sits on: `crates/arm64/examples/fz_instrument.rs` 75 added, 0 deleted; `crates/arm64/src/block.rs` 51 added, 0 deleted; `docs/DECISIONS.md` 73 added, 0 deleted; `fixtures/arm64/b4/cases.s` 18 added, 0 deleted; `fixtures/arm64/b4/prebuilt/cases.syms` 26 added, 25 deleted; `fixtures/arm64/b4/prebuilt/cases.text` binary,; `fixtures/arm64/b4/prebuilt/oracle.txt` 1 added, 0 deleted; `fixtures/arm64/b4/prebuilt/pins.txt` 4 added, 4 deleted. That is all 8 file(s).
@@ -43694,3 +43693,141 @@ translator_accepted 2618531
 Executable tree: `6e2f984179c64588` over 1236 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 915. Supersessions: a rewrite is measured against the longer line, and a none is measured against what the row still prints
+
+**1. What the cut adds.** The supersession path moves into `scripts/entry-fence-coverage.py` as a predicate it imports from
+`scripts/entry-blocks.py` rather than a second copy, so one ledger is judged by one rule in both rows. A correction is a
+rewrite of the line it replaces: the two agree token for token on the numbers-normalised skeleton up to the first place they
+differ, and that agreement covers at least 40 percent of the longer of the two lines - and neither skeleton may be a
+strict prefix of the other, because a truncation is not a rewrite whatever share it scores. A `none` holds only when the named row
+ran in this pass, its output no longer carries the old line, and no line it does print clears that same 40 percent against
+the old line. The whole ledger is judged on every pass, never filtered by `wanted`. And the pass carries a wiring case that
+runs the real entry point in a subprocess on a synthetic tree, so disconnecting the coverage branch reds it.
+
+**2. Why the denominator is the longer line.** The first version divided by the shorter one, and a two-token prefix against a
+twenty-token line scored 1.00: the shorter line was entirely a prefix of the longer, so any short line could be declared the
+rewrite of any long one that began with the same two words. Dividing by the longer line makes the score fall as the lines
+diverge in length as well as in content. Measured on this tree with the longer denominator: 706 -> 713, the micro row's
+sample line rewritten when the differential block went to 32 instructions, scores 0.43; the p0 histogram refusal line against
+the summary line that row prints scores 0.15; and the imports line 147 names against the line the same row prints now scores
+0.95. The threshold is 40 percent, between the 0.43 that must pass and the 0.15 that must not. The share alone was still
+gameable: the five tokens `arm64 p0 histogram: refusal 392` score 0.45 against the full refusal line, because a short line
+that is entirely the beginning of a long one scores well against a denominator that counts only what it agreed on. That is
+the same hole the shorter denominator had, narrower, so the prefix rule closes it: that case is refused as a truncation
+rather than by its share, and 706 -> 713 and 147 -> 497 are neither of them prefixes, so they pass on the share they earn.
+A genuine correction whose new line happened to be a strict prefix of the old would be refused and would have to be declared
+`none`; that is the conservative side, and it is the side this rule takes.
+
+**3. Why `none` needed a third condition.** A moved number and a line that stopped being printed look the same to a rule that
+only asks whether the exact old text is still there. They are not the same claim. Entry 147's imports line reads
+"the shim provides 278, this row binds 66" and the row prints "the shim provides 326, this row binds 18": the number moved,
+the line is the same line, and declaring it `none` would have told a reader the row stopped printing it. Under the third
+condition that declaration is refused as `none` and is a correction instead, at 0.95. The ten p0 histogram refusal lines are
+the other case: the row still runs and prints nothing within 0.23 of them, so `none` is the true word for those.
+
+**4. What the ledger became, and the three groups that turned out to be needed.** Twenty-two declarations, all judged every
+pass. Fourteen are `none`: the ten refusal lines for entry 695, the 735 line, the two 740 lines whose row prints nothing
+within the threshold, and the 721 line for chain narrowing, each naming a row that ran and prints nothing within 40 percent
+of the old line. Eight are corrections: 147 -> 497, 706 -> 713, 888 -> 909, 889 -> 909, 890 -> 909, 902 -> 909, 704 -> 915,
+and one of the 740 lines, whose row does print a line within 62 percent of it - the JavaVM line, which is a moved line rather
+than a dropped one and is the case that shows why `none` needed its third condition.
+
+Those last five were deleted in the first rebuild of this cut, on the measurement that removing them reds nothing. The
+measurement was taken against the supersession row and not against the other reader of the same ledger: `scripts/gate.sh`
+names entries by hand on its block step, and with those declarations gone it said their lines were missing from the log. A
+step that names entries by hand is a second reader of one ledger, and taking entries off its list to make a red go away is
+the move this entry exists to stop. The lines are missing from the log, the step that judges them says so, and the honest
+answer is that the declarations are needed. They are restored, and the step's entry list is untouched.
+
+**5. The cut was caught twice by its own subject, and both times the reader it had not consulted was right.** The first
+time: the marker the block guard writes became its log's fifteenth line, so the line entry 704 quotes - "14 line(s) from
+entries 93, 510 and 497" - stopped being printed, and the pass refused entry 704's fence for it. The fix was the declaration
+704 -> 915 and the line quoted in this entry. The second time: five declarations deleted as unnecessary turned out to be
+needed by the step in `scripts/gate.sh` that names entries by hand, and the fix was to restore them and say so. Both are the
+same mistake - a change measured against one reader of the ledger and shipped to another - and both are written down here
+rather than tidied away, because a reader who sees the rule catch the cut that adds it learns more than one who sees a clean
+story. The fix for the first is the declaration
+704 -> 915 in `scripts/entry-block-supersessions.txt`, the fourteen form as the old line and the fifteen form as the new one,
+and nothing else in that entry changes. The line the guard prints now, which is the correction that declaration names:
+
+```
+entry blocks guard: the passing run's log was built from the blocks themselves, 15 line(s) from entries 93, 510 and 497, so it does not depend on which rows the host ran
+```
+
+**6. The tests that keep it honest, and the two that were added after tonight's failures.** A threshold of zero must red, so
+the pass carries a case that sets the share to zero and requires the refusal; a disabled row-attribution check must red, so
+it carries a case that makes every line appear to be printed by every row and requires the refusal. The four earlier cases
+stay - one that holds, one whose successor does not quote the correction, one whose row did not run, and one that is not a
+correction - and the wiring case runs the pass end to end rather than calling its functions, because four cases that called
+functions stayed green while the coverage branch was replaced with `if False:`. The attribution rule has one stated
+exception, and the first version of it was too wide: it said a log with no `==== <row>` header at all attributes a
+gate-name row's line by its presence, and a file holding one fence's own text then covered that fence, which is circular
+and makes "covered by a log" mean nothing about a row. The exception is now scoped to the block guard's synthetic log,
+which says in its first line, in one fixed string, that it was built from the blocks of the entries named. Only a log whose
+first line is that exact string is attributed by presence; anything else without headers is attributed to nothing, and the
+coverage test that compares skeletons refuses a headerless file for the same reason. The marker is read from the module that
+defines it rather than copied, so the two rows cannot drift apart.
+
+What the marker proves, and what it does not. A `==== <row>` header was never proof that a row printed a line: a fabricated
+log can carry headers as easily as it can carry this marker, and it can carry the marker itself. What both checks defend
+against is accident - a file lying around in the workspace being mistaken for a log, which is how a fence's own text came to
+cover that fence - and the marker narrows that from any headerless file to a file that says in its first line that it is the
+guard's log. The defence against deliberate fabrication is not in the rule: it is that fabricating one means writing a line
+of code that appears in a diff and gets read. A rule that says this about itself is worth more than one that implies it is a
+proof.
+
+**7. What this host measured.** Against a log from 71ecd42 with the p0 summary at 19 of 158, the pass over the whole ledger
+prints "16 declared, 16 applied in this pass, 0 not judged", the supersession row exits 0, and the fence row's self-tests
+all print their pass lines. Against
+71ecd42's own log the four declarations whose correction only the newer tree prints are refused, which is the log's tree and
+not the cut.
+
+**8. Entry 912's section 5, corrected here.** This entry amends entry 912, and it says so rather than leaving a reader to
+find it. Entry 912 said, and this entry replaces:
+
+all 310 cases in all three orders, the arm-row reconciliation reads 158 declared and 158 observed, and 63 test binaries
+report passing. `cargo fmt --all --check` and `clippy --all -D warnings` are clean. The cost of the test is stated
+statically and not measured: 26 instructions are emitted per binary floating-point operation, always executed. The dynamic
+
+The replacement keeps the first two lines' subject and drops the clause: the sentence now reads that the crate tests report
+64 passed, which is the number the row prints, and the sentence that stated the cost statically and named 26 instructions per
+binary floating-point operation is deleted outright. The sentence after it, which says the dynamic cost on the FZ-set path is
+owed and not claimed, stays and still reads correctly on its own.
+
+**9. The diff, as files and line counts.** The diff is taken against e9ab234329f33c56dfe14a7d4d4fff18bba77bb3, which is 913 and the commit this cut sits on: `docs/DECISIONS.md` 140 added, 3 deleted; `scripts/entry-block-supersessions.txt` 16 added, 15 deleted; `scripts/entry-blocks-synthetic-log.py` 4 added, 1 deleted; `scripts/entry-blocks.py` 168 added, 6 deleted; `scripts/entry-fence-coverage.py` 271 added, 8 deleted; `scripts/row-entry-block-supersessions.sh` 93 added, 12 deleted. That is all 6 file(s).
+
+**What this entry does not establish.** That the ledger is semantically repaired beyond these sixteen lines. The ten `none`
+declarations say their row prints nothing within the threshold of a refusal line, which is true and checkable; whether each
+of those entries should instead quote something the row does print is a question about those entries' subjects, and this cut
+does not answer it. The 40 percent threshold is measured on the cases above and on nothing else, and the rule is a shape test rather than a
+semantic one: a line that is genuinely similar to another but unrelated in meaning can still be declared a correction of
+it, and nothing here would see that. The defence against that is not in the rule - it is that the declaration is written by
+a person who had to look at both lines, and the rule only makes that person's mistake harder to make silently.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are CI's to report, by the run that lands this entry. The figures block is filled from that run's log, at the tree that carries this entry.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 158
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2613917
+drift_net -4614
+drift_over 19288
+drift_under 23902
+form_covered 158
+form_forms 30
+object_covered 2613917
+object_percent 82.601
+object_rows 158
+object_words 3164528
+pair_agreed 474
+pair_differed 0
+pair_enumerated 597
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+translator_accepted 2618531
+<!-- /entry-figures -->
+
+Executable tree: `4b379266337b0bec` over 1236 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

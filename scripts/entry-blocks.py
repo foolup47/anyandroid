@@ -159,6 +159,127 @@ EXCEPTION_KINDS = ("log", "probe-log", "probe-guard")
 SUPERSESSIONS = "scripts/entry-block-supersessions.txt"
 
 
+def skeleton(line: str) -> str:
+    """A line with every number replaced by one placeholder, so two lines can be compared as shapes.
+
+    A correction is the same line with a number moved - `forms_executed 19 of 156` to `19 of 158` - and a declaration that
+    maps a line to a line of a different shape is not a correction at all. Without this, an unrelated line that happens to
+    be in the log can be declared as the correction for anything, which is the hole a planted fence would walk through
+    (docs/DECISIONS.md entry 909).
+    """
+    return re.sub(r"\d+", "<n>", line.strip())
+
+PREFIX_SHARE = 0.40
+
+# The first line a synthetic log carries when it was built from entries' own blocks. Only a log that starts with this exact
+# line is attributed by presence; anything else without row headers is attributed to nothing (docs/DECISIONS.md entry 915).
+SYNTHETIC_MARKER = "entry blocks guard: this log was built from the blocks of the entries named, not by a gate run"
+
+
+def correction_share(old_line: str, new_line: str) -> float:
+    """How much of the longer line two lines agree on, token for token, before the first place they differ.
+
+    Strict skeleton equality refused honest corrections whose wording was rewritten as well as their number - 713 rewrote
+    the micro row's sample line when the differential block went to 32 instructions - and "whatever the superseding entry
+    fences" is no test at all, because a cut can fence any line and call it the replacement. A rewrite shares the start of
+    the line it replaces. The denominator is the longer of the two lines, not the shorter: a two-token prefix against a
+    twenty-token line scores 1.00 on the shorter line, which is the hole that made an unrelated line look like a rewrite
+    (docs/DECISIONS.md entry 915).
+    """
+    old_tokens = skeleton(old_line).split()
+    new_tokens = skeleton(new_line).split()
+    if not old_tokens or not new_tokens:
+        return 0.0
+    agreed = 0
+    for old_token, new_token in zip(old_tokens, new_tokens):
+        if old_token != new_token:
+            break
+        agreed += 1
+    return agreed / max(len(old_tokens), len(new_tokens))
+
+def is_strict_prefix(one: str, other: str) -> bool:
+    """Whether one line's skeleton is a strict prefix of the other's, token for token.
+
+    A truncation is not a rewrite. A five-token prefix of a thirteen-token refusal line scores 0.45 against the longer
+    denominator, which clears a share threshold and is still not a correction: the "correction" is the old line with its
+    tail cut off. The share test asks how much two lines agree on; this one asks whether the shorter is the longer with
+    something missing, and refuses that whatever share it scores (docs/DECISIONS.md entry 915).
+    """
+    first = skeleton(one).split()
+    second = skeleton(other).split()
+    if not first or not second or first == second:
+        return False
+    shorter, longer = (first, second) if len(first) < len(second) else (second, first)
+    return longer[: len(shorter)] == shorter
+
+
+def printed_by(log_lines: list, row_name: str, line: str) -> bool:
+    """Whether `line` appears inside the block this log attributes to `row_name`.
+
+    A gate log names the row above its output with a `==== <row>` header, so a correction has to sit under the header of
+    the row the declaration names rather than anywhere in the file. That is the difference between "this row printed it"
+    and "some row printed it", and only the first is evidence about the row a reader is sent to (docs/DECISIONS.md entry
+    909).
+    """
+    # A declaration names its row one of two ways. A command path (`bash scripts/row-x.sh`) is the row's own name and
+    # appears in the log's `====` header. A gate name (`cargo example jni`) is the name the row prints in its skip line,
+    # which never appears as a header on a host where the row runs - so for that form the header has to contain the name's
+    # words, and the declaration is still held to the row it names rather than to the file at large (docs/DECISIONS.md
+    # entry 905).
+    path_shaped = row_name.startswith("bash scripts/") or row_name.startswith("python3 scripts/")
+    words = [word for word in row_name.split() if word]
+    # A log built from entries' own blocks carries no row headers, so there is nothing for a gate-name row to be attributed
+    # against. The first version of this exception said "no headers at all", and that was too wide: a file holding one
+    # fence's own text covered that fence, which is circular and makes "covered by a log" mean nothing about a row. So the
+    # exception is scoped to the log the block guard builds, which says what it is in its first line. Any other file
+    # without headers is attributed to nothing, as before (docs/DECISIONS.md entry 915).
+    if log_lines and log_lines[0].strip() == SYNTHETIC_MARKER and not path_shaped:
+        return any(entry.strip() == line.strip() for entry in log_lines)
+    inside = False
+    for entry in log_lines:
+        if entry.startswith("==== "):
+            inside = (row_name in entry) if path_shaped else all(word in entry for word in words)
+            continue
+        if inside and entry.strip() == line.strip():
+            return True
+    return False
+
+
+def row_ran_and_dropped(log_lines: list, row_name: str, old_line: str) -> tuple:
+    """(ran, dropped, why): whether the named row ran in this pass and no longer prints the line a `none` declaration names.
+
+    `none` says the line has no counterpart because the row stopped printing it. Three things make that evidence rather than
+    an assertion: the row ran in this pass, its output no longer carries the old line, and no line it does print clears the
+    rewrite threshold against the old line. The third is what separates a line that stopped being printed from a number that
+    merely moved: without it, declaring the p0 histogram summary at `19 of 156` as `none` was accepted while the row printed
+    `19 of 158`, because the exact text was gone and nothing asked how close the printed line was (docs/DECISIONS.md entry
+    915). A row that never ran cannot excuse a fence at all.
+    """
+    path_shaped = row_name.startswith("bash scripts/") or row_name.startswith("python3 scripts/")
+    words = [word for word in row_name.split() if word]
+    inside = False
+    produced = 0
+    closest = (0.0, "")
+    for entry in log_lines:
+        if entry.startswith("==== "):
+            inside = (row_name in entry) if path_shaped else all(word in entry for word in words)
+            continue
+        if inside and entry.strip():
+            produced += 1
+            if entry.strip() == old_line.strip():
+                return True, False, "the row still prints the line it declares has no counterpart"
+            share = correction_share(old_line, entry.strip())
+            if share > closest[0]:
+                closest = (share, entry.strip())
+    if not produced:
+        return False, False, "the row named did not run in this pass, so it cannot say the line is gone"
+    if closest[0] >= PREFIX_SHARE:
+        return True, False, "the row prints a line that clears the {:.0%} rewrite threshold against it ({:.0%}: {})".format(
+            PREFIX_SHARE, closest[0], closest[1][:120]
+        )
+    return True, True, ""
+
+
 def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wanted: list = None) -> tuple:
     """(by_entry, declared, defects, not_judged, applied) read from scripts/entry-block-supersessions.txt.
 
@@ -201,7 +322,7 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
     except (OSError, ValueError):
         print("entry block supersessions: {} cannot be read, so no line is superseded".format(path))
         return by_entry, declared, 1, 0, 0
-    present = set(log_lines)
+    present = {one.strip() for one in log_lines}
     for line in text.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
@@ -272,22 +393,63 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             # it was not judged, so the excuse is visible rather than silent.
             by_entry.setdefault(old_n, {})[old_line] = new_line
             continue
-        if old_line in present:
+        if old_line.strip() in present:
             print("entry block supersessions: the line declared superseded in entry {} is in the log, so the supersession is unnecessary".format(old_n))
             defects += 1
             continue
         if no_counterpart:
-            # Applied, not excused: the declaration was judged and it holds - the old line is gone from the log and it says
-            # so itself. It is counted apart as well so the count of lines with no replacement is visible (entry 742).
+            # `none` is only honest when the row printed nothing for that entry in this pass: the line has no counterpart
+            # because the row stopped printing it, which is evidence about the row rather than an assertion about the line
+            # (docs/DECISIONS.md entry 905).
+            # A `none` declaration has no successor, so nothing here asks what a later entry quotes: the row ran and the
+            # line is gone from its output, which is the whole claim (docs/DECISIONS.md entry 905).
+            ran, dropped, why = row_ran_and_dropped(log_lines, row_name, old_line)
+            if not (ran and dropped):
+                print(
+                    "entry block supersessions: entry {} declares that its line has no counterpart, and {}: {}".format(
+                        old_n, row_name, why
+                    )
+                )
+                defects += 1
+                continue
             by_entry.setdefault(old_n, {})[old_line] = new_line
             counterparts_absent += 1
             applied += 1
             continue
-        if new_line not in present:
+        if new_line.strip() not in present:
             print("entry block supersessions: the correction entry {} names for entry {} is not in the log, so it is not reproduced by a row".format(new_n, old_n))
             defects += 1
             continue
-        if new_line not in found[new_n]:
+        # The correction has to be a rewrite of the line it replaces, and the old line is already required to be gone from
+        # this log above, so the pair says "this line stopped being printed and this one replaced it". A rewrite keeps the
+        # start of the line: the share is measured on the skeleton, so a number that moved does not count against it
+        # (docs/DECISIONS.md entry 905).
+        share = correction_share(old_line, new_line)
+        if is_strict_prefix(old_line, new_line):
+            print(
+                "entry block supersessions: the correction entry {} names for entry {} is the line it replaces with its "
+                "tail cut off - one skeleton is a strict prefix of the other - so it is a truncation rather than a "
+                "rewrite, whatever share it scores ({:.0%})".format(new_n, old_n, share)
+            )
+            defects += 1
+            continue
+        if share < PREFIX_SHARE:
+            print(
+                "entry block supersessions: the correction entry {} names for entry {} shares only {:.0%} of its tokens "
+                "with the line it replaces, below the {:.0%} a rewrite keeps, so it is another line rather than a "
+                "correction of this one".format(new_n, old_n, share, PREFIX_SHARE)
+            )
+            defects += 1
+            continue
+        # And it has to be the row the declaration names that printed it, not merely a line somewhere in the log.
+        if not printed_by(log_lines, row_name, new_line):
+            print(
+                "entry block supersessions: the correction entry {} names for entry {} is in the log but not under the "
+                "header of {}, which is the row the declaration says printed it".format(new_n, old_n, row_name)
+            )
+            defects += 1
+            continue
+        if new_line.strip() not in found[new_n]:
             print("entry block supersessions: entry {} does not quote the correction it is named as the successor for, so a reader following the number finds nothing".format(new_n))
             defects += 1
             continue

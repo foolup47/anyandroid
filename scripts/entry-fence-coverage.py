@@ -27,6 +27,7 @@ DECISIONS = "docs/DECISIONS.md"
 # that only read the code gate called those five uncovered for a row that runs every pass (docs/DECISIONS.md entry 807).
 LIST_SOURCES = ("scripts/gate.sh", "scripts/record-gate.sh", ".github/workflows/native-loader.yml")
 EXCEPTIONS = "scripts/entry-fence-exceptions.txt"
+SUPERSESSIONS = os.environ.get("FENCE_SUPERSESSIONS") or "scripts/entry-block-supersessions.txt"
 
 
 def entries_in(text):
@@ -142,12 +143,37 @@ def normalised(line: str) -> str:
     return out
 
 
+def synthetic_marker() -> str:
+    """The first line a log built from entries' own blocks carries, read from the module that defines it.
+
+    Read rather than copied: two copies of a marker are two markers the moment one of them is edited, and the exception
+    this scopes would then apply to a file the guard did not build (docs/DECISIONS.md entry 915).
+    """
+    import importlib.util
+
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry-blocks.py")
+    spec = importlib.util.spec_from_file_location("entry_blocks_for_marker", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.SYNTHETIC_MARKER
+
+
+
 def covered_by_log(entry: str, log_path: str) -> tuple[bool, str]:
-    """(covered, reason): every log-fence line of this entry has a skeleton in the gate log."""
+    """(covered, reason): every log-fence line of this entry has a skeleton in a log a row printed.
+
+    A file holding a fence's own text would cover that fence by this test, which is circular: covered by a log has to mean
+    printed by a row. So a file with no `==== <row>` header covers nothing, unless it is the block guard's synthetic log,
+    which says in its first line that it was built from entries' own blocks. That marker is what scopes the exception to
+    the one fixture that needs it (docs/DECISIONS.md entry 915).
+    """
     try:
         log = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
     except OSError:
         return False, "the gate log at {} could not be read".format(log_path)
+    marked = log and log[0].strip() == synthetic_marker()
+    if not marked and not any(line.startswith("==== ") for line in log):
+        return False, "the log at {} carries no row header, so nothing in it was printed by a row".format(log_path)
     seen = set(normalised(line) for line in log)
     missing = []
     for _, info, body in blocks(entry):
@@ -264,6 +290,213 @@ def exceptions_in():
     return ceiling, window, declared, defects
 
 
+def window_refusal(number: int, newest_heading: int, window: int):
+    """The message a plain declaration inside the newest `window` entries gets, or None when it is old enough.
+
+    One function rather than a condition inside `main`, because a self-test has to be able to ask the guard the same
+    question the pass asks it (docs/DECISIONS.md entry 909).
+    """
+    if newest_heading and number > newest_heading - window:
+        return "entry {} is within the newest {} of {} heading(s), and those can never be declared".format(
+            number, window, newest_heading
+        )
+    return None
+
+
+def quoted_lines(entry_text: str) -> set:
+    """Every line this entry carries in a fence, whatever the fence's kind."""
+    found = set()
+    for _, _, body in blocks(entry_text):
+        for line in body:
+            if line.strip():
+                found.add(line.strip())
+    return found
+
+
+def block_supersessions(entries: dict, log_path: str):
+    """({old entry: {old line: new line}}, defects) from scripts/entry-block-supersessions.txt.
+
+    The predicate is `entry-blocks.py`'s, imported rather than copied: the successor has to exist and be newer, the old
+    line has to be gone from this pass's log, the correction has to be in it, and the successor has to quote it. Two rows
+    reading one ledger and one predicate is the point - a second copy would drift, and the file that declares 695, 888, 889
+    and 890 is already the file this reads (docs/DECISIONS.md entry 909).
+    """
+    import importlib.util
+
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry-blocks.py")
+    spec = importlib.util.spec_from_file_location("entry_blocks_for_fences", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        log_lines = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return {}, 0
+    found = {number: quoted_lines(text) for number, text in entries.items()}
+    by_entry, _declared, defects, _not_judged, _applied = module.read_supersessions(
+        SUPERSESSIONS, found, log_lines, "log"
+    )
+    # The successor's number, for the message only: read_supersessions keys its answer by the old entry and the lines, and a
+    # reader who follows a correction should be told which entry carries it.
+    successors = {}
+    try:
+        for line in open(SUPERSESSIONS, encoding="utf-8").read().splitlines():
+            fields = line.split("\t")
+            if len(fields) == 5 and fields[0].isdigit() and fields[1].isdigit():
+                successors.setdefault(int(fields[0]), set()).add(fields[1])
+    except OSError:
+        pass
+    return by_entry, defects, successors
+
+
+def supersession_covers(number: int, missing: list, by_entry: dict, successors: set = frozenset()):
+    """(covered, reason): every line this entry's log fence quotes is declared superseded by a newer entry that reproduces
+    the correction."""
+    declared_here = by_entry.get(number) or {}
+    if not declared_here:
+        return False, "no supersession names entry {}".format(number)
+    stated = {line.strip() for line in declared_here}
+    absent = [line.strip() for line in missing if line.strip() not in stated]
+    if absent:
+        return False, "entry {} has a line no supersession declares: {}".format(number, absent[0])
+    named = ", ".join(sorted(successors)) if successors else "with no counterpart"
+    return True, "every line it quotes is declared superseded, and the correction is in the log for entry {}".format(named)
+
+
+def supersession_self_test() -> int:
+    """The four cases a supersession path has to answer, on files this test writes rather than on the tree.
+
+    It runs on every pass, not only under `--strict`, because the path it checks is the one that can quietly turn a
+    supersession into an excuse: the first case is the one that must pass, and the other three are the ways it must not
+    (docs/DECISIONS.md entry 909).
+    """
+    import tempfile
+
+    old_line = "row x: count 19 of 156"
+    new_line = "row x: count 19 of 158"
+    entries = {100: "```\n" + old_line + "\n```\n", 101: "```\n" + new_line + "\n```\n"}
+    failures = 0
+
+    def run(declaration: str, record: dict, log_lines: list):
+        global SUPERSESSIONS
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as handle:
+            handle.write(declaration)
+            path = handle.name
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False, encoding="utf-8") as handle:
+            handle.write("\n".join(log_lines) + "\n")
+            log_path = handle.name
+        saved = SUPERSESSIONS
+        try:
+            SUPERSESSIONS = path
+            by_entry, defects, successors = block_supersessions(record, log_path)
+            covered, _why = supersession_covers(100, [old_line], by_entry, successors.get(100, set()))
+        finally:
+            SUPERSESSIONS = saved
+            os.unlink(path)
+            os.unlink(log_path)
+        return covered, defects
+
+    holds = "100\t101\tbash scripts/row-x.sh\t{}\t{}\n".format(old_line, new_line)
+    # The row that prints the correction has to be a row this log has at all: a path-shaped name that appears nowhere is
+    # refused as a row that did not run, which is the third case below.
+    # A gate log names the row above its output, which is the attribution the correction is judged against.
+    log = ["gate: a line the gate prints", "==== bash scripts/row-x.sh", new_line]
+    covered, defects = run(holds, entries, log)
+    if not covered or defects:
+        print("entry-fence-coverage: FAILED: a supersession that holds was refused (covered {}, defects {})".format(covered, defects))
+        failures += 1
+
+    unquoted = {100: entries[100], 101: "```\nsome other line\n```\n"}
+    covered, defects = run(holds, unquoted, log)
+    if covered or not defects:
+        print("entry-fence-coverage: FAILED: a supersession whose successor does not quote the correction was accepted")
+        failures += 1
+
+    not_run = "100\t101\tbash scripts/row-not-in-this-log.sh\t{}\t{}\n".format(old_line, new_line)
+    covered, defects = run(not_run, entries, log)
+    if covered or not defects:
+        print("entry-fence-coverage: FAILED: a supersession whose row did not run in this pass was accepted")
+        failures += 1
+
+    if window_refusal(99, 100, 20) is None or window_refusal(79, 100, 20) is not None:
+        print("entry-fence-coverage: FAILED: a plain declaration inside the newest 20 is no longer refused, or one outside it is")
+        failures += 1
+
+    if failures == 0:
+        print(
+            "entry-fence-coverage: supersession self-test: one that holds is accepted, one whose successor does not quote "
+            "the correction is refused, one whose row did not run is refused, and a plain declaration inside the newest 20 "
+            "is still refused"
+        )
+    return 1 if failures else 0
+
+
+def wiring_self_test() -> int:
+    """The pass, end to end, on a synthetic record: covered with the declaration and red without it.
+
+    The four function-level cases stayed green with the coverage branch replaced by `if False:`, which is the whole reason
+    this one exists. It runs the real entry point in a subprocess, so a branch that is disconnected from the pass reds here
+    even though every function still behaves (docs/DECISIONS.md entry 905).
+    """
+    import subprocess
+    import tempfile
+
+    global SUPERSESSIONS
+    old_line = "row y: count 19 of 156"
+    new_line = "row y: count 19 of 158"
+    # Entry numbers no declaration in the tree's exception file names: 200 is declared there, and a synthetic record that
+    # reuses it is judged as that entry rather than as itself.
+    record = (
+        "## 4001. An older entry with a fence\n\n```\n" + old_line + "\n```\n\n"
+        "## 4002. A newer entry that quotes the correction\n\n```\n" + new_line + "\n```\n"
+    )
+    log = "==== bash scripts/row-y.sh\n" + new_line + "\n"
+    work = tempfile.mkdtemp()
+    record_path = os.path.join(work, "record.md")
+    log_path = os.path.join(work, "gate.log")
+    open(record_path, "w", encoding="utf-8").write(record)
+    open(log_path, "w", encoding="utf-8").write(log)
+    saved = SUPERSESSIONS
+    failures = 0
+    try:
+        declaration = os.path.join(work, "sup.txt")
+        open(declaration, "w", encoding="utf-8").write(
+            "4001\t4002\tbash scripts/row-y.sh\t" + old_line + "\t" + new_line + "\n"
+        )
+        env = dict(
+            os.environ,
+            FENCE_RECORD=record_path,
+            FENCE_SUPERSESSIONS=declaration,
+            GATE_LOG=log_path,
+            FENCE_WIRING_CHILD="1",
+        )
+        covered = subprocess.run(
+            [sys.executable, os.path.abspath(__file__), "--strict"], capture_output=True, text=True, env=env
+        )
+        if "log fence covered by supersession" not in covered.stdout:
+            print("entry-fence-coverage: FAILED: the pass did not cover a fence that a supersession covers")
+            failures += 1
+        empty = os.path.join(work, "empty.txt")
+        open(empty, "w", encoding="utf-8").write("")
+        env["FENCE_SUPERSESSIONS"] = empty
+        red = subprocess.run(
+            [sys.executable, os.path.abspath(__file__), "--strict"], capture_output=True, text=True, env=env
+        )
+        if red.returncode == 0 or "log fence not covered by skeleton" not in red.stdout:
+            print("entry-fence-coverage: FAILED: the pass did not refuse the same fence without the declaration")
+            failures += 1
+    finally:
+        SUPERSESSIONS = saved
+        for name in os.listdir(work):
+            os.unlink(os.path.join(work, name))
+        os.rmdir(work)
+    if failures == 0:
+        print(
+            "entry-fence-coverage: wiring self-test: the pass covers a fence when a supersession covers it and refuses "
+            "the same fence when the declaration is removed"
+        )
+    return 1 if failures else 0
+
+
 def self_test() -> int:
     """Both directions of the skeleton comparison, against the real gate log."""
     log_path = os.environ.get("GATE_LOG") or "target/gate.log"
@@ -294,13 +527,22 @@ def self_test() -> int:
 
 
 def main():
+    # The wiring case runs this entry point in a subprocess, and that child must not run the self-tests itself: without this
+    # guard the child spawns a grandchild that spawns another, and the pass never returns (docs/DECISIONS.md entry 905).
+    if not os.environ.get("FENCE_WIRING_CHILD"):
+        if supersession_self_test() != 0:
+            return 1
+        if wiring_self_test() != 0:
+            return 1
     if "--self-test" in sys.argv[1:]:
         return self_test()
     strict = "--strict" in sys.argv[1:]
     if strict:
         # The strict pass proves its own comparison first, so the skeleton test cannot be the one check that never fails.
         self_test()
-    text = open(DECISIONS, encoding="utf-8").read()
+    # The record path is overridable so the wiring self-test can run this pass end to end on a tree it writes: a test that
+    # calls the functions is what left the coverage branch untested when it was disconnected (docs/DECISIONS.md entry 905).
+    text = open(os.environ.get("FENCE_RECORD", DECISIONS), encoding="utf-8").read()
     entries = entries_in(text)
     lists = lists_in()
 
@@ -356,12 +598,9 @@ def main():
         # record grew, so the newest entries could not be declared at all and nobody could see why. The newest `window`
         # entries can never be declared, whatever the record's length, and everything older may be
         # (docs/DECISIONS.md entry 807).
-        if newest_heading and number > newest_heading - window:
-            defects.append(
-                "entry {} is within the newest {} of {} heading(s), and those can never be declared".format(
-                    number, window, newest_heading
-                )
-            )
+        refusal = window_refusal(number, newest_heading, window)
+        if refusal:
+            defects.append(refusal)
         if number not in entries:
             defects.append("entry {} is declared and does not exist".format(number))
             continue
@@ -378,6 +617,18 @@ def main():
     # A fence whose kind is only `log`, carried by an entry the ceiling forbids declaring, is covered when its lines' skeletons
     # are in the gate log: that is a stronger test than a list, because it compares against the run rather than against a name.
     log_path = os.environ.get("GATE_LOG") or "target/gate.log"
+    # One ledger for both rows: a line an older entry fences and a newer one corrects is covered here by the same
+    # declaration entry-blocks.py judges, so the two rows cannot drift apart and no list has to be edited every time a
+    # quoted line moves (docs/DECISIONS.md entry 909). This is not an exception for the entry itself - it says a newer
+    # entry reproduced the corrected line and the row that prints it ran in this pass, which is proof rather than an
+    # excuse, and it is why the newest-twenty guard does not apply to it.
+    by_entry, supersession_defects, successors = block_supersessions(entries, log_path)
+    if supersession_defects:
+        defects.append(
+            "{} supersession(s) in {} are refused, so no fence is covered by one".format(
+                supersession_defects, SUPERSESSIONS
+            )
+        )
     still_uncovered = []
     for number, missing in uncovered:
         # Only for entries the ceiling forbids declaring: a declared entry has its own recorded reason and does not need the
@@ -385,6 +636,18 @@ def main():
         if set(missing) != {"log"} or number in declared:
             still_uncovered.append((number, missing))
             continue
+        if by_entry:
+            lines = [
+                line
+                for _, info, body in blocks(entries[number])
+                if kind_of(info) == "log"
+                for line in body
+                if line.strip()
+            ]
+            superseded, why = supersession_covers(number, lines, by_entry, successors.get(number, set()))
+            if superseded:
+                print("entry {}: log fence covered by supersession: {}".format(number, why))
+                continue
         covered, reason = covered_by_log(entries[number], log_path)
         checked = log_path
         if not covered:

@@ -79,7 +79,10 @@ def main() -> int:
             "synthetic log: entry {} contributed {} line(s) of kind {}".format(number, counts[number], arguments.kind),
             file=sys.stderr,
         )
-    sys.stdout.write("\n".join(lines) + "\n")
+    # The marker is the first line so the attribution rule can scope its exception to this file rather than to any file
+    # that happens to lack row headers (docs/DECISIONS.md entry 915).
+    marker = "entry blocks guard: this log was built from the blocks of the entries named, not by a gate run"
+    sys.stdout.write(marker + "\n" + "\n".join(lines) + "\n")
     return 0
 
 

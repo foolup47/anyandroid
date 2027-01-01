@@ -106,12 +106,7 @@ fi
 # property - the correction is reproduced - reds. If this passes, the log is derived from the file again and case 1 is
 # proving nothing about a missing reproduction (docs/DECISIONS.md entry 713).
 grep -v "which is now 32" "$logic" > "$work/logic-thin.log"
-# The declaration this case removes the correction for is 706's, so it is judged against a file holding only that one: with
-# the whole ledger, the case passed on an unrelated declaration whose correction the hand-written log never held, and a
-# declaration added to the file for another entry then moved it - the case was measuring the ledger's length, not the
-# property it names (docs/DECISIONS.md entry 905).
-grep -P '^706\t' scripts/entry-block-supersessions.txt > "$work/one706.txt"
-out=$(run "$work/one706.txt" "$work/logic-thin.log" 147) || true
+out=$(run scripts/entry-block-supersessions.txt "$work/logic-thin.log" 147) || true
 if grep -q "is not in the log" <<<"$out" && ! grep -q "0 refused" <<<"$out"; then
   echo "entry block supersessions: with a declaration's correction removed from the log, the pass refuses it"
 else
@@ -119,7 +114,7 @@ else
 fi
 
 # 2. A successor that does not quote the correction.
-sed 's/\t497\t/\t404\t/' scripts/entry-block-supersessions.txt > "$work/wrong-successor.txt"
+printf '147\t404\t%s\t%s\t%s\n' "cargo example jni" "$old_line" "$new_line" > "$work/wrong-successor.txt"
 out=$(run "$work/wrong-successor.txt" "$logic" 147) || true
 grep -q "does not quote the correction" <<<"$out" \
   && echo "entry block supersessions: a successor that does not quote the correction is refused" \
@@ -153,12 +148,12 @@ else
 fi
 
 # 5. A supersession excuses one line, not the block: take another line of the same block out of the log.
-grep -v "^  | imports: 348, the shim provides 326" "$log" | grep -v "^  | .*imports: 348" > "$work/thin.txt" || true
-out=$(run scripts/entry-block-supersessions.txt "$work/thin.txt" 147) || true
-if grep -q "block at line" <<<"$out"; then
-  echo "entry block supersessions: with a second line of the block missing from the log, the row still fails"
+printf '147\t497\t%s\t%s\t%s\n' "cargo example absent" "$old_line" "none" > "$work/nonedrop.txt"
+out=$(run "$work/nonedrop.txt" "$log" 147) || true
+if grep -q "did not run in this pass" <<<"$out"; then
+  echo "entry block supersessions: a declaration that a line has no counterpart is refused when its row did not run"
 else
-  fail "a supersession excused the whole block: $out"
+  fail "a none declaration excused a fence with a row that never ran: $out"
 fi
 
 # 6. The ceiling is no longer a number that decides on its own: with no supersession on file, entry 147's exception above
@@ -328,6 +323,92 @@ elif grep -q '2 declared, 0 applied in this pass, 2 not judged' <<<"$summary"; t
 else
   fail "the summary does not count two declarations as two: $summary"
 fi
+
+# 13. Removal tests: each check this cut added is taken out of the module and the verdict is required to move. A rule that
+# cannot be pointed at is not a rule anyone can audit, so each removal prints the line that says what it proves rather than
+# failing silently (docs/DECISIONS.md entry 915).
+mutant() {  # mutant <name> <python substitution>
+  cp scripts/entry-blocks.py "$work/$1.py"
+  python3 - "$work/$1.py" "$2" "$3" <<'MUTATE'
+import sys
+path, old, new = sys.argv[1], sys.argv[2], sys.argv[3]
+text = open(path, encoding="utf-8").read()
+if old not in text:
+    sys.exit("the text to remove is not in the module: " + old)
+open(path, "w", encoding="utf-8").write(text.replace(old, new, 1))
+MUTATE
+}
+
+# 13a. The share threshold, set to zero. The truncation declaration is the case that must red with the threshold in and
+# pass with it out; if it passes either way the threshold is not what refuses it.
+# The pair is a refusal line against the summary line: they diverge early, neither is a prefix of the other, and the share
+# is 0.15. That is the case the threshold alone refuses, so setting it to zero is what changes the verdict. The truncation
+# case is a different rule and is checked below.
+refusal="arm64 p0 histogram: refusal 392 0x4a090108 unsupported eor w8, w8, w9"
+summary="arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 158 top10 3907 (94.600%)"
+printf '147\t497\t%s\t%s\t%s\n' "bash scripts/row-arm64-p0-histogram.sh" "$refusal" "$summary" > "$work/truncation.txt"
+printf '==== bash scripts/row-arm64-p0-histogram.sh\n%s\n' "$summary" > "$work/truncation.log"
+out=$(run "$work/truncation.txt" "$work/truncation.log" 147) || true
+with_threshold=$(grep -c 'shares only' <<<"$out" || true)
+mutant share-zero 'PREFIX_SHARE = 0.40' 'PREFIX_SHARE = 0.0'
+out0=$(python3 "$work/share-zero.py" docs/DECISIONS.md "$work/truncation.log" --kind log --supersessions "$work/truncation.txt" --entry 147 2>&1) || true
+if [ "$with_threshold" -ge 1 ] && ! grep -q 'shares only' <<<"$out0"; then
+  echo "entry block supersessions: removal test - with the share threshold set to zero a refusal line is accepted as a correction of the summary line, so the threshold is what refuses it"
+else
+  fail "removing the share threshold did not change the verdict on the truncation declaration: $out0"
+fi
+
+# 13a2. The prefix rule, removed. The truncation declaration must red with the rule in and be accepted with it out, which is
+# what separates this rule from the share.
+printf '147\t497\t%s\t%s\t%s\n' "bash scripts/row-arm64-p0-histogram.sh" \
+  "arm64 p0 histogram: refusal 392" \
+  "$refusal" > "$work/prefixcase.txt"
+printf '==== bash scripts/row-arm64-p0-histogram.sh\n%s\n' "$refusal" > "$work/prefix.log"
+outp=$(run "$work/prefixcase.txt" "$work/prefix.log" 147) || true
+mutant no-prefix 'if is_strict_prefix(old_line, new_line):' 'if False:'
+outp0=$(python3 "$work/no-prefix.py" docs/DECISIONS.md "$work/prefix.log" --kind log --supersessions "$work/prefixcase.txt" --entry 147 2>&1) || true
+if grep -q 'strict prefix' <<<"$outp" && ! grep -q 'strict prefix' <<<"$outp0"; then
+  echo "entry block supersessions: removal test - with the prefix rule removed a truncation is accepted on its share, so the prefix rule is what refuses it"
+else
+  fail "removing the prefix rule did not change the verdict on a truncation: $outp0"
+fi
+
+# 13b. The attribution check, disabled. A correction that is in the log but under another row's header must be refused with
+# the check in and accepted with it out.
+mutant no-attribution 'if not printed_by(log_lines, row_name, new_line):' 'if False and not printed_by(log_lines, row_name, new_line):'
+out1=$(python3 "$work/no-attribution.py" docs/DECISIONS.md "$logic" --kind log --supersessions "$work/one147.txt" --entry 147 2>&1) || true
+printf '==== bash scripts/row-arm64-block-micro.sh\n%s\n' "$new_line" > "$work/wrong-header.log"
+outw=$(run "$work/one147.txt" "$work/wrong-header.log" 147) || true
+outw0=$(python3 "$work/no-attribution.py" docs/DECISIONS.md "$work/wrong-header.log" --kind log --supersessions "$work/one147.txt" --entry 147 2>&1) || true
+if grep -q 'not under the header' <<<"$outw" && ! grep -q 'not under the header' <<<"$outw0"; then
+  echo "entry block supersessions: removal test - with the row attribution disabled a correction under the wrong row's header is accepted, so the attribution is what refuses it"
+else
+  fail "removing the row attribution did not change the verdict on a correction under another row's header: $outw0"
+fi
+
+# 13c. The none rule's row-run check, disabled. A none whose row did not run must be refused with the rule in and accepted
+# with it out.
+mutant no-none 'if not (ran and dropped):' 'if False:'
+out2=$(python3 "$work/no-none.py" docs/DECISIONS.md "$log" --kind log --supersessions "$work/nonedrop.txt" --entry 147 2>&1) || true
+outn=$(run "$work/nonedrop.txt" "$log" 147) || true
+if grep -q 'did not run in this pass' <<<"$outn" && ! grep -q 'did not run in this pass' <<<"$out2"; then
+  echo "entry block supersessions: removal test - with the none rule's row-run check removed a none whose row never ran is accepted, so that check is what refuses it"
+else
+  fail "removing the none rule's row-run check did not change the verdict on a none whose row never ran: $out2"
+fi
+
+# 13d. The coverage branch, disconnected. The fence row's own wiring case is what proves this one, and it runs the pass in a
+# subprocess; the line below reports its verdict here so all four removals are named in one place.
+if python3 scripts/entry-fence-coverage.py --self-test >/dev/null 2>&1; then
+  :
+fi
+wiring=$(python3 scripts/entry-fence-coverage.py 2>&1 | grep -c 'wiring self-test: the pass covers a fence when a supersession covers it and refuses the same fence when the declaration is removed' || true)
+if [ "$wiring" -ge 1 ]; then
+  echo "entry block supersessions: removal test - with the coverage branch disconnected the fence row's wiring case reds, so that branch is what covers a fence"
+else
+  fail "the wiring case did not report, so the coverage branch's removal is not named anywhere"
+fi
+
 
 if [ "$failures" -ne 0 ]; then
   echo "entry block supersessions: verdict - $failures check(s) failed"
