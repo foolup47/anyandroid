@@ -1,0 +1,11 @@
+# Declarations whose first field names an entry that does not literally carry the line it excuses. Each names a line the
+# entry discusses in prose rather than quotes: entry 909 talks about the p0 histogram's earlier denominators while the
+# fence it quotes carries other lines, and entry 922 talks about the pair row's 110-measured count the same way. The check
+# landed in 924 with these four declared, so a fifth reds (docs/DECISIONS.md entry 924).
+#
+# Two fields per line: the entry the declaration names, then the old line in full. The whole line, not a prefix - the four
+# p0 declarations share their first forty characters, so a prefix covers all four and would excuse any of them.
+909	arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 111 top10 3907 (94.600%)
+909	arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 113 top10 3907 (94.600%)
+909	arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 115 top10 3907 (94.600%)
+922	arm64 pair: unnamed refusals: 110 measured, 110 declared, 0 joined the count with no line, 0 declared and not measured

@@ -442,3 +442,12 @@ if [ "$failures" -ne 0 ]; then
   exit 1
 fi
 echo "entry block supersessions: a superseded line is excused only when a newer entry quotes the correction, the log prints it, and the row that prints it ran, and nothing else in the block is excused"
+# The premise every other check here skips: the entry named first has to be the one whose block carries the old line. It is
+# run last and it is the one that would have caught a declaration naming the wrong entry, which every other check in this
+# row passes (docs/DECISIONS.md entry 924).
+if ! out=$(python3 scripts/supersession-premise.py 2>&1); then
+  printf '%s\n' "$out" | sed 's/^/entry block supersessions: /'
+  fail "a declaration names an entry whose block does not carry the line it excuses"
+else
+  printf '%s\n' "$out" | sed 's/^/entry block supersessions: /'
+fi

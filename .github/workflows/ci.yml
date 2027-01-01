@@ -45,6 +45,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# pre-bundle: the checks that are cheap enough to run before shipping, declared once here and asserted by
+# scripts/row-pre-bundle-list.sh against scripts/pre-bundle.sh. A step added to this block and not to the script reds that row
+# rather than being discovered forty minutes into a cycle (docs/DECISIONS.md entry 923).
+# pre-bundle-check: cargo fmt --all -- --check
+# pre-bundle-check: bash scripts/row-arm64-fixture-pins.sh
+# pre-bundle-check: bash scripts/row-arm64-refusals.sh
+# pre-bundle-check: python3 scripts/pipe-closure.py --strict
+# pre-bundle-check: bash scripts/row-entry-citations.sh
+# pre-bundle-check: python3 scripts/row-entry-numstat.py
+
 jobs:
   linux:
     runs-on: ubuntu-latest

@@ -44941,3 +44941,96 @@ pair_unnamed_departed 0
 pair_unnamed_joined 0
 translator_accepted 2696235
 <!-- /entry-figures -->
+
+## 924. The nine rows the crate's rule required, the pre-bundle script, and the check that can see an old entry.
+
+**1. Why nine rows and not seven widened masks.** The plan was to widen seven masks - `sshll`, `ushll`, the three `frint`
+forms and the two `scvtf` forms - to the accept sets their arms already have. The crate refused the first attempt, and the
+reason is a rule this record had not written down: `no_row_carries_a_bit_its_mask_leaves_free` requires every row's value to
+have zeros in the fields its mask frees, so a mask cannot be widened over a field whose canonical sample is non-zero. The
+immediate field of the widening family is exactly that, so the family is one row per encoding, the way `movk` is. What
+landed: `sshll_s_2`, `sshll_s_3`, `ushll_s_2`, `ushll_s_3` for immh 0010 and 0011; `frintn_s`, `frintp_s`, `frintm_s` for the
+single-precision forms the double-only rows left unnamed; and `scvtf_s_from_x`, `scvtf_d_from_x`, because sf is the bit the
+int forms' values leave clear. Nine rows, nine ARMS names.
+
+**2. What they moved.** Measured at this tree: object coverage 2,706,496 of 3,164,528, 85.526%, against 2,705,467 and 85.494%
+at 923; the worklist's gap 445,602 against 446,631; the pair row 737 enumerated, 627 agreed, 104 refused, 6 both faulted,
+0 differed before the sweep was regenerated, and 757 enumerated, 647 agreed, 104 refused, 6 both faulted, 0 differed at
+this tree. The twenty new cases are the sweep's: the generator now sweeps only the fields a row declares - a field the row
+declares and the mask does not tolerate is a hard error, and one it does not declare is skipped, because poking it builds a
+different instruction rather than moving a register - so the nine new rows each produced cases and the old hardcoded
+list of forms whose bits 20:16 are not a register is gone. The prediction written before the measurement was 85.5-86.5% for coverage and 420,000-443,000 for the gap, so
+coverage landed inside its band and the gap outside it by 2,602 words - and the reason is section 1: rows that enumerate
+encodings cannot move a family, they move the words at those encodings. The two instruments stay 12,430 words apart, exactly
+as at 923, which is the number that says the disagreement is structural rather than growing.
+
+**3. The census row, and the claim it turns into a measurement.** `scripts/row-arm64-form-census.sh` now drives every corpus a
+second time and requires the count of translated words no `COVERED` mask matches to be zero. It read 14 occurrences over 9
+distinct words before these rows existed, and those nine are what ordered the work: `sshll v2.4s, v0.4h, #2` unnamed because
+the row pinned immh = 0001, `frintn s0, s4` unnamed because the row pinned Rn = 0 and the d form only, `scvtf d4, x2` unnamed
+for the same reason. Each one was a mask written narrower than the arm it describes, and each is a mistake the next person
+to write a row can make. With the nine rows in, the row prints 0 and 32 of 211 covered forms classified by the builder.
+
+**4. The pre-bundle script, and the four stops it would have caught.** `scripts/pre-bundle.sh` runs the formatting check, the
+pins walk for every fixture directory, the unsupported-list row, the pipe-closure check, the citations row, the numstat row
+and the new doc-scope check. Each of tonight's four local stops was planted on the tree and caught: the un-split
+`let field_mask` expressions, a truncated `pins.txt`, an `orn` line added back to the unsupported list, and a blank line
+inserted inside entry 741. The last of those is why the doc-scope check exists: it reads `git diff -U0 <base>` on the record,
+finds where the newest entry starts in the base file, and fails on any hunk before that line. Until it existed, nothing in
+this project could see an edit outside the newest entry at all - which is why one blank line survived nine bundles.
+
+**5. The list that keeps itself honest.** `scripts/row-pre-bundle-list.sh` asserts every check the workflow declares in its
+`# pre-bundle-check:` marker block appears in `scripts/pre-bundle.sh`. The first design read the workflow's own steps and
+could not work: the job runs its rows one at a time through `scripts/ci-log.sh`, so there is no single gate step to be
+"before". A marker block is a list with one home, and the row keeps the two ends of it together.
+
+**6. The supersession check that could not see a wrong first field.** Every check the supersession pass made was about the
+correction - the new line is in the log, the successor quotes it, the row ran - and none asked whether the entry named first
+is the entry the old line lives in. A declaration naming the wrong entry passes all of them, because the old line is looked
+up under the entry named and a line that lives elsewhere is not found, which reads as the line having left the log: exactly
+what the declaration wants. `scripts/supersession-premise.py` asks the missing question, and it is keyed to the whole old
+line rather than to a prefix, because the four p0 declarations share their first forty characters and a prefix would excuse
+any of them. Sixteen declarations name an entry that carries their line; four do not and are declared in
+`scripts/entry-block-supersession-premise-exceptions.txt`, each because the entry discusses the line in prose rather than
+quoting it. Planting tonight's exact defect - the 19 of 156 line pointed at entry 909 instead of 902 - reds it.
+
+**7. Two sentences this cut earned.** A misreading of the specification propagated into the interpreter and the translator
+at once in 923, and the pair row could not see it because both arms were wrong the same way: only a golden generated from
+the oracle, and a case whose three registers hold different bytes, could catch it. And every stop after the first in 923 was
+a reference that had to move with the content - a declaration's first field, a fence's log order, a citation to an entry that
+did not exist - and never the translation itself.
+
+**8. The diff, as files and line counts.** The diff is taken against 757d85bb6a21aef1ab322c975c88fcd52fda5575, which is 923 on main and the commit this cut sits on: `.github/workflows/ci.yml` 10 added, 0 deleted; `crates/arm64/examples/pair.rs` 4 added, 0 deleted; `crates/arm64/src/block.rs` 74 added, 7 deleted; `docs/DECISIONS.md` 93 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 1299 added, 319 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 470 added, 450 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, which git reports as `-` for both counts; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 65 added, 45 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-refusal-unnamed.txt` 2 added, 2 deleted; `scripts/arm64-sp-sweep-gen.py` 15 added, 2 deleted; `scripts/entry-block-supersession-premise-exceptions.txt` 11 added, 0 deleted; `scripts/entry-blocks.py` 17 added, 4 deleted; `scripts/pre-bundle-doc-scope.py` 44 added, 0 deleted; `scripts/pre-bundle.sh` 44 added, 0 deleted; `scripts/row-arm64-form-census.sh` 14 added, 0 deleted; `scripts/row-entry-block-supersessions.sh` 9 added, 0 deleted; `scripts/row-pre-bundle-list.sh` 40 added, 0 deleted; `scripts/supersession-premise.py` 83 added, 0 deleted. That is all 19 file(s).
+
+**What this entry does not establish.** That the worklist's gap is a per-mask number: section 2 shows the two
+instruments 12,430 words apart and says the floor is net. That the pre-bundle script covers every check worth running
+locally: it covers the ones the workflow declares, and a check nobody declares is still nobody's.
+
+Cold gate: owed - the runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry, and neither the builder nor the verifier ran the whole row list locally, so nothing here reads as though a cold pass was taken.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 211
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2706496
+drift_net +10261
+drift_over 20879
+drift_under 10618
+form_covered 211
+form_forms 32
+object_covered 2706496
+object_percent 85.526
+object_rows 211
+object_words 3164528
+pair_agreed 647
+pair_differed 0
+pair_enumerated 757
+pair_faulted 6
+pair_floor 4
+pair_refused 104
+pair_unnamed 104
+pair_unnamed_declared 104
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2696235
+<!-- /entry-figures -->

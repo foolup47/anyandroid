@@ -105,6 +105,20 @@ done
 if [ "$driven" -eq 0 ]; then
   fail "no corpus was driven, so the census is over nothing"
 fi
+# Every word the builder translated must be matched by some COVERED mask. The census above compares names, and a name is
+# published by the arm whether or not its mask reaches the word: a mask narrower than its arm leaves translated words
+# unnamed and the worklist counts them as unclaimed (docs/DECISIONS.md entries 923 and 924).
+unnamed_total=0
+for d in "${dirs[@]}"; do
+  [ -f "$d/cases.text" ] && [ -f "$d/cases.syms" ] || continue
+  n=$({ "$pair" "$d/cases.text" 0x0 "$d/cases.syms" 2>&1 || true; } \
+    | sed -n 's/^pair form census unnamed: //p' | tail -1)
+  unnamed_total=$((unnamed_total + ${n:-0}))
+done
+echo "arm64 form census: $unnamed_total translated word(s) matched no COVERED mask across the driven corpora"
+if [ "$unnamed_total" -ne 0 ]; then
+  fail "$unnamed_total translated word(s) are named by no COVERED mask, so a mask is narrower than its arm"
+fi
 sort -u "$work/classified.raw" > "$work/classified.txt"
 echo "arm64 form census: $driven corpus/corpora driven through the builder, $(wc -l < "$work/classified.txt" | tr -d ' ') form(s) classified"
 if ! compare "$work/classified.txt" "across all $driven driven corpus/corpora"; then

@@ -693,11 +693,24 @@ def check_log(entry: str, number: int, kind: str, log_lines: list, excepted: dic
             hits = found[at:]
             if not hits:
                 missing += 1
-                print(
-                    "entry block line not in the log: entry {} of docs/DECISIONS.md, block at line {}, its line {}: {}".format(
-                        number, line_number, offset + 1, line[:120]
+                # A line the log does print, after the one before it in this block, is an ordering defect and not a missing
+                # line: the cursor only moves forward, so a block whose lines are in a different order from the log reports
+                # its last line as absent however exactly it is printed. Saying so turns a hunt for a missing line into a
+                # one-line swap (docs/DECISIONS.md entry 924).
+                if found:
+                    print(
+                        "entry block line out of order: entry {} of docs/DECISIONS.md, block at line {}, its line {} is in the "
+                        "log at {} but before this block's previous match at {} - the cursor only moves forward, so the block's "
+                        "lines have to be in the log's order: {}".format(
+                            number, line_number, offset + 1, found[0], cursor - 1, line[:100]
+                        )
                     )
-                )
+                else:
+                    print(
+                        "entry block line not in the log: entry {} of docs/DECISIONS.md, block at line {}, its line {}: {}".format(
+                            number, line_number, offset + 1, line[:120]
+                        )
+                    )
                 break
             cursor = hits[0] + 1
     print(

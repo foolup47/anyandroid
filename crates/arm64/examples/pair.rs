@@ -274,6 +274,10 @@ fn main() -> ExitCode {
     {
         let seen = anyandroid_arm64::block::form_census::seen();
         eprintln!("pair form census: {} {}", seen.len(), seen.join(" "));
+        eprintln!(
+            "pair form census unnamed: {}",
+            anyandroid_arm64::block::form_census::unnamed()
+        );
     }
     code
 }

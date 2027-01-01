@@ -344,7 +344,11 @@ pub const ARMS: &[&str] = &[
     "cmge_s",
     "cmge_b",
     "sshll_s",
+    "sshll_s_2",
+    "sshll_s_3",
     "ushll_s",
+    "ushll_s_2",
+    "ushll_s_3",
     "movi",
     "dup_b",
     "dup_h",
@@ -388,16 +392,21 @@ pub const ARMS: &[&str] = &[
     "fcvtzs_x_from_d",
     "fcvtzu_x_from_d",
     "frintn",
+    "frintn_s",
     "frintp",
+    "frintp_s",
     "frintm",
+    "frintm_s",
     "frintz",
     "frintx",
     "frinti",
     "fsqrt_d",
     "fsqrt_s",
     "scvtf_s_from_int",
+    "scvtf_s_from_x",
     "ucvtf_s_from_int",
     "scvtf_d_from_int",
+    "scvtf_d_from_x",
     "ucvtf_d_from_int",
 ];
 
@@ -596,7 +605,14 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // the two. Bits 15:10 are pinned to 0x0f00_a400's pattern, because a mask that frees them catches `sqshl`, `srshr`
     // and `urshr`, and the pair then reports one of those as a wrong answer instead of refusing it.
     ("sshll_s", 0xbff8_fc00, 0x0f08_a400, RD | RN | ZR_OK),
+    // The arm accepts immh 0001, 0010 and 0011 - three shift amounts of the same instruction - and the table's invariant
+    // (no row carries a bit its mask leaves free) forbids freeing a field whose sample is non-zero, so the family is one row
+    // per encoding here rather than one row with a free field, the way `movk` is (docs/DECISIONS.md entry 924).
+    ("sshll_s_2", 0xbff8_fc00, 0x0f10_a400, RD | RN | ZR_OK),
+    ("sshll_s_3", 0xbff8_fc00, 0x0f18_a400, RD | RN | ZR_OK),
     ("ushll_s", 0xbff8_fc00, 0x2f08_a400, RD | RN | ZR_OK),
+    ("ushll_s_2", 0xbff8_fc00, 0x2f10_a400, RD | RN | ZR_OK),
+    ("ushll_s_3", 0xbff8_fc00, 0x2f18_a400, RD | RN | ZR_OK),
     ("movi", 0x9ff8_0c00, 0x0f00_0400, RD | ZR_OK),
     // `dup`'s imm5 selects the lane width, so it is one row per width the arm accepts rather than one row whose value
     // carries imm5 while its mask frees it: `dup v.4s` and `dup v.8b` are different forms (docs/DECISIONS.md entry 677).
@@ -701,8 +717,11 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("fcvtzs_x_from_d", 0xffff_fc00, 0x9e78_0000, RD | RN | ZR_OK),
     ("fcvtzu_x_from_d", 0xffff_fc00, 0x9e79_0000, RD | RN | ZR_OK),
     ("frintn", 0xffff_fc00, 0x1e64_4000, RD | RN | ZR_OK),
+    ("frintn_s", 0xffff_fc00, 0x1e24_4000, RD | RN | ZR_OK),
     ("frintp", 0xffff_fc00, 0x1e64_c000, RD | RN | ZR_OK),
+    ("frintp_s", 0xffff_fc00, 0x1e24_c000, RD | RN | ZR_OK),
     ("frintm", 0xffff_fc00, 0x1e65_4000, RD | RN | ZR_OK),
+    ("frintm_s", 0xffff_fc00, 0x1e25_4000, RD | RN | ZR_OK),
     ("frintz", 0xffff_fc00, 0x1e65_c000, RD | RN | ZR_OK),
     ("frintx", 0xffff_fc00, 0x1e67_4000, RD | RN | ZR_OK),
     ("frinti", 0xffff_fc00, 0x1e67_c000, RD | RN | ZR_OK),
@@ -714,6 +733,9 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
         0x1e22_0000,
         RD | RN | ZR_OK,
     ),
+    // The same conversion from a 64-bit source: sf is the bit the int form leaves clear, so the arm's accept set is twice
+    // what one row covers and the table needs two (docs/DECISIONS.md entry 924).
+    ("scvtf_s_from_x", 0xffff_fc00, 0x9e22_0000, RD | RN | ZR_OK),
     (
         "ucvtf_s_from_int",
         0xffff_fc00,
@@ -726,6 +748,7 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
         0x1e62_0000,
         RD | RN | ZR_OK,
     ),
+    ("scvtf_d_from_x", 0xffff_fc00, 0x9e62_0000, RD | RN | ZR_OK),
     (
         "ucvtf_d_from_int",
         0xffff_fc00,
@@ -755,6 +778,23 @@ pub mod form_census {
         if let Some(i) = COVERED.iter().position(|(n, ..)| *n == name) {
             SEEN[i / 64].fetch_or(1 << (i % 64), Ordering::Relaxed);
         }
+    }
+
+    /// Words the builder translated that no `COVERED` mask matches: the measurement behind the claim that the worklist's gap
+    /// is a net floor rather than a per-mask one (docs/DECISIONS.md entries 923 and 924).
+    static UNNAMED: AtomicU64 = AtomicU64::new(0);
+
+    pub fn note_word(word: u32) {
+        if !COVERED
+            .iter()
+            .any(|(_, mask, value, _)| word & mask == *value)
+        {
+            UNNAMED.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn unnamed() -> u64 {
+        UNNAMED.load(Ordering::Relaxed)
     }
 
     /// The names the builder returned, in table order.
@@ -1065,6 +1105,7 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
             if let Some(name) = a.arm {
                 form_census::note(name);
             }
+            form_census::note_word(word);
         }
         if insns > 0 {
             a.arm = named_so_far;
@@ -3058,7 +3099,17 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             0b001111 => ("frinti", 0b1100),
             _ => return Err(BuildError::Unsupported { pc, word }),
         };
-        a.name(name);
+        // The single-precision forms have their own rows, so the name carries the width (docs/DECISIONS.md entry 924).
+        a.name(if double {
+            name
+        } else {
+            match name {
+                "frintn" => "frintn_s",
+                "frintp" => "frintp_s",
+                "frintm" => "frintm_s",
+                other => other,
+            }
+        });
         let rd = word & 0x1f;
         let rn = (word >> 5) & 0x1f;
         emit::movsd_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
@@ -3133,11 +3184,17 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let double = word & 0x0040_0000 != 0;
         let unsigned = word & 0x0001_0000 != 0;
         let wide = word & 0x8000_0000 != 0;
-        a.name(match (double, unsigned) {
-            (false, false) => "scvtf_s_from_int",
-            (false, true) => "ucvtf_s_from_int",
-            (true, false) => "scvtf_d_from_int",
-            (true, true) => "ucvtf_d_from_int",
+        // The wide source has its own rows, so the name carries it: an arm that called every 64-bit source
+        // "from_int" would leave the two `_from_x` rows with nothing exercising them, which is what the arm-row
+        // reconciliation row reported when they landed (docs/DECISIONS.md entry 924).
+        a.name(match (double, unsigned, wide) {
+            (false, false, false) => "scvtf_s_from_int",
+            (false, true, false) => "ucvtf_s_from_int",
+            (true, false, false) => "scvtf_d_from_int",
+            (true, true, false) => "ucvtf_d_from_int",
+            (false, false, true) => "scvtf_s_from_x",
+            (true, false, true) => "scvtf_d_from_x",
+            _ => return Err(BuildError::Unsupported { pc, word }),
         });
         if unsigned && wide {
             return Err(BuildError::Unsupported { pc, word });
@@ -3924,7 +3981,17 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         }
         let field = (immh << 3) | immb;
         let imm = if wide16 { field - 8 } else { field - 16 };
-        a.name(if u { "ushll_s" } else { "sshll_s" });
+        // The row's own name, by the shift amount: the table publishes one row per immh (0001, 0010, 0011), so an arm that
+        // named all three the same would leave two rows nothing ever exercises - which is exactly what the arm-row
+        // reconciliation row reported when these rows landed (docs/DECISIONS.md entry 924).
+        a.name(match (u, immh) {
+            (false, 0b0001) => "sshll_s",
+            (false, 0b0010) => "sshll_s_2",
+            (false, _) => "sshll_s_3",
+            (true, 0b0001) => "ushll_s",
+            (true, 0b0010) => "ushll_s_2",
+            (true, _) => "ushll_s_3",
+        });
         let rn = (word >> 5) & 0x1f;
         let rd = word & 0x1f;
         let src = CTX_V + (rn as i32) * 16;

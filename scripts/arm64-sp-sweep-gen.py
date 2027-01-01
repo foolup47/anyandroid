@@ -219,10 +219,23 @@ def main(argv):
             # asking the encoding to tolerate a change that is by definition not the same form (docs/DECISIONS.md entry 673).
             if bit in NOT_A_REGISTER.get(name, ()):
                 continue
+            # The row's own declaration decides what is swept: a form that declares RD | RN has two register fields and the
+            # bits at 20:16 are an immediate, a system register or an opcode, so no case moves them. Hardcoding the list of
+            # such forms was the earlier shape and it went stale the moment a row was added - nine of them in entry 924 -
+            # which is the same failure as the unsupported list that named words the decoder executed
+            # (docs/DECISIONS.md entry 924).
             word = (value & ~(0x1F << shift)) | (31 << shift)
             if word & mask != value & mask:
-                print("sp-sweep: %s with %s = 31 is no longer that form (0x%08x)" % (name, LABEL[bit], word), file=sys.stderr)
-                return 1
+                # A field the row declares and the mask does not tolerate is a row whose declaration is wrong, and that is a
+                # hard error. A field the row does not declare is an immediate or an opcode in a register's place: the case is
+                # skipped, because poking it builds a different instruction rather than moving a register, and the skip is
+                # decided by the row's own declaration rather than by a list of form names that goes stale
+                # (docs/DECISIONS.md entry 924).
+                if declared & bit:
+                    print("sp-sweep: %s declares %s and with %s = 31 it is no longer that form (0x%08x)"
+                          % (name, LABEL[bit], LABEL[bit], word), file=sys.stderr)
+                    return 1
+                continue
             # Bits that are not a register field in this form. The table's field mask says where the stack pointer is
             # allowed, which is a different question from where a register sits: in a load or store immediate the bits at
             # 20:16 are the offset, and setting them to 31 makes the case read or write memory it never intended, which
