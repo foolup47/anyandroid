@@ -6,7 +6,16 @@ refusal was `fmov s1, w1`, a form the translator does not have, so the case test
 The form a case claims is the longest prefix of its name, after `case_`, that is a `COVERED` row's name; the refusing word
 has to match that row's mask and value (docs/DECISIONS.md entry 677).
 
-usage: arm64-case-refusal-form.py < pair-output
+A refusal this check cannot name is not a pass either, and until entry 880 it printed a note and left the row green with
+203 of 203 refusals unnamed. It is counted now, and the count is a ratchet (entry 880). A count is still not a list: the
+same number of refusals can be a different set of words, so `--fixture` and `--unnamed-out` write one line per unnamed
+refusal - fixture, case, offset and word - and the row compares that set against the committed list
+(docs/DECISIONS.md entry 916).
+
+usage: arm64-case-refusal-form.py [--fixture NAME] [--unnamed-out PATH] < pair-output
+
+`--unnamed-out` needs `--fixture`, because a line that cannot say which corpus it came from is a line two fixtures can
+collide on. Without `--unnamed-out` the script counts as it always did and writes nothing.
 """
 import re
 import sys
@@ -21,15 +30,31 @@ rows = {
     )
 }
 
+fixture = None
+unnamed_out = None
+argv = sys.argv[1:]
+while argv:
+    arg = argv.pop(0)
+    if arg == "--fixture" and argv:
+        fixture = argv.pop(0)
+    elif arg == "--unnamed-out" and argv:
+        unnamed_out = argv.pop(0)
+    else:
+        sys.stderr.write("arm64 pair: %s is not an argument this check takes\n" % arg)
+        sys.exit(2)
+if unnamed_out and not fixture:
+    sys.stderr.write("arm64 pair: --unnamed-out needs --fixture, so a line can say which corpus it came from\n")
+    sys.exit(2)
+
 bad = 0
 named_agreed = 0
 named_refused_form = 0
 unnamed = 0
 for line in sys.stdin:
-    m = re.match(r"pair (case_[a-z0-9_]+): refused a form at 0x[0-9a-f]+ on 0x([0-9a-f]{8})", line)
+    m = re.match(r"pair (case_[a-z0-9_]+): refused a form at 0x([0-9a-f]+) on 0x([0-9a-f]{8})", line)
     if not m:
         continue
-    name, word = m.group(1), int(m.group(2), 16)
+    name, offset, word = m.group(1), m.group(2), int(m.group(3), 16)
     stem = name[len("case_"):]
     claim = None
     for cut in range(len(stem), 0, -1):
@@ -43,12 +68,14 @@ for line in sys.stdin:
             claim = stem[:cut]
             break
     if claim is None:
-        # Counted rather than noted. A refusal that cannot be named is not a pass: it is a case nothing compared, and while
-        # this line only printed, the row was green with every refusal in the bucket unnamed - 203 of 203
-        # (docs/DECISIONS.md entry 880). The count is a ratchet: the entry declares it in
-        # `scripts/arm64-refusal-unnamed.txt`, the row reds when the measured count is above the declared one, and it reds
-        # when the two disagree in either direction, so the number can only go down and a regression is caught.
+        # Counted rather than noted, and named rather than only counted. A refusal that cannot be named is not a pass: it
+        # is a case nothing compared, and while this line only printed, the row was green with every refusal in the bucket
+        # unnamed - 203 of 203 (docs/DECISIONS.md entry 880). The count is a ratchet, and the ratchet's members are written
+        # down so a swap of one refusal for another cannot pass as the same number (docs/DECISIONS.md entry 916).
         unnamed += 1
+        if unnamed_out:
+            with open(unnamed_out, "a", encoding="utf-8") as out:
+                out.write("%s\t%s\t0x%s\t0x%08x\n" % (fixture, name, offset, word))
         continue
     named_refused_form += 1
     mask, value = rows[claim]

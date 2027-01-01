@@ -43831,3 +43831,117 @@ translator_accepted 2618531
 <!-- /entry-figures -->
 
 Executable tree: `4b379266337b0bec` over 1236 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 916. The unnamed refusals are a list, and the ratchet that counted them could not red the row it lives in.
+
+**1. What the cut adds.** `scripts/arm64-refusal-unnamed.txt` held one number, 117, and `scripts/row-arm64-pair.sh`
+compared the count the form check measured against it (docs/DECISIONS.md entry 880). It now carries one line per unnamed
+refusal - the fixture, the case, the offset the pair reported and the word it refused on - and
+`scripts/arm64-refusal-unnamed-check.py` compares the measured set with the declared one, naming every line that joined the
+count and every line that left it. The comparison is one script: the row runs it for the answer and twice more on doctored
+copies as its proving cases, so the rule cannot be right in the row and wrong in the case that is supposed to test it. 
+
+**2. Why a count could not hold it.** A count cannot name its members. A cut that translated one refused case and stopped
+refusing another would print 117 and the ratchet would stay green while the set of what the translator does not cover had
+changed completely, and nothing in the row would say which case had moved. That is the argument that made the family table
+read rather than inferred (entry 892), applied to the count itself: a number that decides what to build next has to be a
+number whose members can be read.
+
+**3. The ratchet could not red the row it lives in.** Entry 880 made the unnamed count a ratchet and the row compares it in
+either direction. With the declared count set to 118 and nothing else changed, the row printed its FAILED line and exited
+0, and the gate records a row's failure from its exit status (`==== FAILED (exit $rc)` in `scripts/gate-step.sh`), so the
+check has been printing a red the gate counted as a pass since it landed. The row now ends with its failure count and
+`exit 1`, and the exit path is proved rather than read: a child runs this same row with one deliberate failure and the
+parent requires a non-zero status and the deliberate line, with a flag that stops the child from proving it again.
+
+**4. The set, printed by family, which is the order the next family is chosen from.** The check reads the table entry 892
+committed and prints the unnamed refusals grouped by family, largest first, and refuses a measured line whose case has no
+family. The row's own output is then the worklist for B5, and the top of it is SIMD saturating at 16 cases, integer
+data-processing at 14 and SIMD permute at 12.
+
+```
+arm64 pair: unnamed refusals: 117 measured, 117 declared, 0 joined the count with no line, 0 declared and not measured
+arm64 pair: unnamed refusals: family "SIMD saturating": 16
+arm64 pair: unnamed refusals: family "integer data-processing": 14
+arm64 pair: unnamed refusals: family "SIMD permute": 12
+```
+
+**5. The proving cases.** A list with its last line removed must be refused and the line that joined must be the one named;
+a list with a line added must be refused and that line named as declared and not measured. Both run, because a check that
+reddened for any reason at all would pass the first on its own. The exit proof is the third, and it is the one this cut
+needed: the defect in section 3 was a red nothing counted, so a comparison that reds in the right words is not enough.
+
+```
+arm64 pair: a list with its last line removed is refused, and the line that joined is named
+arm64 pair: a list with a line added is refused, and the line declared and not measured is named
+arm64 pair: a run carrying one deliberate failure exits 1, so a red line in this row is a failure the gate counts
+```
+
+**6. Two decisions the plan left open, recorded here rather than carried.** PLAN-M6 section 10 lists six decisions for
+Ayman and says nothing in M6 should start before the first two are answered; entry 6578 records that it did, and 6584 says
+D1 to D6 are still his. Two of them are answered by the tree rather than by a sentence, and a record that leaves them open
+reads as a question when it is a practice. Both are recorded here with their basis and with what reversing either would
+cost.
+
+D3, a behavioural oracle in CI. The plan recommends QEMU user mode run as a separate process, fetched the way `d8` and
+`aapt2` are, with nothing GPL linked or distributed. The tree's oracle is one layer down and says so in its own first
+paragraph: `scripts/arm64-oracle.py` runs each case through Unicorn 2.0.1.post1, QEMU's CPU core as a library, installed
+as a wheel by `scripts/arm64-oracle.sh` into a work directory and never committed, because the `qemu-aarch64` binary
+refuses the hand-written ELF the fixtures are. Every fixture's committed `oracle.txt` is what that script printed. So the
+decision is taken, its basis is the plan's own recommendation, and the provenance rule is Ayman's. If he reverses it, what
+changes is the oracle script and every fixture's golden, because the goldens were produced by this one and re-deriving them
+is the cost of the other choice.
+
+D1, reading FEX or QEMU source. The rule is his and it governs the work: whoever opens either documents the influence, so
+that learned-by-reading stays distinct from copied-and-modified. The mechanism the plan recommends for that record - a
+repo-root `PROVENANCE.md` with one entry per reading, and a check that fails when a bundle touches a listed area without an
+entry - is not in the tree; `NOTICE` is, and it is the precedent the plan cites. So B2, which is the rung that needs the
+reading, starts under the rule with that file created in the same bundle as the code it informs. Nothing here says the
+question is open: it says the rule applies and the place to write it down does not exist yet.
+
+**7. What this host measured.** The pair row reads 597 case(s) enumerated, 474 agreed, 117 refused a form, 6 both faulted,
+0 differed, and the unnamed set is the 117 lines the file carries with nothing joined and nothing left, which is the first
+line of the fence in section 4. The two doctored lists red with the line named and the exit proof reds with the deliberate
+line, which are the other three lines of the fences above. This cut moves no translator form and no fixture: the pair's
+numbers before it are the pair's numbers after it, and the only thing that changed is whether the row can name them.
+
+**8. The diff, as files and line counts.** The diff is taken against 79e2d782771b38637093f7f9b929b5a53a1d6376, which is 915 and the commit this cut sits on: `docs/DECISIONS.md` 114 added, 0 deleted; `scripts/arm64-case-refusal-form.py` 35 added, 8 deleted; `scripts/arm64-refusal-unnamed-check.py` 101 added, 0 deleted; `scripts/arm64-refusal-unnamed.txt` 128 added, 1 deleted; `scripts/entry-figures.py` 6 added, 0 deleted; `scripts/row-arm64-pair.sh` 87 added, 9 deleted. That is all 6 file(s).
+
+**What this entry does not establish.** That a declared line is still refused for the reason it was refused for: the word
+and the offset are the refusal the pair reported, so a form that starts being translated and another that starts being
+refused for it would move two lines and be seen, but a case whose refusal moved to a different instruction for a different
+reason would be a changed line and nothing would ask why. Nor that the family printed beside each refusal is the right
+family: the table is entry 892's, this cut reads it and does not check it, and a case classified into the wrong family
+would be counted on the wrong line of the worklist. And the 117 counts refusals in this corpus rather than forms the
+translator lacks: a form refused by twenty cases is twenty lines here and one gap in the translator.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are CI's to report, by the run that lands this entry. The figures block is filled from that run's log, at the tree that carries this entry.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 158
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2613917
+drift_net -4614
+drift_over 19288
+drift_under 23902
+form_covered 158
+form_forms 30
+object_covered 2613917
+object_percent 82.601
+object_rows 158
+object_words 3164528
+pair_agreed 474
+pair_differed 0
+pair_enumerated 597
+pair_faulted 6
+pair_floor 4
+pair_refused 117
+pair_unnamed 117
+pair_unnamed_declared 117
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2618531
+<!-- /entry-figures -->
+
+Executable tree: `a0938f30bc7dc5f9` over 1237 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

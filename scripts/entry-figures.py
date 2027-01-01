@@ -193,6 +193,12 @@ def figures():
     measure(out, r'(\d+) case\(s\) enumerated, (\d+) agreed.*?(\d+) refused a form, (\d+) both faulted, (\d+) differed, floor (\d+)',
             ('pair_enumerated', 'pair_agreed', 'pair_refused', 'pair_faulted', 'pair_differed', 'pair_floor'),
             'the pair row', log, 'row-arm64-pair.sh')
+    # The unnamed refusals are a set now rather than a count, and the entry states its size and the two differences it
+    # requires to be zero, so both are figures the row prints rather than numbers typed into a paragraph
+    # (docs/DECISIONS.md entry 916).
+    measure(out, r'unnamed refusals: (\d+) measured, (\d+) declared, (\d+) joined the count with no line, (\d+) declared and not measured',
+            ('pair_unnamed', 'pair_unnamed_declared', 'pair_unnamed_joined', 'pair_unnamed_departed'),
+            'the pair row\'s unnamed-refusal list', log, 'row-arm64-pair.sh')
     m = re.search(r'sp-sweep \S+ \S+ cases=(\d+) agreed=(\d+) refused=(\d+) differed=(\d+)', log)
     for key in ('sp_sweep_cases', 'sp_sweep_agreed', 'sp_sweep_refused', 'sp_sweep_differed'):
         ROWS[key] = 'row-arm64-sp-sweep.sh'

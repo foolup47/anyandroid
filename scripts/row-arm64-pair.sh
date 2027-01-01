@@ -19,6 +19,26 @@ export PATH="$HOME/.cargo/bin:$HOME/llvm/usr/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
 failures=0
 fail() { echo "arm64 pair: FAILED: $1"; failures=$((failures + 1)); }
+# A deliberate red is not this row's failure. The row's ERR trap names the line of any command that returns non-zero, and
+# the two proving cases below run a check that is supposed to return non-zero, so the trap is off inside this helper and
+# the caller takes the status through an `if`, which is a context the trap does not fire in.
+probe() {
+  local out=$1; shift
+  set +e
+  trap - ERR
+  python3 scripts/arm64-refusal-unnamed-check.py "$@" > "$out" 2>&1
+  local rc=$?
+  trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+  set -e
+  return $rc
+}
+# One scratch directory for the run, and one accumulator for the refusals this check cannot name. The accumulator lives
+# outside the per-fixture loop because the set is corpus-wide, and the loop's own temp directory is removed inside it
+# (docs/DECISIONS.md entry 916).
+work=$(mktemp -d)
+unnamed_acc="$work/unnamed.txt"
+: > "$unnamed_acc"
+trap 'rm -rf "$work"' EXIT
 
 # The commit this run measured, printed by the run: a figure that a reader quotes has to be a figure this tree produced, and
 # entry-figures refuses a pair line whose commit is not the commit it is generating the entry for, so a stale binary or a
@@ -117,7 +137,7 @@ for d in "${dirs[@]}"; do
   # The unnamed count is corpus-wide, so this script reports its own per fixture and the row adds the numbers up below: a
   # ratchet checked inside the loop would compare one fixture's count against the whole corpus's declared number
   # (docs/DECISIONS.md entry 880).
-  refusal_report=$(printf '%s\n' "$out" | python3 scripts/arm64-case-refusal-form.py) || refusal_failed=1
+  refusal_report=$(printf '%s\n' "$out" | python3 scripts/arm64-case-refusal-form.py --fixture "$rung" --unnamed-out "$unnamed_acc") || refusal_failed=1
   printf '%s\n' "$refusal_report"
   unnamed_here=$(printf '%s\n' "$refusal_report" | sed -n 's/.*cannot name at all \([0-9]*\)$/\1/p')
   unnamed_total=$((unnamed_total + ${unnamed_here:-0}))
@@ -168,17 +188,75 @@ if [ "$failures" -ne 0 ]; then
   echo "arm64 pair: $failures failure(s)"
   exit 1
 fi
-# The ratchet: the entry declares how many refusals this check cannot name, and the row reds when the measured count rises
-# above it or disagrees with it in either direction, so the number can only go down (docs/DECISIONS.md entry 880).
+# The ratchet, and now its members. Entry 880 made the count a ratchet, and a count cannot say which refusals it is made of:
+# swap one refused case for another and the number is the same while the set of what the translator does not cover has
+# changed completely. So the declared file carries one line per unnamed refusal and this row compares sets, naming each line
+# that joined and each line that left (docs/DECISIONS.md entry 916). The comparison is one script, run here and by the two
+# proving cases below rather than copied into them.
+#
+# The ratchet could not red this row until this cut: it printed its FAILED line and the row went on to exit 0, and the gate
+# counts a row by its exit status, so the one check that was supposed to hold the count printed a red nothing read
+# (docs/DECISIONS.md entries 880 and 916).
 declared_file=scripts/arm64-refusal-unnamed.txt
-if [ -f "$declared_file" ]; then
-  declared=$(awk 'NR==1 {print $1}' "$declared_file")
-  if [ "$unnamed_total" != "$declared" ]; then
-    fail "the refusal check could not name $unnamed_total case(s) and the entry declares $declared: the unnamed count is a ratchet, so it has to be declared before it is measured"
-  else
-    echo "arm64 pair: the refusal check named every refusal it could and left $unnamed_total unnamed, which is the declared count"
-  fi
+measured="$work/measured.txt"
+sort "$unnamed_acc" | sed '/^$/d' > "$measured"
+if [ ! -f "$declared_file" ]; then
+  fail "$declared_file is missing, so the $unnamed_total unnamed refusal(s) have nothing to be held against"
 else
-  fail "$declared_file is missing, so the unnamed count $unnamed_total has nothing to be held against"
+  if probe "$work/unnamed-out.txt" --measured "$measured" --declared "$declared_file"; then unnamed_rc=0; else unnamed_rc=$?; fi
+  sed 's/^/arm64 pair: /' "$work/unnamed-out.txt"
+  if [ "$unnamed_rc" -ne 0 ]; then
+    fail "the unnamed refusals measured are not the set $declared_file declares, and the lines above name each one"
+  fi
+  # The comparison can fail for the reason it names, and that is proved rather than assumed: a list with its last line
+  # removed must be refused and that line must be the one named as having joined, and a list with a line added must be
+  # refused and that line named as declared and not measured. Both are run, because a check that reddened for any reason at
+  # all would pass the first case on its own.
+  last=$(awk '!/^#/ && NF' "$declared_file" | tail -1)
+  if [ -z "$last" ]; then
+    fail "$declared_file carries no line, so the comparison above compared two empty sets"
+  else
+    awk -v drop="$last" '!/^#/ && $0 != drop && NF' "$declared_file" > "$work/short.txt"
+    if probe "$work/short-out.txt" --measured "$measured" --declared "$work/short.txt"; then short_rc=0; else short_rc=$?; fi
+    if [ "$short_rc" -eq 0 ]; then
+      fail "a list with one line removed was accepted, so this check does not see a refusal that joined without a line"
+    elif ! grep -qF "$last" "$work/short-out.txt"; then
+      fail "the shortened list reddened without naming the line that joined, so the refusal is not the one it claims"
+    else
+      echo "arm64 pair: a list with its last line removed is refused, and the line that joined is named"
+    fi
+    { awk '!/^#/ && NF' "$declared_file"; printf 'b1a\tcase_never_measured\t0x0\t0x00000000\n'; } > "$work/long.txt"
+    if probe "$work/long-out.txt" --measured "$measured" --declared "$work/long.txt"; then long_rc=0; else long_rc=$?; fi
+    if [ "$long_rc" -eq 0 ]; then
+      fail "a list with a line added was accepted, so this check does not see a declared refusal that stopped being measured"
+    elif ! grep -qF 'case_never_measured' "$work/long-out.txt"; then
+      fail "the lengthened list reddened without naming the line declared and not measured"
+    else
+      echo "arm64 pair: a list with a line added is refused, and the line declared and not measured is named"
+    fi
+  fi
+fi
+
+# The exit status, proved rather than read. The ratchet entry 880 added printed its FAILED line and this row went on to
+# exit 0, and the gate records a row's failure from its exit status, so that check printed a red nothing counted
+# (docs/DECISIONS.md entry 916). Reading the code would not show that: the block below is the code. So a child runs this
+# same row with one deliberate failure and the parent requires a non-zero status and the deliberate line, and the flag stops
+# the child from proving it again.
+if [ "${ARM64_PAIR_PROVE_EXIT:-0}" = 1 ]; then
+  fail "this failure exists to prove the row's exit status, and this row is expected to exit non-zero for it"
+else
+  if ARM64_PAIR_PROVE_EXIT=1 bash "$0" > "$work/exit-proof.txt" 2>&1; then exit_rc=0; else exit_rc=$?; fi
+  if [ "$exit_rc" -eq 0 ]; then
+    fail "a run carrying one deliberate failure exited 0, so a red line in this row would be counted as a pass"
+  elif ! grep -q 'this failure exists to prove the row.s exit status' "$work/exit-proof.txt"; then
+    fail "the child exited $exit_rc without printing the deliberate failure, so it failed for some other reason"
+  else
+    echo "arm64 pair: a run carrying one deliberate failure exits $exit_rc, so a red line in this row is a failure the gate counts"
+  fi
+fi
+
+if [ "$failures" -ne 0 ]; then
+  echo "arm64 pair: $failures failure(s)"
+  exit 1
 fi
 echo "arm64 pair: every enumerated case is accounted for as agreed, refused, both faulted or differed, and the probe can see a difference"
