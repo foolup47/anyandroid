@@ -822,6 +822,14 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-tracked-writes.sh
       - name: The entry-claims row, named by a job as well as by the gate
         run: bash scripts/ci-log.sh bash scripts/row-entry-claims.sh
+      # The quoted-expression row, named here for the same reason: an entry that quotes a workflow's expression is
+      # compared to the file, and a row no job names is one nobody would notice losing (docs/DECISIONS.md entry 921).
+      - name: The quoted-expression row, named by a job as well as by the gate
+        run: bash scripts/ci-log.sh bash scripts/row-entry-quoted-expressions.sh
+      # The object worklist: the ordering of the translation work by the object's own words is the measure the record now
+      # uses, and a row no job names is one nobody would notice losing.
+      - name: The object-worklist row, named by a job as well as by the gate
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-object-worklist.sh
         env:
           ANYANDROID_FETCH_CACHE: ${{ github.workspace }}/.apk-cache
       # The gate's own block list, run where the P0 histogram row runs: entry 695's block comes from that row, and

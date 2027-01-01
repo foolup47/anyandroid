@@ -67,6 +67,7 @@ ROWS=(
   "bash scripts/row-entry-figures.sh"
   "bash scripts/row-entry-structure.sh"
   "bash scripts/row-entry-names-code.sh"
+  "bash scripts/row-entry-quoted-expressions.sh"
   "bash scripts/row-entry-tree-corrections.sh"
   "python3 scripts/row-entry-fence-list-parity.py"
   "bash scripts/row-entry-block-supersessions.sh"

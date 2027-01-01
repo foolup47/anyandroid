@@ -44355,3 +44355,208 @@ translator_accepted 2618531
 <!-- /entry-figures -->
 
 Executable tree: `93e40d42ff5cffb2` over 1237 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 921. The saturating add and subtract at byte and 16-bit lanes, the cumulative saturation bit on the translated side, and two checks that would have caught entry 920.
+
+**1. What the cut adds.** The six SSE2-native saturating subtracts that entry 919 named and deferred, the four saturating adds
+beside them, one flag primitive they all share, and the cumulative saturation bit on the translated side. `sqadd`, `uqadd`,
+`sqsub` and `uqsub` now translate at 8- and 16-bit lanes, signed and unsigned, `Q=1` and `Q=0`: one arm in
+`crates/arm64/src/block.rs`, one primitive in it, and fourteen opcode helpers in `crates/arm64/src/emit.rs`. The 32- and
+64-bit lanes stay refused, for the reason section 6 gives.
+
+**2. Which case covers which instruction.** `case_sqsub_b`, `case_sqsub_h`, `case_sqsub_8b`, `case_uqsub_b`, `case_uqsub_h`
+and `case_uqsub_4h` in b5i were refused and now agree: they are the six the parent's ruling named, and they compare the bits
+the operation produced. `case_simd_sat` in b1a was refused and now agrees: it clamps with `uqadd v4.16b` three times and
+`sqadd v7.8b` once, reading FPSR after each with `mrs` and clearing it with `msr fpsr, xzr` in between, so it measures the
+flag through the add half. `case_sub_qc` is new in b5i and measures it through the subtract half: `uqsub v2.16b` and
+`sqsub v2.8h`, each on operands that clamp, `mrs` after each, FPSR cleared between them. `case_simd_sat2` stays refused, and
+its blocker is named in section 6: its second half is `sqadd v6.4s`, a 32-bit lane.
+
+**3. The instrument test, as a reader can re-run it.** Replace the QC store in the arm with a no-op, rebuild, and run the pair
+row: b5i goes from 7 agreed and 0 differed to 1 agreed and 6 differed, and `case_sub_qc` prints `x0: interpreter 0x8000000,
+translated 0x0; x1: interpreter 0x8000000, translated 0x0; fpsr: interpreter 0x08000000, translated 0x00000000`. In b1a the
+same build reds `case_simd_sat` on `x3` and `x5`, 0x8000000 against 0. Restore the store and both fixtures read 0 differed.
+So the cases exercise the mechanism rather than passing beside it, and the new case is what carries the subtract half.
+
+**4. The two bugs the cases caught, which are worth more than the feature.** Both were found by a case, not by a reader, and
+both are the class this record keeps naming: a mechanism right in its own terms and wrong about its domain.
+The first: `uqsub v2.4h` set QC where the oracle answers 0. The mask from `pmovmskb` is one bit per byte of the whole
+register - sixteen bits - and a `Q=0` form computes four or eight lanes in the low half, so the eight bytes above the lanes
+were being read as clamps. Fixed by masking to the bytes the form computes before inverting the mask.
+The second, and the one to keep visible: `sqadd v7.8b` in `case_simd_sat` set QC where the oracle answers 0 and the
+interpreter answered 0 as well. The newer side was the broken one and the interpreter was right, which is the direction
+nobody expects and the reason the pair row runs both ways. The cause was mine twice over: masking with `xor` alone leaves the
+bytes above the lanes in the value, so the mask has to be `and`ed down and then inverted. Both were settled by the oracle,
+not by either engine's opinion of the other.
+
+**5. Fourteen helpers rather than twelve.** The ruling named twelve: `psubsb`, `psubsw`, `psubusb`, `psubusw`, `paddsb`,
+`paddsw`, `paddusb`, `paddusw`, `psubb`, `psubw`, `pcmpeqb` and `pcmpeqw`. The arm also needs `paddb`, because the wrapping
+form of a byte add is what the comparison is against, and `pmovmskb`, because the lane compare has to fold sixteen lane
+results into one test. Neither was in the list, and a cut that grew by two helpers without saying so would be a cut nobody
+had read.
+
+**6. What this cut does not translate, and why it is a different cost.** The 32- and 64-bit saturating lanes are refused:
+SSE2 has no saturating opcode at those widths, so each is a compare-and-select sequence rather than an instruction, and each
+of those would call the same flag primitive. `case_simd_sat2` is refused for that reason - its `sqadd v6.4s` half - and the
+four `b5i` cases at `4s` and `2d` with it. That is the next cut's work and it is not the same shape as this one.
+
+Five encodings the arm translates were not declared in ARMS when this cut was first built, because no case reached them:
+`uqadd v.8b`, `uqadd v.4h`, `uqadd v.8h`, `uqsub v.8b` and `sqsub v.4h`. The regenerated sweep reaches all five - its case set
+is generated from the form table, so a table that grew from 158 to 174 rows grew the sweep with it - and ARMS declares them.
+The corpus gap this cut first recorded closed by the same regeneration that fixed its own red.
+The 4s and 2s lanes are deferred rather than queued, and the reason is section 12's number: the whole saturating
+family is worth six words in the pinned object, so the half this cut translates ships and the half it does not is named here
+with that number beside it.
+
+**7. The cumulative saturation bit, stated so the next reader does not have to find it.** It is FPSR bit 27, and it is sticky:
+any instruction whose result clamps sets it, and only a write to FPSR clears it, so it cannot be reconstructed from a result.
+The interpreter has set it at four sites since entry 227; before this cut the translated side had no QC at all and no row
+compared one, which is why this cut does not land without the cases in section 2.
+
+**8. Two checks in this cut, and what each would have caught.** `scripts/bundle.sh` now runs the numstat row before the
+merge-log step. It ran after it, and 920's bundle stopped at the merge-log step with exit 1, so the row that refuses a stale
+count never ran and the entry shipped saying 115 where the diff said 130. `scripts/row-entry-quoted-expressions.sh` is new: it
+takes the newest entry's inline-code spans that open with `${{` and requires each to equal a value a workflow carries, and it refuses when
+one does not. 920's entry quoted the concurrency group one revision before the three files carried it and every row stayed
+green, because the lines are inline code that the fence guard never sees. Both rows prove they can fail: the bundle ordering
+by the 920 bundle itself, and the quoted-expression row by a fixture that mutates one expression and requires the refusal.
+
+**The supersession declarations, and why the fix is on the entry side.** `scripts/entry-block-supersessions.txt` declares,
+for each correction, the line its successor prints now. Four of those declarations quote the p0 histogram's summary line,
+and that line carries the form table's size, so growing the table broke all four - and it broke them from both ends in one
+day, with the table at 174 throughout: first the declarations said 158 while the log printed 174 and the row refused on the
+log side, and then the declarations said 174 while entry 909 quoted 158 and the row refused on the entry side. The
+declarations were right for the trees they were written on and entry 909's own sentence is right for 909's tree; what was
+wrong was the comparison. The log side stays line-exact, because a row either printed a line or it did
+not; the entry side now accepts a successor's line when it agrees with the declared correction at least six tokens deep,
+clears the same share threshold the log side uses and is not a truncation of it. Entry 909 is untouched and the declarations
+quote the line the row prints today. Proved on the `gate-linux` job log for f631c95a - 66,931 lines, both the p0 histogram
+and the `cargo example jni` line - where the row exits 0 end to end, its own removal tests included, and refused all four
+before the change.
+
+**9. The measurement at this tree.** The pair row reads 651 cases enumerated, 535 agreed, 110 refused a form, 6 both faulted
+and 0 differed, over 17 fixtures; the unnamed-refusal ledger moved with it, eight lines leaving and two joining, and now reads
+110 measured and 110 declared. b5i reads 13 cases with 7 agreed and 6 refused; b1a reads 86 cases with 49 agreed and 37
+refused. The crate tests read 64 passed. The sweep grew with the table and was regenerated in this cut: sixteen COVERED rows
+took it from 308 cases to 356, the prebuilt bytes, the symbols, the golden and the pins were rewritten by
+`scripts/arm64-fixture-regen.sh sp-sweep --bootstrap --write`, and `row-arm64-sp-sweep.sh` exits 0 at this tree with both
+engines agreeing in both orders. The first build of this cut carried the sweep's green from a tree before the table grew and
+the sentence with it; the gate found the fixture, and this paragraph is the correction: the row was re-run at the tree that
+carries the entry, and so were `row-arm64-fixture-bootstrap.sh` and `row-arm64-fixture-regen-check.sh`.
+
+The sixteen COVERED rows claim six words in the pinned object between them - three of the sixteen admit a word at
+all, `sqadd_16b` one, `sqadd_8h` three and `sqadd_4h` two - and none of those six was claimed by any row before this cut, so
+the object census moves by six words and by sixteen rows at once: the rows count the table and the words count what the object
+contains, and thirteen of the new rows admit no word in it.
+
+**The lines this cut moved, as the rows print them at this tree.** Three fences in two earlier entries quote numbers this
+cut changed, and each is right for the tree it was written on. The p0 histogram now reads:
+
+```
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 174 top10 3907 (94.600%)
+```
+
+The pair row's unnamed-refusal ledger now reads:
+
+```
+arm64 pair: unnamed refusals: 110 measured, 110 declared, 0 joined the count with no line, 0 declared and not measured
+```
+
+and the saturating family's share of it, which this cut is what moved, now reads:
+
+```
+arm64 pair: unnamed refusals: family "SIMD saturating": 9
+```
+
+Entries 909 and 916 quote the earlier values of those three lines. The declarations that excuse them name this entry as the
+successor, and the entry has to carry the lines the declarations name - a supersession that the successor does not quote is
+a silence with a filename, which is what the row refuses.
+
+The coverage check needed a fix of its own, and it is the same defect one level up. Its supersession branch handed the
+declarations every log-kind line of a fence instead of the lines the log does not carry, so a fence where two of six lines
+had moved demanded a declaration for all six - and declaring an unchanged line is refused as unnecessary. A rule that can
+only be satisfied by editing the old entry's markup is the defect this record keeps removing, so the branch now covers the
+missing lines only. Proved both ways: with one of entry 916's two declarations removed in a scratch copy the row exits 1 and
+names entry 916, and with it restored the same run reports the fence covered by supersession for entry 921.
+
+**10. B5, Advanced SIMD, at this tree.** The pass condition is bit-exact comparison over lane widths, saturating arithmetic,
+pairwise operations and shuffles. The saturating family was the largest single block in the refusal list and it is now
+translated at the widths SSE2 carries; what is left of it is the 32- and 64-bit lanes, and the rest of B5's refused surface
+is unchanged. B5 does not close here and this entry claims no date for it.
+
+**11. The diff, as files and line counts.** The diff is taken against 5596c654047945393662fd127f37870645c2f1fc, which is 920 and the commit this cut sits on: `.github/workflows/ci.yml` 8 added, 0 deleted; `crates/arm64/src/block.rs` 129 added, 0 deleted; `crates/arm64/src/emit.rs` 173 added, 0 deleted; `docs/DECISIONS.md` 205 added, 0 deleted; `fixtures/arm64/b5i/cases.s` 16 added, 0 deleted; `fixtures/arm64/b5i/prebuilt/cases.syms` 36 added, 35 deleted; `fixtures/arm64/b5i/prebuilt/cases.text` binary, so it has no line counts; `fixtures/arm64/b5i/prebuilt/oracle.txt` 1 added, 0 deleted; `fixtures/arm64/b5i/prebuilt/pins.txt` 4 added, 3 deleted; `fixtures/arm64/sp-sweep/cases.s` 2517 added, 165 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 366 added, 318 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, so it has no line counts; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 79 added, 31 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-object-worklist.py` 117 added, 0 deleted; `scripts/arm64-refusal-unnamed.txt` 3 added, 10 deleted; `scripts/bundle.sh` 8 added, 8 deleted; `scripts/entry-block-supersessions.txt` 7 added, 4 deleted; `scripts/entry-blocks.py` 36 added, 1 deleted; `scripts/entry-fence-coverage.py` 35 added, 7 deleted; `scripts/entry-quoted-expressions.py` 108 added, 0 deleted; `scripts/gate.sh` 3 added, 0 deleted; `scripts/record-gate.sh` 1 added, 0 deleted; `scripts/row-arm64-object-worklist.sh` 47 added, 0 deleted; `scripts/row-entry-quoted-expressions.sh` 52 added, 0 deleted. That is all 25 file(s).
+
+**12. The worklist reorders to the object, and this cut carries that even though it is about SIMD.** The measurement came
+out of this cut's own numbers - sixteen new rows claiming six words - so the cut that found it carries it. The method: take
+the refused corpus words, reduce each to its form with the register fields free (Rd 0-4, Rn 5-9, Rm 16-20), count the
+object's words matching each form, and count a word only when no COVERED row already claims it, so a form whose
+representative is refused but whose common encoding is already translated gets no credit for words that work. That
+correction matters: the largest raw form was the branch-register family at 30,895 words, almost all of them `ret` with Rn=30,
+which the table claims by its exact word, and the refused word is `ret x9`, whose form drops to nothing once corrected.
+The object holds 3,164,528 words; 538,175 (17.0%) are claimed by no row; the 96 refused forms account for 31,318 of those,
+5.8% of the gap and 0.99% of the object. Ordered by the words each would admit, all fifteen forms the row prints and no summary clause: `neg w2, w1` 7,382; `mul x1, x0, x2` 5,593; `asr x3, x0, #16` 4,324; `orr v2.16b, v0.16b, v1.16b` 2,411; `umov w0, v0.b[3]` 1,304; `and v2.16b, v0.16b, v1.16b` 1,282; `mov v0.b[1], w2` 1,094; `and x1, x0, #0xff` 847; `add v2.4s, v0.4s, v1.4s` 820; `ldrb w6, [x9, #3]` 783; `frinta d0, d1` 777; `str x0, [x9, #8]!` 436; `mov x5, v6.d[1]` 423; `ushl v2.4s, v0.4s, v1.4s` 373; `tbnz x0, #63, #12` 321.
+The ordering is a row rather than a paragraph: `scripts/row-arm64-object-worklist.sh` runs `scripts/arm64-object-worklist.py`
+over the object, the COVERED table and the pair row's own refused lines, and prints the table above, so it moves when any of
+the three moves. It is in `scripts/gate.sh` and in `ci.yml`'s step list. Its limit is in its own line: the form mask frees
+the register fields and nothing else, so a form whose immediate bits matter is counted high, and "unclaimed" is against the
+table as it stands at this tree.
+Those figures are lower bounds, and the gap is measurable: costing the two families this record is about to build showed
+the shifted-register add/sub surface, both widths and all four shift types, with and without S, is 177,255 words of which
+56,419 are claimed by no row - against the 7,382 the row prints for it - and multiply-add and multiply-sub is 10,831 words
+across both widths against the 5,593 the row prints at 64 bits. The reason is one refused representative per form: a family
+the corpus represents with a single encoding is counted at that encoding's share, so a family with twenty-four encodings is
+counted at a twenty-fourth of its worth. The ordering survives that correction and gets stronger at the top, because
+add/sub was already first and is first by a wider margin; what it compresses is the gaps between families, not the ranking.
+The fix is a family mask per form rather than one mask for all of them, and it waits for the cut that builds those
+families.
+
+**13. The measure changes, and the refusal count was the wrong one for two cuts.** The headline measure in this record
+becomes object words claimed: 2,613,923 of 3,164,528, 82.601%, with the refusal count beside it as a secondary - 110 refused,
+110 declared. That is a change of measure and it says so: entries 920 and 921 were ordered by how many cases a family
+refused, and this cut's own family is worth six words in the object while the shifted-register arithmetic the corpus refuses
+once is worth 7,382. A count of hand-written cases is a guess about what code does; the object is what the code does, and the
+two cuts before this one were spent on the guess.
+
+**14. The 506,857-word tail, as a decision rather than a cut.** The other 506,857 unclaimed words - 16.0% of the object - are
+forms no case names at all, and no refusal-list work reaches them. The instrument for them is the object census and its
+inverse, not the pair row. The alternative is to build the corpus from the object's own words instead of hand-written cases,
+which is a different project: a corpus derived from the object measures the object, and it would need its own oracle
+discipline before its numbers meant anything, because Unicorn would be asked about words the cases were derived from rather
+than about instructions chosen to test a rule. It is named here and it is not this project now.
+
+**What this entry does not establish.** That the 32- and 64-bit saturating lanes work: they are refused, and section 6 says
+so. That QC is measured for every instruction that can set it: it is measured for the add and subtract forms this cut
+translates, and SQABS, SQNEG, the saturating shifts and SQDMULH are still refused, so nothing measures them yet. Nor that the two new
+checks are wired into every job: the quoted-expression row is in `scripts/record-gate.sh` and in `ci.yml`'s step list, and
+whether a job that does not run the record gate sees it is CI's answer on the pushed sha, not this entry's.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry, and neither the builder nor the verifier ran the whole 242 rows locally, so nothing here reads as though a cold pass was taken.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 174
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2613923
+drift_net -4614
+drift_over 19288
+drift_under 23902
+form_covered 174
+form_forms 30
+object_covered 2613923
+object_percent 82.601
+object_rows 174
+object_words 3164528
+pair_agreed 535
+pair_differed 0
+pair_enumerated 651
+pair_faulted 6
+pair_floor 4
+pair_refused 110
+pair_unnamed 110
+pair_unnamed_declared 110
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2618537
+<!-- /entry-figures -->
+
+Executable tree: `aa410529d0bdc5e6` over 1241 files

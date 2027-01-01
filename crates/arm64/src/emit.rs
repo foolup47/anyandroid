@@ -1157,3 +1157,176 @@ pub fn xorps(out: &mut Vec<u8>, dst: u8, src: u8) {
 pub fn orps(out: &mut Vec<u8>, dst: u8, src: u8) {
     out.extend_from_slice(&[0x0f, 0x56, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
 }
+
+// The lane arithmetic the saturating family needs (docs/DECISIONS.md entry 921). SSE2 carries the saturating byte and
+// word forms of add and subtract, so an ARM `sqadd`/`uqsub` at those widths is one instruction; what SSE2 does not carry
+// is any signal that a lane clamped, which is why the emitter also needs the wrapping form and a compare-equal to
+// decide it. One helper per opcode, like every other emitter in this file.
+pub fn paddb(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // wrapping byte add.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xfc);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn psubb(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // wrapping byte subtract.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xf8);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn psubw(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // wrapping word subtract.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xf9);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn paddsb(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // signed saturating byte add.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xec);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn paddsw(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // signed saturating word add.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xed);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn paddusb(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // unsigned saturating byte add.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xdc);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn paddusw(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // unsigned saturating word add.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xdd);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn psubsb(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // signed saturating byte subtract.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xe8);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn psubsw(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // signed saturating word subtract.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xe9);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn psubusb(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // unsigned saturating byte subtract.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xd8);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn psubusw(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // unsigned saturating word subtract.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xd9);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn pcmpeqb(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // byte lane compare-equal.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x74);
+    out.push(modrm(0b11, dst, src));
+}
+
+pub fn pcmpeqw(out: &mut Vec<u8>, dst: u8, src: u8) {
+    // word lane compare-equal.
+    out.push(0x66);
+    let prefix = rex(false, dst, src);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0x75);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `pmovmskb r32, xmm` - 66 0F D7 /r, the general register in the reg field and the vector in r/m. It folds a lane
+/// compare's mask into a bit per byte, which is how the saturating arm turns sixteen lane results into one test.
+pub fn pmovmskb(out: &mut Vec<u8>, dst: Reg, xmm: u8) {
+    out.push(0x66);
+    let prefix = rex(false, dst.0, xmm);
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xd7);
+    out.push(modrm(0b11, dst.0, xmm));
+}

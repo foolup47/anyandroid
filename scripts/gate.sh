@@ -443,6 +443,9 @@ step bash scripts/row-arm64-block-micro.sh
 # measure here, so a host without the census or without cargo reports the keys as uncompared instead of a red.
 step bash scripts/row-crate-tests.sh
 step bash scripts/row-arm64-object-drift.sh
+# The worklist ordered by the object rather than by the refusal count (docs/DECISIONS.md entry 921): the ordering the
+# record uses, printed from the object, the table and the refused list so it moves when any of the three moves.
+step bash scripts/row-arm64-object-worklist.sh
 # The fetch retries once for an environment and never for a changed pinned input, and this row proves both directions
 # (docs/DECISIONS.md entry 715).
 step bash scripts/row-arm64-object-retry.sh

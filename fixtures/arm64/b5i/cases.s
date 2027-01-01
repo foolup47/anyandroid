@@ -104,6 +104,22 @@ case_uqsub_4h:
     STORE
 
     .align 3
+// The cumulative saturation bit through a subtract, read out of FPSR rather than carried in a vector register: an
+// unsigned byte lane and a signed halfword lane each clamp at a bound, and `mrs` reads the bit after each with FPSR
+// cleared in between, so the case shows both that the bit is set and that it is set by this instruction rather than
+// left over (docs/DECISIONS.md entry 921).
+// compare: x0 x1
+case_sub_qc:
+    LOADQ 0, 16
+    msr fpsr, xzr
+    uqsub v2.16b, v0.16b, v1.16b
+    mrs x0, fpsr
+    msr fpsr, xzr
+    LOADQ 32, 48
+    sqsub v2.8h, v0.8h, v1.8h
+    mrs x1, fpsr
+    ret
+
 in:
     AA_DATA b5i_1
     .quad 0x8080808080808080   // 0: sixteen bytes at the bottom of the signed byte range

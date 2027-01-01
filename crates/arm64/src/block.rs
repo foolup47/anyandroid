@@ -196,6 +196,23 @@ pub const ZR_OK: u8 = 1 << 6;
 /// that each of them is claimed by a `COVERED` row - so an arm with no row and a row with no arm are both red, from the
 /// dispatch rather than from a pattern in the source (docs/DECISIONS.md entry 677).
 pub const ARMS: &[&str] = &[
+    // The saturating add and subtract at byte and word lanes (docs/DECISIONS.md entry 921).
+    "sqsub_4h",
+    "uqadd_4h",
+    "uqadd_8b",
+    "uqadd_8h",
+    "uqsub_8b",
+    "sqadd_16b",
+    "sqadd_8b",
+    "sqadd_8h",
+    "sqadd_4h",
+    "uqadd_16b",
+    "sqsub_16b",
+    "sqsub_8b",
+    "sqsub_8h",
+    "uqsub_16b",
+    "uqsub_8h",
+    "uqsub_4h",
     "adr",
     "adrp",
     "add_imm",
@@ -568,6 +585,25 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // encoding of its own: the assembler writes it as `cmge` with the operands swapped, which 889 already answers, so the
     // alias is covered by the word rather than by an arm. `cmlt` assembles to `cmgt`, which is one opcode bit away and is
     // answered by the same emission without the inversion.
+    // The saturating add and subtract at byte and word lanes, one row per encoding the arm accepts: the size and
+    // Q bit are in the row rather than left free, because the arm refuses the 32- and 64-bit lanes and a row that
+    // covered them would claim a form nothing translates (docs/DECISIONS.md entry 921).
+    ("sqadd_16b", 0xffe0_fc00, 0x4e200c00, RD | RN | RM | ZR_OK),
+    ("sqadd_8b", 0xffe0_fc00, 0x0e200c00, RD | RN | RM | ZR_OK),
+    ("sqadd_8h", 0xffe0_fc00, 0x4e600c00, RD | RN | RM | ZR_OK),
+    ("sqadd_4h", 0xffe0_fc00, 0x0e600c00, RD | RN | RM | ZR_OK),
+    ("uqadd_16b", 0xffe0_fc00, 0x6e200c00, RD | RN | RM | ZR_OK),
+    ("uqadd_8b", 0xffe0_fc00, 0x2e200c00, RD | RN | RM | ZR_OK),
+    ("uqadd_8h", 0xffe0_fc00, 0x6e600c00, RD | RN | RM | ZR_OK),
+    ("uqadd_4h", 0xffe0_fc00, 0x2e600c00, RD | RN | RM | ZR_OK),
+    ("sqsub_16b", 0xffe0_fc00, 0x4e202c00, RD | RN | RM | ZR_OK),
+    ("sqsub_8b", 0xffe0_fc00, 0x0e202c00, RD | RN | RM | ZR_OK),
+    ("sqsub_8h", 0xffe0_fc00, 0x4e602c00, RD | RN | RM | ZR_OK),
+    ("sqsub_4h", 0xffe0_fc00, 0x0e602c00, RD | RN | RM | ZR_OK),
+    ("uqsub_16b", 0xffe0_fc00, 0x6e202c00, RD | RN | RM | ZR_OK),
+    ("uqsub_8b", 0xffe0_fc00, 0x2e202c00, RD | RN | RM | ZR_OK),
+    ("uqsub_8h", 0xffe0_fc00, 0x6e602c00, RD | RN | RM | ZR_OK),
+    ("uqsub_4h", 0xffe0_fc00, 0x2e602c00, RD | RN | RM | ZR_OK),
     ("cmgt_s", 0xffe0_fc00, 0x4ea0_3400, RD | RN | RM | ZR_OK),
     ("cmgt_b", 0xffe0_fc00, 0x4e20_3400, RD | RN | RM | ZR_OK),
     // The rounding shifts carry the shift in immh:immb, which this form does not own as a register, so the rows pin those
@@ -3180,6 +3216,99 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         emit::movd_from_xmm(&mut a.bytes, Reg::RAX, 0);
         emit::movd_to_xmm(&mut a.bytes, 0, Reg::RAX);
         emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
+        return Ok(Flow::Next);
+    }
+
+    // The saturating add and subtract at byte and word lanes (docs/DECISIONS.md entry 921): `sqadd`, `uqadd`, `sqsub` and
+    // `uqsub`, with the signedness in bit 29 and the lane size in bits 23:22. SSE2 carries all four forms at 8- and 16-bit
+    // lanes, so the result is one instruction each. The cumulative saturation bit is not free: a host saturating
+    // instruction sets no flag, so the arm computes the wrapping result beside the saturating one, compares them lane by
+    // lane, and sets FPSR.QC when any lane differs. The 32- and 64-bit lanes are refused rather than approximated: SSE2 has
+    // no saturating form there, and each would be a compare-and-select sequence rather than an instruction.
+    if word & 0x9f20_fc00 == 0x0e20_0c00 || word & 0x9f20_fc00 == 0x0e20_2c00 {
+        let subtract = word & 0x9f20_fc00 == 0x0e20_2c00;
+        let q = (word >> 30) & 1 == 1;
+        let unsigned = (word >> 29) & 1 == 1;
+        let size = (word >> 22) & 3;
+        if size > 1 {
+            return Err(unsupported);
+        }
+        let bytes = size == 0;
+        a.name(match (subtract, unsigned, q, bytes) {
+            (false, false, true, true) => "sqadd_16b",
+            (false, false, false, true) => "sqadd_8b",
+            (false, false, true, false) => "sqadd_8h",
+            (false, false, false, false) => "sqadd_4h",
+            (false, true, true, true) => "uqadd_16b",
+            (false, true, false, true) => "uqadd_8b",
+            (false, true, true, false) => "uqadd_8h",
+            (false, true, false, false) => "uqadd_4h",
+            (true, false, true, true) => "sqsub_16b",
+            (true, false, false, true) => "sqsub_8b",
+            (true, false, true, false) => "sqsub_8h",
+            (true, false, false, false) => "sqsub_4h",
+            (true, true, true, true) => "uqsub_16b",
+            (true, true, false, true) => "uqsub_8b",
+            (true, true, true, false) => "uqsub_8h",
+            (true, true, false, false) => "uqsub_4h",
+        });
+        let rm = (word >> 16) & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let rd = word & 0x1f;
+        let lhs = CTX_V + (rn as i32) * 16;
+        let rhs = CTX_V + (rm as i32) * 16;
+        let dst = CTX_V + (rd as i32) * 16;
+        emit::movdqu_load(&mut a.bytes, 0, Reg::RSI, lhs);
+        emit::movdqu_load(&mut a.bytes, 1, Reg::RSI, rhs);
+        emit::movdqu_load(&mut a.bytes, 2, Reg::RSI, lhs);
+        match (subtract, bytes) {
+            (false, true) => emit::paddb(&mut a.bytes, 2, 1),
+            (false, false) => emit::paddw(&mut a.bytes, 2, 1),
+            (true, true) => emit::psubb(&mut a.bytes, 2, 1),
+            (true, false) => emit::psubw(&mut a.bytes, 2, 1),
+        }
+        match (subtract, unsigned, bytes) {
+            (false, false, true) => emit::paddsb(&mut a.bytes, 0, 1),
+            (false, false, false) => emit::paddsw(&mut a.bytes, 0, 1),
+            (false, true, true) => emit::paddusb(&mut a.bytes, 0, 1),
+            (false, true, false) => emit::paddusw(&mut a.bytes, 0, 1),
+            (true, false, true) => emit::psubsb(&mut a.bytes, 0, 1),
+            (true, false, false) => emit::psubsw(&mut a.bytes, 0, 1),
+            (true, true, true) => emit::psubusb(&mut a.bytes, 0, 1),
+            (true, true, false) => emit::psubusw(&mut a.bytes, 0, 1),
+        }
+        if bytes {
+            emit::pcmpeqb(&mut a.bytes, 2, 0);
+        } else {
+            emit::pcmpeqw(&mut a.bytes, 2, 0);
+        }
+        emit::pmovmskb(&mut a.bytes, Reg::RAX, 2);
+        // The mask is one bit per byte of the whole register, and a `Q=0` form computes four or eight lanes of the low
+        // half only: the bytes above them are not lanes of this instruction and must not be read as clamps, which is how
+        // this arm first reported QC on `uqsub v2.4h` where the oracle answers 0.
+        // Mask the byte mask down to the bytes this form computes, then invert it: a bit left set means a lane whose
+        // saturating result equals the wrapping one, so a non-zero remainder after the xor is a lane that clamped. The
+        // masking is a separate step from the xor because xor alone leaves the bytes above a `Q=0` form's lanes in the
+        // value, and those are not lanes of this instruction at all.
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, if q { 0xffff } else { 0xff });
+        emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        emit::test_reg(&mut a.bytes, Reg::RAX, Reg::RAX);
+        a.skip_placeholder(0x4); // E: every lane matched the wrapping result, so nothing clamped and QC stays as it was
+        emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_SYSREG + SYSREG_FPSR);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, 0x0800_0000);
+        emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + SYSREG_FPSR, Reg::RAX);
+        a.bind_skip_here();
+        if q {
+            emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
+        } else {
+            emit::movq_store(&mut a.bytes, Reg::RSI, dst, 0);
+            // A `Q=0` form writes the low 64 bits and zeroes the rest, so the upper half cannot keep an earlier case's
+            // bytes and read as part of this result.
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::store(&mut a.bytes, Reg::RSI, dst + 8, Reg::RCX);
+        }
         return Ok(Flow::Next);
     }
 

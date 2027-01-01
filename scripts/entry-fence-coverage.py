@@ -159,6 +159,31 @@ def synthetic_marker() -> str:
 
 
 
+def missing_log_lines(entry: str, log_path: str) -> list:
+    """The log-fence lines of this entry that no line in the log has the skeleton of.
+
+    This is what a supersession has to cover. The check used to hand `supersession_covers` every log-kind line in the fence,
+    so a fence where two of six lines had moved demanded a declaration for all six - and declaring an unchanged line is
+    refused as unnecessary, so the rule could only be satisfied by editing the old entry's markup. A rule that can only be
+    satisfied that way is the defect it was written to catch (docs/DECISIONS.md entry 921).
+    """
+    try:
+        log = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return []
+    seen = set(normalised(line) for line in log)
+    missing = []
+    for _, info, body in blocks(entry):
+        if kind_of(info) != "log":
+            continue
+        for line in body:
+            if not line.strip():
+                continue
+            if normalised(line) not in seen:
+                missing.append(line.strip())
+    return missing
+
+
 def covered_by_log(entry: str, log_path: str) -> tuple[bool, str]:
     """(covered, reason): every log-fence line of this entry has a skeleton in a log a row printed.
 
@@ -637,16 +662,19 @@ def main():
             still_uncovered.append((number, missing))
             continue
         if by_entry:
-            lines = [
-                line
-                for _, info, body in blocks(entries[number])
-                if kind_of(info) == "log"
-                for line in body
-                if line.strip()
-            ]
+            # Only the lines the log does not carry: a line that reproduces needs no declaration, and demanding one made
+            # this rule satisfiable only by editing the old entry (docs/DECISIONS.md entry 921).
+            lines = missing_log_lines(entries[number], log_path)
             superseded, why = supersession_covers(number, lines, by_entry, successors.get(number, set()))
             if superseded:
                 print("entry {}: log fence covered by supersession: {}".format(number, why))
+                continue
+            # When the reason is that a line has no declaration, that reason is printed rather than the skeleton message
+            # the fall-through would print: the skeleton message names the first missing line, which may be a line that is
+            # declared and covered, and a reader sent to it would be looking at the wrong line (docs/DECISIONS.md entry 921).
+            if "no supersession declares" in why:
+                print("entry {}: log fence uncovered: {}".format(number, why))
+                still_uncovered.append((number, missing))
                 continue
         covered, reason = covered_by_log(entries[number], log_path)
         checked = log_path

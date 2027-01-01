@@ -171,6 +171,41 @@ def skeleton(line: str) -> str:
 
 PREFIX_SHARE = 0.40
 
+# How deep a successor's line has to agree with the declared correction before it counts as the same line at an earlier
+# tree. Six tokens is past the row name and the first figure of every line these declarations quote, so a line that shares
+# them is the same line with a number moved, and a line that only shares the row name is not (docs/DECISIONS.md entry 921).
+QUOTE_TOKENS = 6
+
+
+def quotes_correction(body, declared_line: str) -> bool:
+    """Whether the successor entry carries a line that is a rewrite of the correction the declaration states.
+
+    The two sides of this comparison are not symmetrical and that is the whole point. The log side is line-exact, because
+    the row either printed that line or it did not. The entry side is a quote inside a body of prose: entry 909 wrote
+    `forms_executed 19 of 158` at its own tree and the row prints `19 of 174` today, so demanding the successor's text equal
+    the declared field made every cut that grows the form table red - and it did, twice in one day. A successor's line counts
+    when it agrees with the declared line at least QUOTE_TOKENS deep, clears PREFIX_SHARE on the same measure the log side
+    uses, and is not a truncation of it. `body` is the successor entry's whole text in the supersession row and a set of its
+    quoted lines in the fence-coverage check, so both shapes are read here (docs/DECISIONS.md entry 921).
+    """
+    candidates = body.splitlines() if isinstance(body, str) else list(body)
+    declared = declared_line.strip()
+    declared_tokens = skeleton(declared).split()
+    for one in candidates:
+        text = one.strip()
+        if text == declared:
+            return True
+        if not text or is_strict_prefix(declared, text):
+            continue
+        agreed = 0
+        for a, b in zip(skeleton(text).split(), declared_tokens):
+            if a != b:
+                break
+            agreed += 1
+        if agreed >= QUOTE_TOKENS and correction_share(declared, text) >= PREFIX_SHARE:
+            return True
+    return False
+
 # The first line a synthetic log carries when it was built from entries' own blocks. Only a log that starts with this exact
 # line is attributed by presence; anything else without row headers is attributed to nothing (docs/DECISIONS.md entry 915).
 SYNTHETIC_MARKER = "entry blocks guard: this log was built from the blocks of the entries named, not by a gate run"
@@ -449,7 +484,7 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             )
             defects += 1
             continue
-        if new_line.strip() not in found[new_n]:
+        if not quotes_correction(found[new_n], new_line):
             print("entry block supersessions: entry {} does not quote the correction it is named as the successor for, so a reader following the number finds nothing".format(new_n))
             defects += 1
             continue
