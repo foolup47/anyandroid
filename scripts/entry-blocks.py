@@ -199,7 +199,10 @@ def quotes_correction(body, declared_line: str) -> bool:
             continue
         agreed = 0
         for a, b in zip(skeleton(text).split(), declared_tokens):
-            if a != b:
+            # A position the declaration marks as a moving count agrees with whatever the entry wrote there: the token is
+            # how the declaration says this number is not a claim, and the entry's own text carries the digits it had
+            # (docs/DECISIONS.md entry 927).
+            if a != b and COUNT_TOKEN not in (a, b):
                 break
             agreed += 1
         if agreed >= QUOTE_TOKENS and correction_share(declared, text) >= PREFIX_SHARE:
@@ -227,7 +230,10 @@ def correction_share(old_line: str, new_line: str) -> float:
         return 0.0
     agreed = 0
     for old_token, new_token in zip(old_tokens, new_tokens):
-        if old_token != new_token:
+        # A position the declaration marks as a moving count agrees whatever the log's digits are: the token is the
+        # declaration's own way of saying "this number is not a claim" (docs/DECISIONS.md entry 927), and counting it as a
+        # disagreement made a declaration share 20% with the line it corrects because the moving count sat near its front.
+        if old_token != new_token and COUNT_TOKEN not in (old_token, new_token):
             break
         agreed += 1
     return agreed / max(len(old_tokens), len(new_tokens))
@@ -246,6 +252,67 @@ def is_strict_prefix(one: str, other: str) -> bool:
         return False
     shorter, longer = (first, second) if len(first) < len(second) else (second, first)
     return longer[: len(shorter)] == shorter
+
+
+# A count in a quoted line that moves every time the thing it counts grows, written as this token in the declaration rather
+# than as its digits. Ten declarations quote the p0 histogram's `forms_executed 19 of N`, and N is the size of the form table:
+# every cut that covers a form moves it, so a declaration carrying the digits reds at the next cut and is refreshed by hand -
+# which is a hand-kept list costing a slice of every cut, the defect the unnamed refusals stopped having when they became
+# derived (docs/DECISIONS.md entries 916 and 927). The token relaxes one run of digits and nothing else: every other token of
+# the line still has to match the log's line exactly, so a line with a wrong word, a wrong share or a wrong block count is
+# still refused, and the token cannot cover a count that is wrong rather than merely different, because the count is not
+# asserted here at all - the row that prints it computes it.
+COUNT_TOKEN = "@count"
+
+
+def line_matches(declared: str, actual: str) -> bool:
+    """Whether a log line is the line a declaration names, with `@count` standing for one run of digits."""
+    if declared == actual:
+        return True
+    if COUNT_TOKEN not in declared:
+        return False
+    pattern = re.escape(declared).replace(re.escape(COUNT_TOKEN), r"\d+")
+    return re.fullmatch(pattern, actual) is not None
+
+
+@functools.lru_cache(maxsize=1)
+def OTHER_PASS_ROWS() -> frozenset:
+    """The row names the record pass runs, read from the pass's own row list rather than kept here.
+
+    A declaration naming one of these is evidence in the record pass and can never be reproduced in the code gate's log.
+    Asking the pass that owns the list, rather than holding a copy of it, is what keeps the two files split without a third
+    hand-kept list (docs/DECISIONS.md entry 927).
+    """
+    # Read from the pass's own row list rather than running it: a bare `bash` spawn is a bash this job did not choose, and
+    # on the Windows runner it starts the WSL launcher instead of Git Bash (scripts/row-bare-bash.py, docs/DECISIONS.md entry
+    # 927). A list that cannot be read is loud, because an empty set is indistinguishable from "no row belongs to the other
+    # pass" and that is how a silent failure here cost a run.
+    path = "scripts/record-gate.sh"
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError as error:
+        raise RuntimeError(
+            "entry block supersessions: {} could not be read ({}), so which rows belong to the record pass is unknown".format(
+                path, error
+            )
+        )
+    block = re.search(r"^ROWS=\((.*?)^\)", text, re.S | re.M)
+    if block is None:
+        raise RuntimeError(
+            "entry block supersessions: {} has no ROWS=( ... ) block, so which rows belong to the record pass is unknown".format(
+                path
+            )
+        )
+    names = set()
+    for line in block.group(1).splitlines():
+        parts = line.strip().strip('"').split()
+        if len(parts) >= 2 and parts[0] in ("bash", "python3"):
+            names.add(" ".join(parts[:2]))
+    if not names:
+        raise RuntimeError(
+            "entry block supersessions: {}'s ROWS block named no row, so the list was not read".format(path)
+        )
+    return frozenset(names)
 
 
 def printed_by(log_lines: list, row_name: str, line: str) -> bool:
@@ -275,7 +342,7 @@ def printed_by(log_lines: list, row_name: str, line: str) -> bool:
         if entry.startswith("==== "):
             inside = (row_name in entry) if path_shaped else all(word in entry for word in words)
             continue
-        if inside and entry.strip() == line.strip():
+        if inside and line_matches(line.strip(), entry.strip()):
             return True
     return False
 
@@ -409,6 +476,18 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
         # prints in its skip line never appears as a header on a host where the row runs, so demanding a header for it would
         # refuse the declaration this format asks for (docs/DECISIONS.md entry 775).
         path_shaped = row_name.startswith("bash scripts/") or row_name.startswith("python3 scripts/")
+        if path_shaped and not any(row_name in one for one in log_lines) and row_name in OTHER_PASS_ROWS():
+            # The declaration belongs to the other pass: its evidence is a row that pass runs, and this log could never
+            # hold it. The declarations are split by the pass that prints the line they quote (docs/DECISIONS.md entry
+            # 927), so a declaration from the other file is not judged here rather than reported as a missing correction -
+            # which is what a shared file made every pass do to the other's declarations.
+            not_judged += 1
+            print(
+                "entry block supersessions: the supersession for entry {} is not judged in this pass because {} is a row "
+                "the record pass runs, and this is not that pass's log".format(old_n, row_name)
+            )
+            by_entry.setdefault(old_n, {})[old_line] = new_line
+            continue
         if path_shaped and not any(row_name in one for one in log_lines):
             print(
                 "entry block supersessions: the row named {} is not a row in this log, so the correction entry {} names "
@@ -451,7 +530,7 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             counterparts_absent += 1
             applied += 1
             continue
-        if new_line.strip() not in present:
+        if not any(line_matches(new_line.strip(), one) for one in present):
             print("entry block supersessions: the correction entry {} names for entry {} is not in the log, so it is not reproduced by a row".format(new_n, old_n))
             defects += 1
             continue

@@ -35,7 +35,8 @@ done
 run "the unsupported list" bash scripts/row-arm64-refusals.sh
 run "pipe closure" python3 scripts/pipe-closure.py --strict
 run "citations" bash scripts/row-entry-citations.sh
-run "the entry's counted numbers" python3 scripts/row-entry-numstat.py
+run "the record change is an append" python3 scripts/record-edit-guard.py --base "$(git rev-parse HEAD^)"
+python3 scripts/row-entry-numstat.py
 # The newest entry's shape and its cold-gate declaration, the two things 925's landing found missing after the code
 # gate had already passed (docs/DECISIONS.md entry 926).
 bash scripts/row-entry-structure.sh

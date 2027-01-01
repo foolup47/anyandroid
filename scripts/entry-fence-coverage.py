@@ -17,7 +17,9 @@ nobody reads: an entry is covered only when every kind of fence it carries is na
 --strict exits 1 when any fenced entry has a kind in no list, which is what makes this a guard rather than a report.
 """
 
+import atexit
 import os
+import tempfile
 import re
 import sys
 
@@ -27,7 +29,16 @@ DECISIONS = "docs/DECISIONS.md"
 # that only read the code gate called those five uncovered for a row that runs every pass (docs/DECISIONS.md entry 807).
 LIST_SOURCES = ("scripts/gate.sh", "scripts/record-gate.sh", ".github/workflows/native-loader.yml")
 EXCEPTIONS = "scripts/entry-fence-exceptions.txt"
-SUPERSESSIONS = os.environ.get("FENCE_SUPERSESSIONS") or "scripts/entry-block-supersessions.txt"
+# Coverage asks whether a fenced line is declared anywhere, and that question is pass-independent: a declaration in the
+# record pass's file covers a fence exactly as one in the code gate's does. So this row reads the union of both files, and
+# CI's bare invocation judges both. The supersessions row is the one that asks the pass-specific question - whether the line a
+# declaration quotes appears in the log in front of it - and it keeps reading its own file (docs/DECISIONS.md entry 927).
+SUPERSESSION_FILES = (
+    "scripts/entry-block-supersessions.txt",
+    "scripts/entry-block-supersessions-record.txt",
+)
+# A probe that needs a synthetic declaration set replaces the union entirely; nothing in a real run sets it.
+_PROBE_OVERRIDE = os.environ.get("FENCE_SUPERSESSIONS")
 
 
 def entries_in(text):
@@ -84,28 +95,6 @@ def lists_in():
                     numbers.add(int(match.group(1)))
             found.setdefault(kind, set()).update(numbers)
     return found
-
-
-def record_named():
-    """The entry numbers the record gate's own entry-blocks step names.
-
-    Kept for the record of what that step names; the coverage fallback below applies to every entry, because the split moved
-    rows whose self-tests print fenced lines out of the code gate, and a line a row printed in the record gate's pass is a
-    line a row printed on this tree (docs/DECISIONS.md entry 807).
-    """
-    try:
-        text = open("scripts/record-gate.sh", encoding="utf-8").read()
-    except OSError:
-        return set()
-    numbers = set()
-    for line in text.splitlines():
-        if "entry-blocks" not in line or "--entry" not in line:
-            continue
-        for token in line.split("--entry")[1:]:
-            match = re.match(r"\s+(\d+)", token)
-            if match:
-                numbers.add(int(match.group(1)))
-    return numbers
 
 
 # What a line looks like when it is a fact about one host or one tree rather than about the code (entry 313). Kept to
@@ -338,6 +327,31 @@ def quoted_lines(entry_text: str) -> set:
     return found
 
 
+def _union_path() -> str:
+    """One file holding every declaration, from both passes' files, for a reader that asks a pass-independent question.
+
+    Written to a temporary file rather than teaching read_supersessions to take a list: the predicate is entry-blocks.py's
+    and it reads one path, and a second reader of the ledger is the drift this tree keeps paying for. The file is removed when
+    the process exits.
+    """
+    if _PROBE_OVERRIDE:
+        return _PROBE_OVERRIDE
+    merged = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
+    try:
+        for path in SUPERSESSION_FILES:
+            try:
+                text = open(path, encoding="utf-8").read()
+            except OSError:
+                continue
+            for line in text.splitlines():
+                if line.strip() and not line.lstrip().startswith("#"):
+                    merged.write(line + "\n")
+    finally:
+        merged.close()
+    atexit.register(os.unlink, merged.name)
+    return merged.name
+
+
 def block_supersessions(entries: dict, log_path: str):
     """({old entry: {old line: new line}}, defects) from scripts/entry-block-supersessions.txt.
 
@@ -357,14 +371,15 @@ def block_supersessions(entries: dict, log_path: str):
     except OSError:
         return {}, 0
     found = {number: quoted_lines(text) for number, text in entries.items()}
+    union_path = _union_path()
     by_entry, _declared, defects, _not_judged, _applied = module.read_supersessions(
-        SUPERSESSIONS, found, log_lines, "log"
+        union_path, found, log_lines, "log"
     )
     # The successor's number, for the message only: read_supersessions keys its answer by the old entry and the lines, and a
     # reader who follows a correction should be told which entry carries it.
     successors = {}
     try:
-        for line in open(SUPERSESSIONS, encoding="utf-8").read().splitlines():
+        for line in open(union_path, encoding="utf-8").read().splitlines():
             fields = line.split("\t")
             if len(fields) == 5 and fields[0].isdigit() and fields[1].isdigit():
                 successors.setdefault(int(fields[0]), set()).add(fields[1])
@@ -402,20 +417,20 @@ def supersession_self_test() -> int:
     failures = 0
 
     def run(declaration: str, record: dict, log_lines: list):
-        global SUPERSESSIONS
+        global SUPERSESSION_FILES, _PROBE_OVERRIDE
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as handle:
             handle.write(declaration)
             path = handle.name
         with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False, encoding="utf-8") as handle:
             handle.write("\n".join(log_lines) + "\n")
             log_path = handle.name
-        saved = SUPERSESSIONS
+        saved = (SUPERSESSION_FILES, _PROBE_OVERRIDE)
         try:
-            SUPERSESSIONS = path
+            SUPERSESSION_FILES, _PROBE_OVERRIDE = (path,), path
             by_entry, defects, successors = block_supersessions(record, log_path)
             covered, _why = supersession_covers(100, [old_line], by_entry, successors.get(100, set()))
         finally:
-            SUPERSESSIONS = saved
+            SUPERSESSION_FILES, _PROBE_OVERRIDE = saved
             os.unlink(path)
             os.unlink(log_path)
         return covered, defects
@@ -465,7 +480,7 @@ def wiring_self_test() -> int:
     import subprocess
     import tempfile
 
-    global SUPERSESSIONS
+    global SUPERSESSION_FILES, _PROBE_OVERRIDE
     old_line = "row y: count 19 of 156"
     new_line = "row y: count 19 of 158"
     # Entry numbers no declaration in the tree's exception file names: 200 is declared there, and a synthetic record that
@@ -480,7 +495,7 @@ def wiring_self_test() -> int:
     log_path = os.path.join(work, "gate.log")
     open(record_path, "w", encoding="utf-8").write(record)
     open(log_path, "w", encoding="utf-8").write(log)
-    saved = SUPERSESSIONS
+    saved = (SUPERSESSION_FILES, _PROBE_OVERRIDE)
     failures = 0
     try:
         declaration = os.path.join(work, "sup.txt")
@@ -510,7 +525,7 @@ def wiring_self_test() -> int:
             print("entry-fence-coverage: FAILED: the pass did not refuse the same fence without the declaration")
             failures += 1
     finally:
-        SUPERSESSIONS = saved
+        SUPERSESSION_FILES, _PROBE_OVERRIDE = saved
         for name in os.listdir(work):
             os.unlink(os.path.join(work, name))
         os.rmdir(work)
@@ -651,7 +666,7 @@ def main():
     if supersession_defects:
         defects.append(
             "{} supersession(s) in {} are refused, so no fence is covered by one".format(
-                supersession_defects, SUPERSESSIONS
+                supersession_defects, " and ".join(SUPERSESSION_FILES)
             )
         )
     still_uncovered = []

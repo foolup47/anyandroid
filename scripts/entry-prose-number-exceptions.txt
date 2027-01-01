@@ -107,3 +107,51 @@
 926	5	the skips that run reported, from its summary line
 926	39	the CI step that failed on 925's entry, named by the run's job-level report
 926	59	the last step of that job, which did not run because 39 stopped it
+#
+# 927
+927	22681	the worklist's rank-1 family figure for 0x16000000, printed by the worklist row at this tree
+927	21112	the worklist's family figure for the group it calls 0x92200000, printed by the same row
+927	60559	arithmetic: 23,461 + 12,835 + 12,167 + 7,082 + 2,638 + 1,552 + 730 + 94, the eight exact-mask counts
+927	23461	exact-mask count: and x, words with w & 0xff800000 == 0x92000000
+927	12835	exact-mask count: and w, words with w & 0xff800000 == 0x12000000, the one encoding the table already covered
+927	12167	exact-mask count: ands w, words with w & 0xff800000 == 0x72000000
+927	7082	exact-mask count: orr x, words with w & 0xff800000 == 0xb2000000
+927	2638	exact-mask count: orr w, words with w & 0xff800000 == 0x32000000
+927	1552	exact-mask count: ands x, words with w & 0xff800000 == 0xf2000000
+927	730	exact-mask count: eor w, words with w & 0xff800000 == 0x52000000
+927	94	exact-mask count: eor x, words with w & 0xff800000 == 0xd2000000
+927	47724	arithmetic: 60,559 - 12,835, the words the seven new rows claim
+927	26612	arithmetic: 47,724 - 21,112, the ranking's undercount
+927	866	925's family-mask undercount, quoted as the second of the four disagreements
+927	17592	926's family-mask overcount, quoted as the third
+927	2.26	arithmetic: 47,724 / 21,112, how many times the ranking's figure the exact sum is
+927	7	the low end of the 7% to 122% band the two instruments have differed by across four cuts
+927	122	the high end of that band
+927	2	the smallest element a logical immediate repeats, named in section 2
+927	8	the next element size up, named in section 2
+927	16	the largest element, named in section 2
+927	31	the bit sf sits at in the encoding, named in section 2
+927	30	the high bit of opc, named in section 2
+927	29	the low bit of opc, named in section 2
+927	32	the width of the w forms, named throughout
+927	64	the width of the x forms, named throughout
+927	100100	the opcode field's value in the logical-immediate encoding, written as bits in section 1
+927	2871363	926's coverage figure, printed by the coverage row at that tree and quoted for comparison
+927	90.736	arithmetic: 2,871,363 / 3,164,528, the coverage share at 926
+927	245441	arithmetic: 3,164,528 - 2,919,087, the refused population, printed by the families row as its own total
+927	805	926's pair enumeration, printed by the pair row at that tree and quoted for comparison
+927	698	926's agreed count, quoted for comparison with this tree's 722
+927	101	926's refused count, quoted for comparison with this tree's 98
+927	24	arithmetic: 722 - 698, the cases the pair row moved
+927	227	926's arm count, quoted for comparison with this tree's 234
+927	12	the fixture count the census found refusals in, printed by the census row
+927	62	the families row's elapsed seconds on this host, printed on its last line
+927	55	926's families-row seconds, quoted for comparison
+927	40701	exact-mask count: tbz and tbnz, words with w & 0x7f000000 == 0x36000000, the family the worklist ranked first
+927	1	the number of new baseline lines the stops row reported
+927	21	the bit the worklist's family mask pins and the logical-immediate opcode leaves free, named in section 1
+927	19	the number of forms the p0 histogram reported executed in the line 926's landing red on, quoted in section 8
+927	202	the form-table size that line printed, quoted in section 8 as the count the landing red on
+927	57	the CI step 926's landing failed at, named in section 8
+927	353	the p0 histogram's blocks_run count in the line the probe mutates, quoted in section 8
+927	354	the wrong blocks_run count the probe plants, quoted in section 8

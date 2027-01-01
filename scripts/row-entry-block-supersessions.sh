@@ -174,6 +174,19 @@ else
   fail "a declaration naming a row the log does not have was not refused by that name: $out"
 fi
 
+# 4c. The moving-count token relaxes one run of digits and nothing else. A declaration that uses it and also changes a word
+# the log prints is refused as a correction the log does not print, so the token cannot be used to smuggle a wrong line past
+# the match - which is the whole difference between a shape rule and a wildcard (docs/DECISIONS.md entry 927).
+printf '909\t923\t%s\t%s\t%s\n' "bash scripts/row-arm64-p0-histogram.sh" \
+  "arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 111 top10 3907 (94.600%)" \
+  "arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 354 distinct_blocks 56 forms_executed 19 of @count top10 3907 (94.600%)" > "$work/wrongtoken.txt"
+out=$(run "$work/wrongtoken.txt" "$log" 909) || true
+if grep -q "is not in the log, so it is not reproduced" <<<"$out"; then
+  echo "entry block supersessions: a declaration that relaxes the moving count and changes a word the log prints is refused"
+else
+  fail "a declaration with the moving-count token and a wrong word was accepted, so the token is a wildcard: $out"
+fi
+
 # 5. A supersession excuses one line, not the block: take another line of the same block out of the log.
 printf '147\t497\t%s\t%s\t%s\n' "cargo example absent" "$old_line" "none" > "$work/nonedrop.txt"
 out=$(run "$work/nonedrop.txt" "$log" 147) || true
@@ -192,7 +205,8 @@ if grep -q "no newer entry records that line as superseded" <<<"$out"; then
 else
   fail "an exception above the ceiling was allowed with no supersession on file: $out"
 fi
-out=$(run scripts/entry-block-supersessions.txt "$log" 147) || true
+cat scripts/entry-block-supersessions.txt scripts/entry-block-supersessions-record.txt > "$work/both.txt"
+out=$(run "$work/both.txt" "$log" 147) || true
 if grep -q "0 refused" <<<"$out"; then
   echo "entry block supersessions: with the supersession on file the same exception above the ceiling is allowed"
 else

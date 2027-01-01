@@ -1,4 +1,4 @@
-case_114 sp-sweep 21348 1895826400 StackPointer
+case_135 sp-sweep 25044 1895826400 StackPointer
 case_add_b b5b 52 1310819330 Unsupported
 case_add_s b5b 16 1319207938 Unsupported
 case_addp_2d b5h 332 1323416578 Unsupported
@@ -6,7 +6,6 @@ case_addp_2s b5h 296 245480450 Unsupported
 case_addp_b b5h 192 1310833666 Unsupported
 case_addp_h b5h 260 1315027970 Unsupported
 case_addv_h b5h 224 1316075522 Unsupported
-case_and_bitmask b5c 388 2449513473 Unsupported
 case_barrier b2 668 3365928224 Unsupported
 case_branch_call b1a 9980 3596550432 Unsupported
 case_branch_cond b1a 9928 3086483552 Unsupported
@@ -16,7 +15,6 @@ case_cmhi_s b5b 268 1856058370 Unsupported
 case_dp1src_rev b1a 12396 3670019106 Unsupported
 case_dpimm_addsub b1a 1424 2441084004 Unsupported
 case_dpimm_ccmp b1a 10376 4198629376 Unsupported
-case_dpimm_logic b1a 1584 2453675009 Unsupported
 case_dpreg_arith b1a 1688 3410233379 Unsupported
 case_dpreg_extend b1a 10352 2334261249 Unsupported
 case_dpreg_longmul b1a 1820 2611085347 Unsupported
@@ -55,7 +53,6 @@ case_mul_8b b5j 140 237083650 Unsupported
 case_mul_b b5j 20 1310825474 Unsupported
 case_mul_h b5j 60 1315019778 Unsupported
 case_mul_s b5j 100 1319214082 Unsupported
-case_proof sp-sweep 2112 2453671143 Unsupported
 case_rmw b2 528 4162912546 Unsupported
 case_rmw_minmax b2 560 4162928930 Unsupported
 case_shl_s b5d 192 1327715330 Unsupported

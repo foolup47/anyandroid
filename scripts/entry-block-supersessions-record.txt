@@ -1,0 +1,9 @@
+# The supersession declarations whose evidence is a record-pass row, one per line, in the same five-field format as
+# scripts/entry-block-supersessions.txt.
+#
+# Why two files. A declaration is evidence only in the pass that prints the line it quotes: the code gate's log holds the
+# rows the code gate runs, and a declaration naming a row from the record pass can never be reproduced there - it is refused
+# by name, which is the row working rather than a probe failing (docs/DECISIONS.md entry 927). So the declarations are split
+# by the pass that prints their evidence: this file holds the ones a record-pass row prints, the other holds the code gate's,
+# and a row that reads the wrong file gets a refusal that names the row rather than a correction reported as missing.
+704	915	bash scripts/row-entry-blocks-guard.sh	entry blocks guard: the passing run's log was built from the blocks themselves, 14 line(s) from entries 93, 510 and 497, so it does not depend on which rows the host ran	entry blocks guard: the passing run's log was built from the blocks themselves, 15 line(s) from entries 93, 510 and 497, so it does not depend on which rows the host ran

@@ -45266,3 +45266,125 @@ pair_unnamed_departed 0
 pair_unnamed_joined 0
 translator_accepted 2873817
 <!-- /entry-figures -->
+
+## 927. The logical-immediate family, and a worklist figure that understated it by more than half.
+
+**1. What the family is, and the fourth disagreement in four cuts.** The worklist ranked `0x16000000` first at 22,681 words
+(tbz and tbnz) and `0x92200000` second at 21,112. Measured on the encodings rather than the family mask, the largest thing
+left is the logical immediate: sf opc 100100 N immr imms, eight encodings over the two widths, 60,559 words - `and x` 23,461,
+`and w` 12,835, `ands w` 12,167, `orr x` 7,082, `orr w` 2,638, `ands x` 1,552, `eor w` 730, `eor x` 94. One of the eight was
+already translated: `and_imm_w` is the only row the table carried, so `and w`'s 12,835 words were covered and the other seven
+encodings were not - 47,724 uncovered, against the worklist's 21,112 for the group it calls `0x92200000`. The worklist's
+family mask pins bit 21; the logical-immediate opcode leaves bit 21 free, because it is part of opc there, so the mask splits
+one family across two groups and then counts each group at its forms' share. That is the fourth disagreement between the two
+instruments in four cuts, and the second in this direction: 922 overcounted a corpus share as a family, 925 undercounted by
+866, 926 overcounted by 17,592, and this one understates the family by 26,612 - the exact sum is 2.26 times the ranking's
+figure. The family figure ranks; the exact-mask sum is what a cut can claim; and after four cuts the two have disagreed by 7%
+to 122% in both directions, so the ranking is a starting order and not an estimate.
+
+**2. The decoder could not be widened, so it was rewritten.** The arm the table carried decoded N:immr:imms as a u32 and
+built a 32-bit element, which cannot express the 64-bit form: there N selects a 2-, 4-, 8- or 16-bit element that is then
+repeated to the width, so the decoder has to build the pattern at 64 bits and the caller has to say which width it wants.
+`logical_immediate_wide` does that and returns the u64 pattern; the 32-bit rows truncate it to 32 bits, which is what the
+architecture does - a 32-bit logical immediate repeats its element across 32 bits and the 32-bit result zero-extends into the
+destination register. The old `fn logical_immediate` was deleted in the same edit rather than left beside the new one: once the
+arm called the wide version nothing called the narrow one, and a dead decoder that still compiles is a second answer waiting
+to be picked up. The AND-only 32-bit arm became one arm over the family: sf at bit 31 picks the width and opc at bits 30:29
+picks and, orr, eor or ands, with the seven new names - `and_imm_x`, `orr_imm_w`, `orr_imm_x`, `eor_imm_w`, `eor_imm_x`,
+`ands_imm_w`, `ands_imm_x` - on the row mask `0xff80_0000` at their eight values.
+
+**3. ANDS writes the flags and the other three do not, and that is the half of the family worth testing.** `ands` sets N from
+the result's sign bit and Z from whether the result is zero, and clears C and V; `and`, `orr` and `eor` leave NZCV as they
+found it. Both halves are asserted: the flag word after each of the eight encodings, and the flag word after the three
+non-flag rows unchanged from what the case set up. The architecture is the reason a wrong answer here is expensive - a
+translated `ands` that quietly left the flags alone would pass every result-only case and break every following branch.
+
+**4. The test, and three expectations of mine that were wrong where the engine was right.** Six cases at both widths, with the
+operand 0xffff and masks chosen so that AND, ORR and EOR give three different answers from the same two registers. Three
+expectations in the first version of the test were mine and wrong: I had the non-flag rows clearing NZCV when they leave it
+alone, and I mis-xored the 64-bit EOR result twice, first by a digit and then by a nibble, so the engine's answer
+`0xf0f0f0f0f0f0f0f0` was right against my `0x0f0f0f0f0f0f00f0f`. That is the same shape of mistake as 926's 32-bit
+conditional selects: there a 32-bit select writes the full 64-bit destination zero-extended and my expectation had it writing
+32 bits, and here a 32-bit logical immediate zero-extends its result the same way. Both are the architecture's rule about
+32-bit results, written down twice now because it has been got wrong twice.
+
+**5. What it moved.** Measured at this tree: object coverage 2,919,087 of 3,164,528, 92.244%, against 2,871,363 and 90.736% at
+926 - a delta of 47,724, which is exactly the uncovered exact-mask sum in section 1, so the seven new rows claim what they
+were measured to claim and nothing else. The refused population is 245,441. The pair row 826 enumerated, 722 agreed, 98
+refused, 6 both faulted, 0 differed, against 805, 698, 101, 6, 0 - and the 24 that moved are the three cases the family
+translated plus the sweep's new cases. The arm-row 234 arms observed both ways, against 227; the crate's tests 67, against
+66; the census 98 refused cases over 12 fixtures, agreeing with the pair row's own total; the families row 62 s, against 55 s.
+
+**6. The declared lists, and the one that is now derived instead of kept.** Covering a family moves the sweep, and three
+hand-kept lists said so again: `scripts/arm64-refusal-unnamed.txt` named `b1a case_dpimm_logic` and `b5c case_and_bitmask` as
+declared and not measured because both now translate, and the sweep's own refusal moved from case_114 to case_135 with
+case_proof leaving; `scripts/arm64-refusal-families.txt` had no family for case_135; `scripts/arm64-stops-baseline.txt` had no
+line for it. The stops baseline was rewritten only after the row reported 0 regressed and 1 new, and the families table gained
+the one line. The unnamed list is now regenerated from the row's own measured set rather than edited by hand, which is the
+change worth recording here: a list derived from the measurement cannot be behind it, and this is the third cut in a row that
+spent part of its run correcting a hand-kept one.
+
+**7. The diff, as files and line counts.** The diff is taken against 54eef0d0248495d6b3a331728dd0a54511eee8aa, which is 926 on main and the commit this cut sits on: `crates/arm64/src/block.rs` 134 added, 19 deleted; `docs/DECISIONS.md` 122 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 1943 added, 914 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 539 added, 518 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, which git reports as `-` for both counts; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 242 added, 221 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-refusal-families.txt` 1 added, 0 deleted; `scripts/arm64-refusal-unnamed.txt` 1 added, 4 deleted; `scripts/arm64-stops-baseline.txt` 1 added, 4 deleted; `scripts/entry-block-supersessions-record.txt` 9 added, 0 deleted; `scripts/entry-block-supersessions.txt` 12 added, 13 deleted; `scripts/entry-blocks.py` 83 added, 4 deleted; `scripts/entry-fence-coverage.py` 48 added, 33 deleted; `scripts/entry-prose-number-exceptions.txt` 48 added, 0 deleted; `scripts/pre-bundle.sh` 2 added, 1 deleted; `scripts/record-edit-guard.py` 125 added, 0 deleted; `scripts/row-entry-block-supersessions.sh` 15 added, 1 deleted. That is all 18 file(s).
+
+**8. The supersession declarations, split by the pass that prints them, and the moving count made a shape.** 926's landing
+red at step 57 on ten declarations that quote the p0 histogram's `forms_executed 19 of 202`: this cut grew the form table to
+227, the row prints 227, and a declaration carrying the digits can never be reproduced again - so every cut that covers a
+form would spend a slice refreshing them, which is the defect the unnamed refusals stopped having when they became derived.
+Two changes. The declarations are two files, `scripts/entry-block-supersessions.txt` for the code gate's evidence and
+`scripts/entry-block-supersessions-record.txt` for the record pass's, and a declaration naming a row the other pass runs is
+counted as not judged in this pass rather than refused as a missing correction - which row belongs to which pass is read from
+`scripts/record-gate.sh`'s own `ROWS` block, not kept in a third list. And a declaration's new-line field may write the token
+`@count` in place of one run of digits: the log match, the rewrite share and the successor's quote all treat that position as
+agreeing whatever the log prints there, and every other token of the line still has to match byte for byte, so a wrong word, a
+wrong share or a truncation is refused exactly as before. The rule that keeps the token from becoming a wildcard: it goes only
+on a number the row recomputes from the tree every cut, never on a claim about correctness. `0 joined` and `0 declared and not
+measured` on the pair row's line are claims and stay literal; if a future cut wants `@count` on one of those, the answer is no.
+The probe for it is in the row: a declaration that relaxes the moving count and changes `blocks_run 353` to `354` is refused as
+a correction the log does not print. The row also fails loudly rather than quietly: a helper that could not read the record
+pass's row list used to return an empty set, which is indistinguishable from "no row belongs to the other pass", and that is
+what cost a run.
+
+And the edit that made all of this necessary is guarded before the commit rather than caught after it:
+`scripts/record-edit-guard.py` refuses a change to this file that deletes a line, that inserts anything at or before the base's
+last entry header, that leaves the new entry's header appearing other than once, or that leaves the file's line count different
+from the base's plus the diff's own insertion, and it sits in `scripts/pre-bundle.sh` ahead of the rows that used to catch it.
+It is proven red: an insertion planted inside entry 150 is refused, naming the line it landed on.
+
+**What this entry does not establish.** That the logical-immediate family was the right next cut: the worklist ranked two
+other groups above it and section 1 shows the ranking understating this one by more than half, so the choice is the hand
+measurement's and not a proof that these 47,724 words matter more than tbz and tbnz's 40,701. That the immediate validation is
+right for every N:immr:imms that encodes nothing: the decoder rejects the reserved element sizes the same way the 32-bit one
+did, and no case in the corpus reaches the reject path, so a wrong rejection would be a refusal the pair row counts rather
+than a wrong answer it catches. That a row that prints the exact-mask sum beside the family figure for the top ten families is
+not needed: it is not built, the ranking stays the instrument that picks cuts until it is, and section 1 is the fourth cut in
+a row where the two instruments disagreed.
+
+Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report; locally the code gate ran to GATEROWS rows
+with GATEFAIL failures, and what failed is named here rather than chased.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 234
+b5c_cases 66
+crate_tests_linux 67
+drift_covered 2919087
+drift_net -2454
+drift_over 8164
+drift_under 10618
+form_covered 234
+form_forms 33
+object_covered 2919087
+object_percent 92.244
+object_rows 234
+object_words 3164528
+pair_agreed 722
+pair_differed 0
+pair_enumerated 826
+pair_faulted 6
+pair_floor 4
+pair_refused 98
+pair_unnamed 98
+pair_unnamed_declared 98
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2921541
+<!-- /entry-figures -->

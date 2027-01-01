@@ -232,6 +232,14 @@ pub const ARMS: &[&str] = &[
     "orr_reg_w",
     "eor_reg_w",
     "and_imm_w",
+    // The seven encodings the logical-immediate family was missing (docs/DECISIONS.md entry 927).
+    "orr_imm_w",
+    "eor_imm_w",
+    "ands_imm_w",
+    "and_imm_x",
+    "orr_imm_x",
+    "eor_imm_x",
+    "ands_imm_x",
     "rev_w",
     "ldr_x",
     "str_x",
@@ -462,6 +470,17 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // Logical immediate, 32-bit AND: `and w10, w9, #0x3f` and its two siblings are 288 + 96 + 2 + 2 of P0's 4,130
     // instructions. N is bit 22 and the mask leaves it free, so one row is the whole immediate field rather than one value.
     ("and_imm_w", 0xff80_0000, 0x1200_0000, RD | RN | ZR_OK),
+    // The rest of the logical-immediate family: opc 01 ORR, 10 EOR and 11 ANDS at 32 bits, and all four at 64 bits. The
+    // 32-bit AND was the only encoding the table carried, and these seven are the same decode with opc and sf choosing the
+    // operation and the width. ANDS is the one that writes flags, and its rows are separate because a mask that left opc
+    // free would make the flag-writing form and the plain one the same row (docs/DECISIONS.md entry 927).
+    ("orr_imm_w", 0xff80_0000, 0x3200_0000, RD | RN | ZR_OK),
+    ("eor_imm_w", 0xff80_0000, 0x5200_0000, RD | RN | ZR_OK),
+    ("ands_imm_w", 0xff80_0000, 0x7200_0000, RD | RN | ZR_OK),
+    ("and_imm_x", 0xff80_0000, 0x9200_0000, RD | RN | ZR_OK),
+    ("orr_imm_x", 0xff80_0000, 0xb200_0000, RD | RN | ZR_OK),
+    ("eor_imm_x", 0xff80_0000, 0xd200_0000, RD | RN | ZR_OK),
+    ("ands_imm_x", 0xff80_0000, 0xf200_0000, RD | RN | ZR_OK),
     // REV, 32-bit: `rev w8, w8`, four times in one P0 iteration.
     ("rev_w", 0xffff_fc00, 0x5ac0_0800, RD | RN | ZR_OK),
     ("ldr_x", 0xffc0_0000, 0xf940_0000, RN | SP_SUPPORTED),
@@ -1764,9 +1783,11 @@ fn wide_arm_name(opc: u32, sf: bool, hw: u32) -> &'static str {
     }
 }
 
-/// The architecture's DecodeBitMasks for a logical immediate, over `datasize` bits. `None` is a mask the encoding does not
-/// define, which the arm turns into a refusal rather than a wrong answer (docs/DECISIONS.md entry 716).
-fn logical_immediate(n: u32, immr: u8, imms: u8, datasize: u32) -> Option<u64> {
+/// The logical-immediate decode at either width, in the architecture's own terms: `n:immr:imms` names an element size, a
+/// run of ones inside it, and a rotation, and the element is replicated to the width. The 32-bit body above predates this
+/// one and stays because its rows' bytes are pinned; this one is the same rule in u64, so a 64-bit element (N = 1) is
+/// expressible at all, which the 32-bit body cannot do (docs/DECISIONS.md entry 927).
+fn logical_immediate_wide(n: u32, immr: u8, imms: u8, datasize: u32) -> Option<u64> {
     let combined = (n << 6) | u32::from(!imms & 0x3f);
     if combined == 0 {
         return None;
@@ -1782,24 +1803,32 @@ fn logical_immediate(n: u32, immr: u8, imms: u8, datasize: u32) -> Option<u64> {
     }
     let r = u32::from(immr) & levels;
     let esize = 1u32 << len;
-    let elem_mask = if esize == 32 {
-        u32::MAX
+    let elem_mask: u64 = if esize >= 64 {
+        u64::MAX
     } else {
-        (1u32 << esize) - 1
+        (1u64 << esize) - 1
     };
-    let ones = (1u32 << (s + 1)) - 1;
+    let ones: u64 = if s + 1 >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << (s + 1)) - 1
+    };
     let rotated = if r == 0 {
         ones
     } else {
         ((ones >> r) | (ones << (esize - r))) & elem_mask
     };
     let mut out = 0u64;
-    let mut shift = 0;
+    let mut shift = 0u32;
     while shift < datasize {
-        out |= u64::from(rotated) << shift;
+        out |= rotated << shift;
         shift += esize;
     }
-    Some(out)
+    Some(if datasize >= 64 {
+        out
+    } else {
+        out & ((1u64 << datasize) - 1)
+    })
 }
 
 fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
@@ -2093,23 +2122,57 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
-    // Logical immediate, 32-bit AND: `and w10, w9, #0x3f` and its siblings, 388 of P0's 4,130 instructions. The immediate
-    // is decoded from N:immr:imms by the architecture's own rule rather than tabulated, so every legal mask is this one form
-    // and a mask the rule rejects is a refusal rather than a wrong answer.
-    if word & 0xff80_0000 == 0x1200_0000 {
-        a.name("and_imm_w");
+    // The logical-immediate family: sf opc 100100 N immr imms Rn Rd, with opc 00 AND, 01 ORR, 10 EOR and 11 ANDS. The
+    // 32-bit AND was the only encoding the table carried; the other seven are the same decode with opc and sf choosing the
+    // operation and the width, and ANDS is the one that writes flags - N from the result's sign bit, Z from whether it is
+    // zero, and C and V cleared, which is what a `cmp` against a mask reads (docs/DECISIONS.md entry 927).
+    if word & 0x1f80_0000 == 0x1200_0000 {
+        let sf = word >> 31 & 1 == 1;
+        let opc = (word >> 29) & 3;
         let n = (word >> 22) & 1;
         let immr = ((word >> 16) & 0x3f) as u8;
         let imms = ((word >> 10) & 0x3f) as u8;
-        let mask = match logical_immediate(n, immr, imms, 32) {
+        a.name(match (opc, sf) {
+            (0, false) => "and_imm_w",
+            (0, true) => "and_imm_x",
+            (1, false) => "orr_imm_w",
+            (1, true) => "orr_imm_x",
+            (2, false) => "eor_imm_w",
+            (2, true) => "eor_imm_x",
+            (3, false) => "ands_imm_w",
+            _ => "ands_imm_x",
+        });
+        let mask = match logical_immediate_wide(n, immr, imms, if sf { 64 } else { 32 }) {
             Some(m) => m,
             None => return Err(unsupported),
         };
         ld_x(a, Reg::RAX, rn);
-        emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        if !sf {
+            emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        }
         emit::mov_imm64(&mut a.bytes, Reg::RCX, mask);
-        emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
-        emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        match opc {
+            1 => emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
+            2 => emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
+            _ => emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
+        }
+        if !sf {
+            emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        }
+        if opc == 3 {
+            // Z first, because `setcc` reads the flags and everything below clobbers them.
+            emit::test_reg(&mut a.bytes, Reg::RAX, Reg::RAX);
+            emit::setcc(&mut a.bytes, 0x4, Reg(8));
+            emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+            emit::shr_imm(&mut a.bytes, Reg::RCX, if sf { 63 } else { 31 });
+            emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+            emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+            emit::shl_imm(&mut a.bytes, Reg::RCX, 3);
+            emit::movzx_byte(&mut a.bytes, Reg::RDX, Reg(8));
+            emit::shl_imm(&mut a.bytes, Reg::RDX, 2);
+            emit::or_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+            emit::store(&mut a.bytes, Reg::RSI, CTX_NZCV, Reg::RCX);
+        }
         st_x(a, rd, Reg::RAX);
         return Ok(Flow::Next);
     }
@@ -5680,6 +5743,58 @@ mod tests {
             at_zero, 0,
             "the store through SP wrote to guest address zero, so the base was read as XZR"
         );
+    }
+
+    /// The logical-immediate family at both widths: `and w0, w1, #0xff` (0x12001c20), `orr w0, w1, #0xff` (0x32001c20),
+    /// `eor x0, x1, #0xf0f0f0f0f0f0f0f0` (0xd200cc20), `and x0, x1, #0xff` (0x92401c20), and the two ANDS forms with the
+    /// flag word each must leave. The operand 0xffff is chosen so that AND, ORR and EOR give three different answers from
+    /// the same input, and so that the 32-bit rows' zero-extension is visible: a row that used the wrong opc or forgot the
+    /// width cannot pass all four. ANDS is asserted on its flags as well as its result, because a row that computed the
+    /// mask and skipped the flag write would pass a result-only check (docs/DECISIONS.md entry 927).
+    #[test]
+    fn the_logical_immediate_family_uses_its_own_opcode_and_writes_the_flags_ands_must() {
+        // (word, x1, expected x0, expected nzcv)
+        let cases: [(u32, u64, u64, u64); 6] = [
+            (0x1200_1c20, 0xffff, 0xff, 0b1111), // and  w0, w1, #0xff leaves the flags alone
+            (0x3200_1c20, 0xffff, 0xffff, 0b1111), // orr  w0, w1, #0xff leaves them alone too
+            (0x9240_1c20, 0xffff, 0xff, 0b1111), // and  x0, x1, #0xff
+            (0xd200_cc20, 0xffff, 0x0f0f_0f0f_0f0f_f0f0, 0b1111), // eor x0, x1, #0x0f0f0f0f0f0f0f0f
+            (0x7201_0020, 0xffff, 0, 0b0100),    // ands w0, w1, #0x80000000 -> Z
+            (
+                0xf241_0020,
+                0x8000_0000_0000_0000,
+                0x8000_0000_0000_0000,
+                0b1000,
+            ), // ands x0, x1, #0x8000000000000000 -> N
+        ];
+        for (word, x1, want_x0, want_nzcv) in cases {
+            let mut mem = vec![0u8; 0x4000];
+            mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+            mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
+            let mut ctx = Ctx {
+                x: {
+                    let mut x = [0u64; 32];
+                    x[30] = TEST_STOP;
+                    x[1] = x1;
+                    x
+                },
+                nzcv: 0b1111,
+                mem: std::ptr::null_mut(),
+                ..Ctx::default()
+            };
+            ctx.mem = mem.as_mut_ptr();
+            ctx.mem_len = mem.len() as u64;
+            let block = build(&mem, CODE, 16).expect("the word is a covered form");
+            block.run(&mut ctx);
+            assert_eq!(
+                ctx.x[0], want_x0,
+                "0x{word:08x} must leave x0 = 0x{want_x0:x}"
+            );
+            assert_eq!(
+                ctx.nzcv, want_nzcv,
+                "0x{word:08x} must leave nzcv = {want_nzcv:04b}"
+            );
+        }
     }
 
     /// The conditional-select family, run both ways with three distinct registers: `csel x0, x1, x2, eq` (0x9a820020) takes
