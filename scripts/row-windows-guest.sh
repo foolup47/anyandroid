@@ -42,7 +42,10 @@ selftest_failures=0
 
 : > "$claims"
 claim() { printf '%s\n' "$1" >> "$claims"; }
-fail() { echo "windows guest: FAILED: $1"; }
+# A helper that prints a failure and returns success is a row whose red depends on every call site exiting after it: all
+# eight here do today, and one edit that dropped an exit would leave a row printing a failure line and exiting 0
+# (docs/DECISIONS.md entry 918). The guarantee belongs in the helper.
+fail() { echo "windows guest: FAILED: $1"; exit 1; }
 
 frontier_text() {
   local text
