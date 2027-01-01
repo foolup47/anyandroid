@@ -36,6 +36,10 @@ run "the unsupported list" bash scripts/row-arm64-refusals.sh
 run "pipe closure" python3 scripts/pipe-closure.py --strict
 run "citations" bash scripts/row-entry-citations.sh
 run "the entry's counted numbers" python3 scripts/row-entry-numstat.py
+# The newest entry's shape and its cold-gate declaration, the two things 925's landing found missing after the code
+# gate had already passed (docs/DECISIONS.md entry 926).
+bash scripts/row-entry-structure.sh
+python3 scripts/entry-cold-gate.py
 run "the record's diff scope" python3 scripts/pre-bundle-doc-scope.py "${PRE_BUNDLE_BASE:-origin/main}"
 if [ "$failures" -ne 0 ]; then
   echo "pre-bundle: $failures check(s) failed"

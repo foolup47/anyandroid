@@ -389,6 +389,47 @@ pub fn load16s32(out: &mut Vec<u8>, dst: Reg, base: Reg, disp: i32) {
     push_modrm_disp(out, dst.0, base.0, disp);
 }
 
+/// `not dst` - REX.W F7 /2, the one's complement. The conditional-select family needs it for CSINV, and building it out of
+/// a load of -1 and an xor would need a fourth scratch register the block does not have.
+pub fn not_reg(out: &mut Vec<u8>, dst: Reg) {
+    out.push(rex(true, 0, dst.0));
+    out.push(0xf7);
+    out.push(modrm(0b11, 2, dst.0));
+}
+
+/// `neg dst` - REX.W F7 /3, the two's complement, for CSNEG.
+pub fn neg_reg(out: &mut Vec<u8>, dst: Reg) {
+    out.push(rex(true, 0, dst.0));
+    out.push(0xf7);
+    out.push(modrm(0b11, 3, dst.0));
+}
+
+/// `not dst32` - F7 /2 with a 32-bit operand size, which writes four bytes and zeroes the upper half.
+pub fn not_reg32(out: &mut Vec<u8>, dst: Reg) {
+    let mut prefix = 0x40;
+    if dst.0 & 8 != 0 {
+        prefix |= 0x01;
+    }
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0xf7);
+    out.push(modrm(0b11, 2, dst.0));
+}
+
+/// `neg dst32` - F7 /3 with a 32-bit operand size.
+pub fn neg_reg32(out: &mut Vec<u8>, dst: Reg) {
+    let mut prefix = 0x40;
+    if dst.0 & 8 != 0 {
+        prefix |= 0x01;
+    }
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0xf7);
+    out.push(modrm(0b11, 3, dst.0));
+}
+
 /// The condition codes the block builder uses, named rather than numbered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cond {

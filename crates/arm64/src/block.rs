@@ -247,6 +247,17 @@ pub const ARMS: &[&str] = &[
     "ldrsb_w",
     "ldrsh_x",
     "ldrsh_w",
+    // The conditional-select family, one row per encoding: the two operand pairs and the two second-operand forms are four
+    // encodings at each width, and S = 1 in this group is CCMP/CCMN rather than a variant of these (docs/DECISIONS.md
+    // entry 926).
+    "csel_w",
+    "csel_x",
+    "csinc_w",
+    "csinc_x",
+    "csinv_w",
+    "csinv_x",
+    "csneg_w",
+    "csneg_x",
     "subs_reg",
     "subs_imm",
     "movn_w",
@@ -469,6 +480,17 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("ldrsb_w", 0xffc0_0000, 0x39c0_0000, RN | SP_SUPPORTED),
     ("ldrsh_x", 0xffc0_0000, 0x7980_0000, RN | SP_SUPPORTED),
     ("ldrsh_w", 0xffc0_0000, 0x79c0_0000, RN | SP_SUPPORTED),
+    // The conditional-select family: 42,512 words of the pinned object over the eight encodings, and the largest uncovered
+    // family left after 925. The mask pins the opcode, S = 0 and op2, and leaves sf, op, the condition and the three
+    // registers free; S = 1 is CCMP/CCMN and stays refused (docs/DECISIONS.md entry 926).
+    ("csel_w", 0xffe0_0c00, 0x1a80_0000, RD | RN | RM | ZR_OK),
+    ("csel_x", 0xffe0_0c00, 0x9a80_0000, RD | RN | RM | ZR_OK),
+    ("csinc_w", 0xffe0_0c00, 0x1a80_0400, RD | RN | RM | ZR_OK),
+    ("csinc_x", 0xffe0_0c00, 0x9a80_0400, RD | RN | RM | ZR_OK),
+    ("csinv_w", 0xffe0_0c00, 0x5a80_0000, RD | RN | RM | ZR_OK),
+    ("csinv_x", 0xffe0_0c00, 0xda80_0000, RD | RN | RM | ZR_OK),
+    ("csneg_w", 0xffe0_0c00, 0x5a80_0400, RD | RN | RM | ZR_OK),
+    ("csneg_x", 0xffe0_0c00, 0xda80_0400, RD | RN | RM | ZR_OK),
     // The compare: Rd is XZR, which is 31, and so is Rn - the shifted-register form has no SP field at all, which is why the
     // row carries ZR_OK for Rn as well as the Rd it always meant (docs/DECISIONS.md entry 883).
     ("subs_reg", 0xff20_001f, 0xeb00_001f, RN | ZR_OK),
@@ -1338,55 +1360,101 @@ fn pack_flags(a: &mut Asm, sub: bool) {
 }
 
 /// Leave the context's NZCV predicate for `cond` in bit 0 of rax, so a single `and rax, 1; jnz` decides the branch.
-/// `cond` is the AArch64 condition code from the low four bits of a `b.cond`.
+///
+/// Every condition is derived from the four flag bits in the context, one bit at a time, rather than from the host's own
+/// flags: the host flags at this point are whatever the previous emitted instruction left, and nothing in a block
+/// guarantees them (docs/DECISIONS.md entry 926). The layout is N in bit 3, Z in bit 2, C in bit 1 and V in bit 0, which is
+/// the order the context's word is written in.
+///
+/// This function used to answer MI, PL, CS, CC, VS and VC with N ^ V, which is LT and GE: the four arithmetic conditions
+/// were right and the rest were one condition's worth of arithmetic applied to all of them, and nothing noticed because the
+/// only rows that asked were the branch rows, whose cases use EQ, NE and GT. The conditional-select family made a case
+/// translate that ends in `cinc x7, x0, mi`, and the pair row redded on it the first time it ran.
 fn cond_predicate(a: &mut Asm, cond: u32) -> Option<()> {
-    // rax = nzcv; rdx = N ^ V in bit 0.
-    emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_NZCV);
-    emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
-    emit::shr_imm(&mut a.bytes, Reg::RCX, 3);
-    emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
-    emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
-    emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
-    emit::mov_reg(&mut a.bytes, Reg::RDX, Reg::RAX); // rdx = N ^ V
-                                                     // rcx = Z in bit 0.
-    emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_NZCV);
-    emit::shr_imm(&mut a.bytes, Reg::RAX, 2);
-    emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
-    emit::mov_imm64(&mut a.bytes, Reg::RAX, 1);
-    emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RAX); // rcx = Z
-    match cond {
-        0x0 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RCX), // EQ: Z
-        0x1 => {
-            // NE: !Z
-            emit::mov_imm64(&mut a.bytes, Reg::RAX, 1);
-            emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+    /// rax = the flag bit at `shift`.
+    fn flag_bit(a: &mut Asm, shift: u8) {
+        emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_NZCV);
+        if shift > 0 {
+            emit::shr_imm(&mut a.bytes, Reg::RAX, shift);
         }
-        0x2 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // CS: C, handled below
-        0x3 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // CC
-        0x4 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // MI: N
-        0x5 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // PL
-        0x6 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // VS: V
-        0x7 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // VC
+        emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+        emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+    }
+    /// rax = !rax.
+    fn invert(a: &mut Asm) {
+        emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+        emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+    }
+    /// rax = N ^ V, in bit 0.
+    fn n_xor_v(a: &mut Asm) {
+        emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_NZCV);
+        emit::mov_reg(&mut a.bytes, Reg::RDX, Reg::RAX);
+        emit::shr_imm(&mut a.bytes, Reg::RDX, 3);
+        emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+        emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+        emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+    }
+    match cond {
+        0x0 => flag_bit(a, 2), // EQ: Z
+        0x1 => {
+            flag_bit(a, 2);
+            invert(a);
+        } // NE: !Z
+        0x2 => flag_bit(a, 1), // CS: C
+        0x3 => {
+            flag_bit(a, 1);
+            invert(a);
+        } // CC: !C
+        0x4 => flag_bit(a, 3), // MI: N
+        0x5 => {
+            flag_bit(a, 3);
+            invert(a);
+        } // PL: !N
+        0x6 => flag_bit(a, 0), // VS: V
+        0x7 => {
+            flag_bit(a, 0);
+            invert(a);
+        } // VC: !V
+        0x8 => {
+            // HI: C && !Z
+            flag_bit(a, 1);
+            emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+            flag_bit(a, 2);
+            invert(a);
+            emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        0x9 => {
+            // LS: !C || Z
+            flag_bit(a, 1);
+            invert(a);
+            emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+            flag_bit(a, 2);
+            emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
         0xa => {
             // GE: !(N ^ V)
-            emit::mov_imm64(&mut a.bytes, Reg::RAX, 1);
-            emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+            n_xor_v(a);
+            invert(a);
         }
-        0xb => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // LT: N ^ V
+        0xb => n_xor_v(a), // LT: N ^ V
         0xc => {
             // GT: !Z && !(N ^ V)
-            emit::mov_imm64(&mut a.bytes, Reg::RAX, 1);
-            emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RDX); // !(N^V)
-            emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
-            emit::xor_reg(&mut a.bytes, Reg::RDX, Reg::RCX); // !Z
-            emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+            n_xor_v(a);
+            invert(a);
+            emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+            flag_bit(a, 2);
+            invert(a);
+            emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         }
         0xd => {
             // LE: Z || (N ^ V)
-            emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
-            emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+            n_xor_v(a);
+            emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+            flag_bit(a, 2);
+            emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         }
-        _ => return None,
+        0xe => emit::mov_imm64(&mut a.bytes, Reg::RAX, 1), // AL: always
+        _ => return None,                                  // NV is not a condition to branch on
     }
     emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
     emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
@@ -2054,6 +2122,76 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
         emit::bswap32(&mut a.bytes, Reg::RAX);
         emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // The conditional-select family: sf op S 11010100 Rm cond op2 Rn Rd, with S = 0. op picks the pair - 0 is CSEL and
+    // CSINC, 1 is CSINV and CSNEG - and op2 picks within the pair whether the second operand is taken as it stands or with
+    // one added. The condition is derived from the context's NZCV by `cond_predicate` rather than read from the host's own
+    // flags, because the host flags at this point are whatever the previous emitted instruction left and nothing in a block
+    // guarantees them (docs/DECISIONS.md entry 926). S = 1 in this group is CCMP/CCMN, a conditional compare that writes
+    // flags and takes an immediate; it is a different instruction and the mask below refuses it.
+    if word & 0x7fe0_0c00 == 0x1a80_0000
+        || word & 0x7fe0_0c00 == 0x1a80_0400
+        || word & 0x7fe0_0c00 == 0x5a80_0000
+        || word & 0x7fe0_0c00 == 0x5a80_0400
+    {
+        let sf = word >> 31 & 1 == 1;
+        let op = word >> 30 & 1 == 1;
+        let op2 = word >> 10 & 1 == 1;
+        let cond = word >> 12 & 0xf;
+        let rm = (word >> 16) & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let rd = word & 0x1f;
+        a.name(match (op, op2, sf) {
+            (false, false, false) => "csel_w",
+            (false, false, true) => "csel_x",
+            (false, true, false) => "csinc_w",
+            (false, true, true) => "csinc_x",
+            (true, false, false) => "csinv_w",
+            (true, false, true) => "csinv_x",
+            (true, true, false) => "csneg_w",
+            _ => "csneg_x",
+        });
+        // The predicate first, into rdx, because `cond_predicate` clobbers rax, rcx and rdx and everything below only uses
+        // rax and rcx.
+        cond_predicate(a, cond).ok_or(unsupported)?;
+        emit::mov_reg(&mut a.bytes, Reg::RDX, Reg::RAX);
+        ld_x(a, Reg::RAX, rn);
+        ld_x(a, Reg::RCX, rm);
+        if !sf {
+            emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+            emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX);
+        }
+        // The alternative, in rcx: CSEL takes Rm, CSINC Rm + 1, CSINV ~Rm and CSNEG -Rm.
+        match (op, op2) {
+            (false, true) => emit::add_imm32(&mut a.bytes, Reg::RCX, 1),
+            (true, false) => {
+                if sf {
+                    emit::not_reg(&mut a.bytes, Reg::RCX);
+                } else {
+                    emit::not_reg32(&mut a.bytes, Reg::RCX);
+                }
+            }
+            (true, true) => {
+                if sf {
+                    emit::neg_reg(&mut a.bytes, Reg::RCX);
+                } else {
+                    emit::neg_reg32(&mut a.bytes, Reg::RCX);
+                }
+            }
+            _ => {}
+        }
+        if !sf {
+            emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX);
+        }
+        // The predicate is 1 when the condition holds, so the move happens when it is zero: the alternative replaces Rn.
+        emit::test_reg(&mut a.bytes, Reg::RDX, Reg::RDX);
+        emit::cmovcc(&mut a.bytes, 0x4, Reg::RAX, Reg::RCX);
+        if !sf {
+            emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        }
         st_x(a, rd, Reg::RAX);
         return Ok(Flow::Next);
     }
@@ -5542,6 +5680,58 @@ mod tests {
             at_zero, 0,
             "the store through SP wrote to guest address zero, so the base was read as XZR"
         );
+    }
+
+    /// The conditional-select family, run both ways with three distinct registers: `csel x0, x1, x2, eq` (0x9a820020) takes
+    /// x1 when the flags say equal and x2 when they do not, and the same for the four second-operand forms at both widths.
+    /// Three distinct values are the point: with two of the three registers equal a wrong source, a wrong transform or a
+    /// select that answered the same way every time would all pass, which is how the BSL mistake survived its first test
+    /// (docs/DECISIONS.md entries 900 and 926). The flags are written into the context directly, so the condition is
+    /// derived from NZCV rather than from whatever the host flags held when the block started.
+    #[test]
+    fn the_conditional_select_family_takes_each_operand_under_its_own_condition() {
+        // (word, expected when the condition holds, expected when it does not)
+        let cases: [(u32, u64, u64); 8] = [
+            (0x9a82_0020, 0x1111, 0x2222),                // csel  x0, x1, x2, eq
+            (0x1a82_0020, 0x1111, 0x2222),                // csel  w0, w1, w2, eq
+            (0x9a82_0420, 0x1111, 0x2223),                // csinc x0, x1, x2, eq
+            (0x1a82_0420, 0x1111, 0x2223),                // csinc w0, w1, w2, eq
+            (0xda82_0020, 0x1111, !0x2222),               // csinv x0, x1, x2, eq
+            (0x5a82_0020, 0x1111, 0x0000_0000_ffff_dddd), // csinv w0, w1, w2, eq, zero-extended
+            (0xda82_0420, 0x1111, 0xffff_ffff_ffff_ddde), // csneg x0, x1, x2, eq
+            (0x5a82_0420, 0x1111, 0x0000_0000_ffff_ddde), // csneg w0, w1, w2, eq, zero-extended
+        ];
+        for (word, when_true, when_false) in cases {
+            for (nzcv, want, label) in [
+                (0b0100u64, when_true, "equal"),
+                (0b0000, when_false, "not equal"),
+            ] {
+                let mut mem = vec![0u8; 0x4000];
+                mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+                mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
+                let mut ctx = Ctx {
+                    x: {
+                        let mut x = [0u64; 32];
+                        x[30] = TEST_STOP;
+                        x[1] = 0x1111;
+                        x[2] = 0x2222;
+                        x
+                    },
+                    nzcv,
+                    mem: std::ptr::null_mut(),
+                    ..Ctx::default()
+                };
+                ctx.mem = mem.as_mut_ptr();
+                ctx.mem_len = mem.len() as u64;
+                let block = build(&mem, CODE, 16).expect("the word is a covered form");
+                block.run(&mut ctx);
+                assert_eq!(
+                    ctx.x[0], want,
+                    "0x{word:08x} with the flags {nzcv:04b} ({label}) must leave 0x{want:x}, and it left 0x{:x}",
+                    ctx.x[0]
+                );
+            }
+        }
     }
 
     /// The byte and halfword forms of the unsigned-offset arm: `ldrb w0, [x1]` (0x39400020), `ldrsb x0, [x1]` (0x39800020)

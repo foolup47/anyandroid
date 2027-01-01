@@ -54,6 +54,8 @@ concurrency:
 # pre-bundle-check: python3 scripts/pipe-closure.py --strict
 # pre-bundle-check: bash scripts/row-entry-citations.sh
 # pre-bundle-check: python3 scripts/row-entry-numstat.py
+# pre-bundle-check: bash scripts/row-entry-structure.sh
+# pre-bundle-check: python3 scripts/entry-cold-gate.py
 
 jobs:
   linux:
