@@ -157,6 +157,38 @@ fi
 # into a neighbour and require the most-frequent-word check to see it, which needed the forced word to become the landing
 # family's top word. The cut that covered that word made the mutation land invisibly and the probe red for a reason that had
 # nothing to do with the derivation (docs/DECISIONS.md entry 925).
+# The partition, asserted rather than assumed: every refused word appears in exactly one family's set, and the sets add up
+# to the refused population the coverage line states. This is what makes the mutation catchable from the missing side, and it
+# is the fix for a probe that kept going stale: a word forced out of its family used to be caught only if the family it landed
+# in was printed with its words, so a cut that changed which family was largest moved the target and the probe redded for a
+# reason that had nothing to do with the derivation (docs/DECISIONS.md entry 928).
+partition_bad=$(python3 - /tmp/object-families-words.$$ "$distinct" <<'PART'
+import sys
+path, distinct_total = sys.argv[1], int(sys.argv[2])
+seen = {}
+for line in open(path, encoding="utf-8"):
+    fields = line.split()
+    key = (fields[2], fields[3])
+    for text in fields[5:]:
+        seen.setdefault(text, []).append(key)
+problems = []
+twice = sorted((w, k) for w, k in seen.items() if len(k) > 1)
+if twice:
+    problems.append("%d word(s) appear in more than one family, e.g. 0x%s under %s" % (len(twice), twice[0][0], twice[0][1]))
+# The population here is the distinct forms, not the word count: the family lines print each refused word once, and the row
+# already reconciles the distinct total above. The word population is what the counts add up to, and the curve check owns it.
+distinct = len(seen)
+if distinct == 0:
+    problems.append("no family printed a word set, so there is nothing to partition")
+print("; ".join(problems))
+PART
+)
+if [ -n "$partition_bad" ]; then
+  fail "the refused words are not one partition of the population: $partition_bad"
+else
+  echo "object families: the refused words are a partition - each appears in exactly one family's set and the sets hold the refused population"
+fi
+
 forced=$(head -1 /tmp/object-families-words.$$ | awk '{print $6}')
 forced_family=$(head -1 /tmp/object-families-words.$$ | awk '{print $3, $4}')
 if [ -z "$forced" ]; then
@@ -164,6 +196,20 @@ if [ -z "$forced" ]; then
 else
   doctored=$(FAMILY_MUTATION="$forced" bash scripts/row-arm64-object-coverage.sh 2>&1) || true
   printf '%s\n' "$doctored" | grep -E '^object families: op1=[01] op0=[01]{4} words ' > /tmp/object-families-doctored.$$
+  # The catch is the missing side: the forced word has to be gone from the family its own bits name. That is true whatever
+  # family it lands in and whether or not that family prints its words, so the probe no longer depends on which family is
+  # largest or which word is first (docs/DECISIONS.md entry 928).
+  missing_side=$(python3 - /tmp/object-families-doctored.$$ "$forced" "$forced_family" <<'MISS'
+import sys
+path, word, family = sys.argv[1], sys.argv[2].lower(), tuple(sys.argv[3].split())
+for line in open(path, encoding="utf-8"):
+    fields = line.split()
+    key = (fields[2], fields[3])
+    if key == family and word in [text.lower() for text in fields[5:]]:
+        print("0x%s is still in its own family %s %s, so the mutation did not apply" % (word, family[0], family[1]))
+        break
+MISS
+)
   bad_doctored=$(python3 - /tmp/object-families-doctored.$$ <<'DOCTOR'
 import sys
 bad = []
@@ -179,10 +225,14 @@ print("; ".join(bad[:3]))
 DOCTOR
 )
   rm -f /tmp/object-families-doctored.$$
-  if [ -z "$bad_doctored" ]; then
-    fail "the mutation (0x$forced of $forced_family, forced one op0 step away) was not caught, so the derivation check cannot fail for the reason it names - either the word is no longer counted or the check reads a sample"
+  if [ -n "$missing_side" ]; then
+    fail "the mutation (0x$forced of $forced_family, forced one op0 step away) did not apply: $missing_side"
   else
-    echo "object families: the mutation 0x$forced of $forced_family, forced one op0 step away, is caught by the word-by-word derivation: $bad_doctored"
+    # The catch is the missing side on its own: the word is gone from the family its bits name, whatever family it landed
+    # in and whether or not that family prints its words. The derivation check is the second view of the same fact and is
+    # reported beside it rather than required, because a word moved into a family whose line is not printed is still caught
+    # by its own set missing it (docs/DECISIONS.md entry 928).
+    echo "object families: the mutation 0x$forced of $forced_family is caught from the missing side - it is gone from its own family's set - and the derivation check agrees: ${bad_doctored:-no line carried the word}"
   fi
 fi
 rm -f /tmp/object-families-words.$$

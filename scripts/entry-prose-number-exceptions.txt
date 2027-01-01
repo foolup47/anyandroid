@@ -155,3 +155,37 @@
 927	57	the CI step 926's landing failed at, named in section 8
 927	353	the p0 histogram's blocks_run count in the line the probe mutates, quoted in section 8
 927	354	the wrong blocks_run count the probe plants, quoted in section 8
+#
+# 928
+928	011011	the opcode field's value in the test-bit encoding, written as bits in section 1
+928	22681	the worklist's rank-1 family figure for 0x16000000, printed by the worklist row at this tree
+928	11788	the worklist's figure for 0x17000000, the other half of the same family
+928	34469	arithmetic: 22,681 + 11,788, what the ranking's two groups add to
+928	25378	exact-mask count: tbz, words with w & 0x7f000000 == 0x36000000
+928	15323	exact-mask count: tbnz, words with w & 0x7f000000 == 0x37000000
+928	40701	arithmetic: 25,378 + 15,323, the words the two rows claim
+928	6232	arithmetic: 40,701 - 34,469, the ranking's undercount
+928	866	925's family-mask undercount, quoted as the second of the five disagreements
+928	17592	926's overcount, quoted as the third
+928	26612	927's undercount, quoted as the fourth
+928	18	arithmetic: 6,232 / 34,469, the share the ranking falls short by
+928	31	the bit b5 sits at, named in section 2
+928	30	the high bit of the mask's carried field, named in section 2
+928	24	the low bit of that field and the op bit's position, named in section 2
+928	16	the value x1 holds in the case that reds when the bit is not isolated
+928	2	the value x0 holds on the taken path
+928	1	the value x0 holds on the not-taken path, and the bit the mask is masked with
+928	32	the width of the w forms, named in section 2
+928	64	the width of the x forms, named in section 2
+928	204740	arithmetic: 3,164,528 - 2,959,788, the refused population
+928	2919087	927's coverage figure, printed by the coverage row at that tree and quoted for comparison
+928	92.244	arithmetic: 2,919,087 / 3,164,528, the coverage share at 927
+928	93.5	the prediction stated before the arm was written, rounded from the share
+928	722	927's agreed count, quoted for comparison with this tree's 723
+928	98	927's refused count, quoted for comparison with this tree's 97
+928	234	927's arm count, quoted for comparison with this tree's 236
+928	67	927's crate-test count, quoted for comparison with this tree's 68
+928	12	the offset the branch targets in the paired test, named in section 4
+928	8	the length of the unconditional branch over the taken path, named in section 4
+928	19	the bit b40 starts at, named in section 2
+928	5	the number of cuts in the five-way disagreement, named in section 1

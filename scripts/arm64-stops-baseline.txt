@@ -8,7 +8,6 @@ case_addp_h b5h 260 1315027970 Unsupported
 case_addv_h b5h 224 1316075522 Unsupported
 case_barrier b2 668 3365928224 Unsupported
 case_branch_call b1a 9980 3596550432 Unsupported
-case_branch_cond b1a 9928 3086483552 Unsupported
 case_cas b2 632 3366026530 Unsupported
 case_cmeq_b b5d 52 1847692290 Unsupported
 case_cmhi_s b5b 268 1856058370 Unsupported

@@ -106,6 +106,34 @@ def main():
     newest_block = text[newest.start():]
     newest_number = newest.group(1)
     checked = 0
+    # The newest entry by header index, and its own tree line, recomputed. This used to be a five-commit window: a heuristic
+    # that aged out from under the record the moment six record-only commits landed, and which then reported the miss against
+    # whichever commit had left the window rather than against the entry that was missing the line (docs/DECISIONS.md entry
+    # 928). The window is gone. What is required is that the newest entry carries the line and that the line is the recipe's.
+    newest_stated = STATED.search(newest_block)
+    if not newest_stated:
+        print(
+            "entry tree hash: entry %s carries no Executable tree: line, and the newest entry is the one that must state its "
+            "own tree" % newest_number
+        )
+        return 1
+    head = subprocess.run(["python3", "scripts/entry-tree-recipe.py", "HEAD"], capture_output=True, text=True, encoding="utf-8")
+    parts = head.stdout.split()
+    if head.returncode != 0 or len(parts) != 2:
+        print("entry tree hash: the recipe failed at HEAD: %s" % (head.stderr or head.stdout).strip()[:120])
+        return 1
+    if newest_stated.group(1) != parts[0] or str(newest_stated.group(2)) != parts[1]:
+        print(
+            "entry tree hash: entry %s states `%s` over %s files and the recipe at HEAD gives `%s` over %s files"
+            % (newest_number, newest_stated.group(1), newest_stated.group(2), parts[0], parts[1])
+        )
+        return 1
+    print(
+        "entry tree hash: entry %s states `%s` over %s files, and the recipe at HEAD gives the same value"
+        % (newest_number, parts[0], parts[1])
+    )
+    return 0
+
     for sha in commits:
         diff = subprocess.run(
             ["git", "diff", "--unified=0", sha + "^", sha, "--", "docs/DECISIONS.md"],

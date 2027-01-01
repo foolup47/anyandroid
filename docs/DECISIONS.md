@@ -45388,3 +45388,94 @@ pair_unnamed_departed 0
 pair_unnamed_joined 0
 translator_accepted 2921541
 <!-- /entry-figures -->
+
+Executable tree: `6b31fca6a6558332` over 1252 files, by the recipe at that commit, stated by entry 928 because entry
+927 did not carry it and the row that requires the newest entry to state its tree was a five-commit window when 927 landed.
+
+## 928. The test-bit family, the bit that has to be isolated, and a mutation helper that refuses a miss.
+
+**1. What the family is, and the fifth disagreement in five cuts.** The worklist ranked `0x16000000` first at 22,681 words
+over the whole group and `0x17000000` sixth at 11,788, and those two groups are one family split by the bit the mask pins -
+which is `tbnz`'s own op bit. The family is the test-bit branch: b5 011011 op imm14 Rt, `tbz` and `tbnz`, two encodings, and
+the exact-mask sum is 40,701 uncovered words - `tbz` 25,378 and `tbnz` 15,323. The ranking's two groups add to 34,469, so the
+split undercounts the pair by 6,232, 18% below the exact sum. That is the fifth disagreement in five cuts and the third in
+this direction: 922 overcounted a corpus share, 925 undercounted by 866, 926 overcounted by 17,592, 927 undercounted by
+26,612, and this one undercounts by 6,232. The ranking orders the work; the exact sum is what a cut claims.
+
+**2. The bit position is split across the two fields the mask leaves free.** Bit 31 is b5, part of the position rather than
+the width, and bit 24 is the op bit, so the row mask is `0x7f00_0000` carrying bits 30:24 and the arm reads the two free
+bits: the position is `((w >> 31) & 1) << 5 | ((w >> 19) & 0x1f)`. The target is `pc + imm14 * 4` from bits 18:5, the same
+shape as cbz, and the width follows bit 31 because that is b5 - which is why a 64-bit test reads the register at 64 bits and
+a 32-bit one at 32, zero-extending first.
+
+**3. The tested bit has to be isolated, and that is the defect this family invites.** After the shift that moves the tested
+bit to bit 0, every bit above it is still in the register, so a compare against zero answers "is the shifted value zero"
+rather than "is the tested bit set". The arm masks with 1 before the compare, and the test is built so that the difference is
+visible: four cases, `tbz` and `tbnz` at the same bit with the bit set and with it clear, and a second bit set in every case
+so the shifted value is non-zero when the tested bit is clear. Proven red with the helper: the isolation removed reds the
+translator on `0x36180061` with x1 = 16, where the wrong path leaves x0 = 1 instead of 2.
+
+**4. The two paths have to be disjoint, or the case cannot tell taken from not-taken.** The first version of the test laid
+the not-taken path immediately before the taken one, so a branch that was not taken fell through into the taken path and both
+outcomes left x0 = 2; the test passed while measuring nothing. The layout is now the branch to +12, the not-taken path, an
+unconditional `b +8` over the taken path, then the taken path and the ret. The sweep generator's carrier had the same defect
+in a different shape: a straight-line case with register 31 tests bit 0 of XZR, which is always zero, so `tbz` always branches
+and skips one instruction - case_365 ran away, and a duplicate ret that made both paths land in the same place would have
+hidden it. So the family is skipped by the straight-line sweep and its two outcomes are carried by the paired test, which
+initialises a real register and requires the path that ran to be the evidence; a safety net against a runaway is never the
+evidence.
+
+**5. What it moved.** Measured at this tree: object coverage 2,959,788 of 3,164,528, 93.530%, against 2,919,087 and 92.244% at
+927 - a delta of 40,701, exactly the uncovered exact-mask sum in section 1, and 93.5% was the prediction stated before the
+arm was written. The refused population is 204,740. The pair row 826 enumerated, 723 agreed, 97 refused, 6 both faulted, 0
+differed, against 826, 722, 98, 6, 0 - the one case that stopped being refused is `b1a case_branch_cond`, which ends in a
+`tbnz`. The arm-row 236 arms observed both ways, against 234; the crate's tests 68, against 67; the census 97 refused cases,
+agreeing with the pair row; the stops row 97 cases with 0 regressed, and its baseline was rewritten only after that line.
+
+**6. A mutation helper, because a probe that silently did not apply passes for the wrong reason.** The isolation was first
+removed by hand with a find string that no longer matched the file: the test went green and the probe was reported as proven
+until a second attempt with an assertion showed it had never been planted. `scripts/mutate-plant.py` now owns that: the find
+string has to occur exactly once, the file's sha256 is printed before and after, and a miss or an unchanged hash is a failure
+that names itself. This cut's own probe went through it - planted `132a1a5e6d92860e` to `ac0242f4e21c5897`, the test redded,
+restored to `132a1a5e6d92860e`, 68 green - and its miss case is proven too.
+
+**7. The diff, as files and line counts.** The diff is taken against 37769e6e330e35793f7ec0ba80eef7739ba2d614, which is 927 on main and the commit this cut sits on: `crates/arm64/src/block.rs` 107 added, 1 deleted; `docs/DECISIONS.md` 91 added, 0 deleted; `scripts/arm64-refusal-unnamed.txt` 0 added, 1 deleted; `scripts/arm64-sp-sweep-gen.py` 9 added, 0 deleted; `scripts/arm64-stops-baseline.txt` 0 added, 1 deleted; `scripts/entry-prose-number-exceptions.txt` 34 added, 0 deleted; `scripts/entry-tree-hash.py` 28 added, 0 deleted; `scripts/mutate-plant.py` 60 added, 0 deleted; `scripts/row-arm64-object-families.sh` 53 added, 3 deleted. That is all 9 file(s).
+
+Executable tree: `8131c2330061c927` over 1253 files, by the recipe at this commit.
+
+**What this entry does not establish.** That the test-bit family was the right next cut: the worklist ranked it first on two
+groups that are one family, and section 1 shows the split undercounting it, so the choice is the hand measurement's. That the
+64-bit form reads the register's top bit correctly in every case: the pair's cases use a value whose tested bit is bit 3, so
+b5 = 0 throughout, and a 64-bit test of a bit above 31 is exercised by the corpus rather than by this test. That a skipped
+sweep family is as good as a swept one: the field sweep never pokes this family's register position now, so a regression that
+depended on register 31 alone would be caught by the pair test only if the pair's register were 31, and it is 1.
+
+Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report; locally the code gate ran to GATEROWS rows
+with GATEFAIL failures, and what failed is named here rather than chased.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 236
+b5c_cases 66
+crate_tests_linux 68
+drift_covered 2959788
+drift_net -2454
+drift_over 8164
+drift_under 10618
+form_covered 236
+form_forms 33
+object_covered 2959788
+object_percent 93.530
+object_rows 236
+object_words 3164528
+pair_agreed 723
+pair_differed 0
+pair_enumerated 826
+pair_faulted 6
+pair_floor 4
+pair_refused 97
+pair_unnamed 97
+pair_unnamed_declared 97
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2962242
+<!-- /entry-figures -->

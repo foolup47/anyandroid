@@ -10,7 +10,6 @@
 # name in COVERED's vocabulary. The row runs the comparison on a shortened and a lengthened copy of this file as its two
 # proving cases, so both directions are shown to red rather than assumed to.
 b1a	case_branch_call	0x26fc	0xd65f0120
-b1a	case_branch_cond	0x26c8	0xb7f80060
 b1a	case_dp1src_rev	0x306c	0xdac00c22
 b1a	case_dpimm_addsub	0x590	0x917ffc64
 b1a	case_dpimm_ccmp	0x2888	0xfa420000

@@ -388,6 +388,8 @@ pub const ARMS: &[&str] = &[
     "cbnz_w",
     "cbz_x",
     "cbnz_x",
+    "tbz",
+    "tbnz",
     "ldur_x",
     "ldur_w",
     "ldur_q",
@@ -694,6 +696,11 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("cbnz_w", 0xff00_0000, 0x3500_0000, RD | ZR_OK),
     ("cbz_x", 0xff00_0000, 0xb400_0000, RD | ZR_OK),
     ("cbnz_x", 0xff00_0000, 0xb500_0000, RD | ZR_OK),
+    // The test-bit family. The mask carries bits 30:24 and leaves bit 31 free, because bit 31 is b5 - part of the bit
+    // position - and bit 24 free, because it is the op bit that separates tbz from tbnz, so one mask covers both widths
+    // and both directions and the arm reads the two free bits (docs/DECISIONS.md entry 928).
+    ("tbz", 0x7f00_0000, 0x3600_0000, RD | ZR_OK),
+    ("tbnz", 0x7f00_0000, 0x3700_0000, RD | ZR_OK),
     // The unscaled forms, one row per width, because the size field is part of the encoding and a row whose value
     // carried size bits its mask did not cover would be a row that can never match (docs/DECISIONS.md entry 676).
     ("ldur_x", 0xffe0_0c00, 0xf840_0000, RD | RN | ZR_OK),
@@ -2735,6 +2742,40 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         emit::mov_imm64(&mut a.bytes, Reg::RDX, 0);
         emit::cmp_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
         emit::setcc(&mut a.bytes, if not_zero { 0x5 } else { 0x4 }, Reg::RAX);
+        emit::movzx_byte(&mut a.bytes, Reg::RAX, Reg::RAX);
+        return Ok(Flow::Cond {
+            taken,
+            fall: pc + 4,
+        });
+    }
+
+    // tbz / tbnz: test one bit of Rt and branch on it. The encoding is b5 011011 op imm14 Rt, and the bit position is
+    // split across the two fields the mask leaves outside it - b5 at bit 31 and b40 at bits 23:19 - so the position is
+    // read from both. The target is pc + imm14*4, the same shape as cbz, and bit 31 is b5, which is why a 64-bit test
+    // reads the register at 64 bits and a 32-bit one at 32.
+    if word & 0x7e00_0000 == 0x3600_0000 {
+        let set = word & 0x0100_0000 != 0;
+        let wide = word & 0x8000_0000 != 0;
+        a.name(if set { "tbnz" } else { "tbz" });
+        let rt = word & 0x1f;
+        let bit = (((word >> 31) & 1) << 5) | ((word >> 19) & 0x1f);
+        let imm = sext(((word >> 5) & 0x3fff) as u64, 14) << 2;
+        let taken = (pc as i64).wrapping_add(imm) as u64;
+        load_gpr(a, rt); // register 31 is XZR: a bit of the zero register, tested rather than addressed
+        if wide {
+            emit::shr_imm(&mut a.bytes, Reg::RAX, bit as u8);
+        } else {
+            emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+            emit::shr_imm32(&mut a.bytes, Reg::RAX, bit as u8);
+        }
+        // The bit has to be isolated before the compare: after the shift the tested bit is bit 0 and every bit above it
+        // is still in the register, so a compare against zero would answer "is the whole shifted value zero" rather than
+        // "is the tested bit set". That is the bug the case with two set bits and one clear bit is built to catch.
+        emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+        emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+        emit::mov_imm64(&mut a.bytes, Reg::RDX, 0);
+        emit::cmp_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+        emit::setcc(&mut a.bytes, if set { 0x5 } else { 0x4 }, Reg::RAX);
         emit::movzx_byte(&mut a.bytes, Reg::RAX, Reg::RAX);
         return Ok(Flow::Cond {
             taken,
@@ -5797,6 +5838,68 @@ mod tests {
         }
     }
 
+    /// The test-bit family: `tbz` and `tbnz` on the same register and the same bit, both outcomes, with a second bit set
+    /// so a compare against the shifted value instead of the isolated bit answers wrongly. The block is `tbz x1, #3, +8`,
+    /// the not-taken path writing 1 into x0, the taken path writing 2, and a `ret`; the interpreter is the oracle and the
+    /// x0 the block leaves has to say which path ran. With x1 = 0b11000 and bit 3 the shifted value is 0b11, so an
+    /// implementation that compared the shift against zero would take the wrong path here and nowhere else
+    /// (docs/DECISIONS.md entry 928).
+    #[test]
+    fn the_test_bit_family_takes_its_branch_on_the_isolated_bit() {
+        // (word, the value moved into x1 first, expected x0). The value has a second bit set in every case, so an
+        // implementation that compared the shifted value against zero instead of the isolated bit answers wrongly on the
+        // two cases whose tested bit is clear.
+        let cases: [(u32, u32, u64); 4] = [
+            (0x3618_0061, 24, 1), // tbz  x1, #3, +12 with bit 3 set: not taken
+            (0x3618_0061, 16, 2), // tbz  x1, #3, +12 with bit 3 clear: taken
+            (0x3718_0061, 24, 2), // tbnz x1, #3, +12 with bit 3 set: taken
+            (0x3718_0061, 16, 1), // tbnz x1, #3, +12 with bit 3 clear: not taken
+        ];
+        for (word, x1, want_x0) in cases {
+            // The two paths have to be disjoint, or the fall-through runs into the taken path and both answers are 2: the
+            // first version of this test laid them out end to end and measured exactly that.
+            //   +0  movz x1, #x1        +4  the test-bit branch, target +16
+            //   +8  movz x0, #1         +12 b +8
+            //   +16 movz x0, #2         +20 ret
+            let words: [u32; 6] = [
+                0xd280_0001 | (x1 << 5),
+                word,
+                0xd280_0020,
+                0x1400_0002,
+                0xd280_0040,
+                RET_WORD,
+            ];
+            let mut code = Vec::new();
+            for one in words {
+                code.extend_from_slice(&one.to_le_bytes());
+            }
+            let (interp_mem, interp_x, interp_nzcv, _) = interpret(&code);
+            let (trans_mem, ctx, _) = translate_all(&code);
+            assert_eq!(interp_x[1], x1 as u64, "x1 was not moved into place");
+            assert_eq!(
+                ctx.x[..30],
+                interp_x[..30],
+                "0x{word:08x} with x1 = {x1:b}: the engines disagree on the registers"
+            );
+            assert_eq!(
+                ctx.nzcv, interp_nzcv as u64,
+                "0x{word:08x} with x1 = {x1:b}: the engines disagree on the flags"
+            );
+            assert_eq!(
+                interp_mem, trans_mem,
+                "0x{word:08x} with x1 = {x1:b}: the engines disagree on memory"
+            );
+            assert_eq!(
+                interp_x[0], want_x0,
+                "0x{word:08x} with x1 = {x1:b}: the interpreter took the wrong path"
+            );
+            assert_eq!(
+                ctx.x[0], want_x0,
+                "0x{word:08x} with x1 = {x1:b}: the translator took the wrong path"
+            );
+        }
+    }
+
     /// The conditional-select family, run both ways with three distinct registers: `csel x0, x1, x2, eq` (0x9a820020) takes
     /// x1 when the flags say equal and x2 when they do not, and the same for the four second-operand forms at both widths.
     /// Three distinct values are the point: with two of the three registers equal a wrong source, a wrong transform or a
@@ -5998,7 +6101,10 @@ mod tests {
                 // carrier: its immediate is zero, so the word would branch to itself and the run would never end. They carry
                 // the committed cbz-on-xzr case instead, and the word keeps that case's own offset (+8) with only the register
                 // position moved - which is the shape that caught the stack-pointer read (docs/DECISIONS.md entry 659).
-                let branch_form = matches!(*name, "cbz_w" | "cbnz_w" | "cbz_x" | "cbnz_x");
+                let branch_form = matches!(
+                    *name,
+                    "cbz_w" | "cbnz_w" | "cbz_x" | "cbnz_x" | "tbz" | "tbnz"
+                );
                 let word = if branch_form {
                     (value & !(0x1f << shift)) | (2 << 5) | (31 << shift)
                 } else {

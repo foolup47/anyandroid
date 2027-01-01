@@ -51,6 +51,15 @@ SKIP |= {"ldr_q", "ldr_d", "str_q", "str_d"}
 # `dup_d with Rd = 31` (unicorn raises UC_ERR_EXCEPTION) and the cause is not yet known, so they are skipped here rather
 # than left to red the row: a sweep that cannot run is a gap to name, not a failure to hide (docs/DECISIONS.md entry 677).
 SKIP |= {"ldur_s", "stur_s", "ldur_d", "stur_d", "dup_b", "dup_h", "dup_s", "dup_d"}
+# The test-bit family (docs/DECISIONS.md entry 928) is the second one whose two outcomes are the evidence rather than the
+# register position. A sweep case is a straight line of instructions, and `tbz` on register 31 tests bit 0 of XZR, which is
+# always zero, so the branch is always taken: the case skips one instruction and, in the first attempt at this family, ran
+# away on case_365 because the carrier's ret was not where the branch landed. So the two outcomes are carried by a pair of
+# committed cases instead - `the_test_bit_family_takes_its_branch_on_the_isolated_bit` in the crate's own tests, which
+# initialises a real register, runs the tested bit set and clear, and requires the path that ran to be the case's evidence.
+# A duplicate ret that made both paths land in the same place would be a safety net against a runaway and never the
+# evidence: if both outcomes land on the same instruction the case cannot tell taken from not-taken.
+SKIP |= {"tbz", "tbnz"}
 # Where the field is not a register at all. `adrp` has no register in bits 20:16 or 4:0 (its immediate is split across
 # both), and the load and store immediates carry their offset at 20:16.
 NOT_A_REGISTER = {
