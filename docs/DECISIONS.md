@@ -45034,3 +45034,122 @@ pair_unnamed_departed 0
 pair_unnamed_joined 0
 translator_accepted 2696235
 <!-- /entry-figures -->
+
+## 925. The byte and halfword load/store family, eight rows for one arm, and a family mask that undercounted its own family.
+
+**1. What the family is, and why it is eight rows.** The worklist ranked `0x19000000` first at 121,489 words over the whole
+group, 27.7% of the gap, and no form named it. The family is the byte and halfword forms of the unsigned-immediate
+load/store arm whose word and doubleword forms `ldr_w`, `str_w`, `ldr_x` and `str_x` already cover: the same address
+arithmetic, Xn plus imm12 scaled by the access width, with a narrower access. `opc` is the operation - 00 store, 01 load
+zero-extended, 10 load sign-extended into 64 bits, 11 load sign-extended into 32 bits - so the width and the two
+sign-extension widths are separate encodings, and the invariant `no_row_carries_a_bit_its_mask_leaves_free` makes them
+separate rows rather than one row with a mask. Eight rows: `ldrb`, `strb`, `ldrh`, `strh`, `ldrsb_x`, `ldrsb_w`, `ldrsh_x`,
+`ldrsh_w`. The arm keeps LDRSW and the vector forms out by refusing `size >= 2` with `opc >= 10` rather than by letting them
+fall into a branch that would build a general-register load for a SIMD one.
+
+**2. What the family mask got wrong, and by how much.** The prediction written before the measurement was eight rows,
+121,489 words, the four large encodings carrying 96% of it. Measured on the exact masks the rows pin, the eight hold 122,355
+words: `ldrb` 60,424, `strb` 27,422, `ldrh` 16,014, `strh` 13,795, `ldrsh_x` 3,532, `ldrsh_w` 735, `ldrsb_w` 392, `ldrsb_x`
+41. The four largest carry 117,655, 96.2%, so the shape of the prediction held and its total did not: the family mask
+undercounted its own family by 866 words, 0.7%, because it leaves bits free that an exact encoding pins. Until now the
+worklist's error had only ever been the other way - a family mask counting high, the way `add/sub` measured 6.4 times its
+form's figure - and the lesson is that it is an approximation in both directions: the number that lands is the sum over
+exact masks, and the ranking is what the family figure is for.
+
+**3. What it moved.** Measured at this tree: object coverage 2,828,851 of 3,164,528, 89.393%, against 2,706,496 and 85.526%
+at 924; the worklist's gap 323,247 against 445,602, down by 122,355, which is exactly the words the eight rows cover; the
+pair row 781 enumerated, 673 agreed, 102 refused, 6 both faulted, 0 differed, over 17 fixtures, against 757, 647, 104, 6, 0
+at 924; the census 0 translated words unmatched; the arm-row reconciliation 219 arms observed both ways, every declared arm
+observed and every observed arm declared; the crate's tests 65, against 64. The coverage delta and the exact-mask sum are
+the same number, which is the check that the rows claim what they were measured to claim and nothing else.
+
+**4. The three declared lists that went stale in the same commit, and each said so.** Covering a form is exactly the event
+that makes a hand-kept list about refusals wrong, and three lists went wrong at once: `scripts/arm64-refusal-unnamed.txt`
+named `b1a case_ldstimm_widths` (a `strh`) and `b2 case_unaligned` (a `ldrb`) as declared and not measured, which is the
+pair row's own "the list is behind the tree" check firing; `scripts/arm64-refusal-families.txt` had no family for the
+sweep's renumbered case, which the census reports as an unclassified mnemonic; and `scripts/arm64-stops-baseline.txt` had no
+line for it, which the stops row reports as a case that appeared without a baseline. All three were updated, and the stops
+baseline was rewritten only after the row itself reported 0 regressed: the rewrite accepts 140 cases that no longer stop at
+all and advances 38 offsets, which is what covering 122,355 words of a real object looks like from the baseline's side. A
+list that cannot fail is a list nobody updates, and all three failed first.
+
+**5. The test whose operands a bug cannot agree with.** Entry 923's lesson was that a misreading can propagate into both
+engines at once, so 0 differed proves nothing by itself. The new test reads one byte, 0x80, and requires `ldrb` to leave
+0x80, `ldrsb x` to leave 0xffff_ffff_ffff_ff80 and `ldrsb w` to leave 0x0000_0000_ffff_ff80 - three results from one operand,
+so a row that used the wrong width, or the right width with the wrong extension, cannot pass by agreeing with itself. The
+same test requires `strb` to write one byte and `strh` two with the neighbours intact, because the defect entry 677 fixed
+was a byte store that wrote four and a test that only checked the low byte would have passed on it. The sweep fixture was
+regenerated from the table rather than hand-edited, 484 cases over 219 forms against 468 over 211, and its golden comes from
+the oracle, so the byte and halfword cases are judged by something that is not this tree.
+
+**6. The derivation check that was a sample, and the probe that went stale the moment the cut covered its word.** The families
+row used to check one word per family: each family's most frequent word had to carry that family's op1 and op0. That is a
+sample pretending to be a partition check, and this cut made the weakness visible in the way that matters - the row's own
+mutation forced 0x39400108, the most frequent word of the largest family, one op0 step into a neighbour, and when the byte
+family landed that word was no longer refused, so the mutation moved nothing and the row reddened with "the mutation was not
+caught". The row was right and its probe was aimed at a word the cut had taken. What landed: the coverage row prints each
+family's whole word set beside its counts, and the families row derives every word in those sets from its own bits by its own
+arithmetic - op1 at bit 31, op0 at bits 28:25, read from the word, not the coverage row's key function called a second time -
+and requires each to land in the family it was printed under. 84,595 words checked, every refused word rather than 23. The
+mutation now forces the first word of the largest family's word set, not the most frequent, and any word is caught: measured,
+"0x9a000231 of op1=1 op0=1101, forced one op0 step away, is caught by the word-by-word derivation: 0x9a000231 printed under
+op1=1 op0=1110, bits say op1=1 op0=1101". The row takes 55 s, the same as before, because the words come from the pass the
+coverage row already makes.
+
+**7. The row that redded a landing on a quantity it calls a load indicator.** 924's landing gate-linux 164712680451 was red on
+one row: `row-arm64-block-micro`, sample 1, "one nop costs 82 ns per run and four nops cost 175 ns", a 2.13 ratio against a 2x
+bound on the fixed cost. The same row was green on 9V74 for 923 and on 9V45 for 757d85bb earlier that night, and 924 touches
+nothing the row measures, so the cut was not the cause and 924 stays on main. The row's own prose already said the spread is a
+load indicator; the 2x bound on the fixed cost was the one place it gated on a quantity of the same kind. What the row actually
+protects is that a nop emits no code, so the fixed cost does not grow with the instruction count, and that is checked by the
+byte count - the one-nop and four-nop blocks must emit the same number of bytes. That check stays. The ratio now prints per
+sample with both costs beside it and does not refuse, and the differential check carries a planted sample that must be
+refused: a memory block at 200 ns against a one-nop block at 300 ns is not a measurement, and the row reds if it is accepted.
+Measured on this host: three samples, fixed 66 to 79 ns per block run, incremental 1.03, 1.44 and 1.59 ns per memory-touching
+instruction, spread 1.54x, synthetic case refused. The alternative - widening the bound until it never trips - would have been
+the check that cannot fail, which is the defect this cut is about.
+
+**8. The prose-numbers row, and the oracle it had to change to.** `scripts/row-entry-prose-numbers.py` reads the newest
+entry's prose, takes every integer with no floor, and requires each to be a value in the entry's generated figures block, or a
+declared exception with an account. The first version of it searched the gate's log, and the two mutations proved that was
+the wrong oracle: 924's stale pair sentence written back in - its pre-regeneration counts where this tree prints 781 and 673 -
+passed, and the agreed count written one higher passed, because both numbers occur somewhere in a 64,660-line log as timings and counts. A
+token in a log that long is not evidence that a row printed the number for that claim. The block is 24 lines of `key value`
+that the gate recomputes through `scripts/row-entry-figures.sh`, and presence in it means something. Against the block both
+mutations red: the stale pair sentence leaves two numbers the block does not carry, and the fabricated one leaves one. The
+row's own lines are excluded from what it reads, because a failed run prints the numbers it could not find and a second run
+would read its own failures as evidence. Four things are scoped out, declared one line each in the row's `EXCLUSIONS` list with its reason, and the row prints the list with the count it removed on every run: the diff section, because `row-entry-numstat.py` recomputes every file and count in it from git number by number; the section ordinals, because the record's own numbering is not a figure about the tree; the 9xx entry numbers written bare, because they name entries; and the entry numbers a sentence names, because "entry 677 fixed it" is citing the record rather than stating a measurement. Everything else that is a figure about the tree stays in the scan, and the exceptions file carries one line per such number,
+each with its arithmetic, its place or its comparison - the exact-mask counts, the previous tree's figures,
+and the two hosts' block-micro samples. A measurement this record will quote again belongs in the block rather than in that
+file, and the block-micro samples are the next ones due there. The row runs in `scripts/record-gate.sh`, where the naming
+convention puts a record row and where the entry is final, and `row-record-gate-split.py` and `row-parity.py` both go green
+with it there.
+
+**9. The diff, as files and line counts.** The diff is taken against 072eb25646f1ebacea851f10f33769c8a69002b3, which is 924 on main and the commit this cut sits on: `crates/arm64/src/block.rs` 155 added, 32 deleted; `crates/arm64/src/emit.rs` 71 added, 0 deleted; `docs/DECISIONS.md` 119 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 1974 added, 798 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 494 added, 470 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, which git reports as `-` for both counts; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 203 added, 179 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-refusal-families.txt` 1 added, 2 deleted; `scripts/arm64-refusal-unnamed.txt` 2 added, 4 deleted; `scripts/arm64-stops-baseline.txt` 38 added, 140 deleted; `scripts/entry-prose-number-exceptions.txt` 64 added, 0 deleted; `scripts/record-gate.sh` 3 added, 0 deleted; `scripts/row-arm64-block-micro.sh` 16 added, 3 deleted; `scripts/row-arm64-object-coverage.sh` 4 added, 0 deleted; `scripts/row-arm64-object-families.sh` 59 added, 32 deleted; `scripts/row-entry-prose-numbers.py` 194 added, 0 deleted. That is all 17 file(s).
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 219
+b5c_cases 66
+crate_tests_linux 65
+drift_covered 2828851
+drift_net +10261
+drift_over 20879
+drift_under 10618
+form_covered 219
+form_forms 32
+object_covered 2828851
+object_percent 89.393
+object_rows 219
+object_words 3164528
+pair_agreed 673
+pair_differed 0
+pair_enumerated 781
+pair_faulted 6
+pair_floor 4
+pair_refused 102
+pair_unnamed 102
+pair_unnamed_declared 102
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2818590
+<!-- /entry-figures -->

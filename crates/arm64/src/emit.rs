@@ -318,6 +318,77 @@ fn push_modrm_disp(out: &mut Vec<u8>, reg: u8, base: u8, disp: i32) {
     }
 }
 
+/// `movzx dst, byte [base + disp]` - 0F B6 /r with a 64-bit destination, which is what an AArch64 `ldrb` is: one byte read
+/// and zero-extended into the whole register. A 32-bit destination would zero the upper half only because x86 does, and the
+/// 64-bit form says what the instruction means instead of relying on that.
+pub fn load8(out: &mut Vec<u8>, dst: Reg, base: Reg, disp: i32) {
+    out.push(rex(true, dst.0, base.0));
+    out.push(0x0f);
+    out.push(0xb6);
+    push_modrm_disp(out, dst.0, base.0, disp);
+}
+
+/// `movzx dst, word [base + disp]` - 0F B7 /r, the halfword form of `load8`.
+pub fn load16(out: &mut Vec<u8>, dst: Reg, base: Reg, disp: i32) {
+    out.push(rex(true, dst.0, base.0));
+    out.push(0x0f);
+    out.push(0xb7);
+    push_modrm_disp(out, dst.0, base.0, disp);
+}
+
+/// `movsx dst, byte [base + disp]` - REX.W 0F BE /r, a byte sign-extended into the whole register: AArch64's `ldrsb` with a
+/// 64-bit destination.
+pub fn load8s(out: &mut Vec<u8>, dst: Reg, base: Reg, disp: i32) {
+    out.push(rex(true, dst.0, base.0));
+    out.push(0x0f);
+    out.push(0xbe);
+    push_modrm_disp(out, dst.0, base.0, disp);
+}
+
+/// `movsx dst, word [base + disp]` - REX.W 0F BF /r, the halfword form of `load8s`.
+pub fn load16s(out: &mut Vec<u8>, dst: Reg, base: Reg, disp: i32) {
+    out.push(rex(true, dst.0, base.0));
+    out.push(0x0f);
+    out.push(0xbf);
+    push_modrm_disp(out, dst.0, base.0, disp);
+}
+
+/// `movsx dst32, byte [base + disp]` - 0F BE /r with a 32-bit destination: sign-extended to 32 bits, and the upper half of
+/// the register zeroed by the 32-bit write. That pair is AArch64's `ldrsb` with a 32-bit destination, and writing the whole
+/// 64-bit register here would leave the guest's upper half set, which is the difference between the two signed forms.
+pub fn load8s32(out: &mut Vec<u8>, dst: Reg, base: Reg, disp: i32) {
+    let mut prefix = 0x40;
+    if dst.0 & 8 != 0 {
+        prefix |= 0x04;
+    }
+    if base.0 & 8 != 0 {
+        prefix |= 0x01;
+    }
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xbe);
+    push_modrm_disp(out, dst.0, base.0, disp);
+}
+
+/// `movsx dst32, word [base + disp]` - 0F BF /r with a 32-bit destination, the halfword form of `load8s32`.
+pub fn load16s32(out: &mut Vec<u8>, dst: Reg, base: Reg, disp: i32) {
+    let mut prefix = 0x40;
+    if dst.0 & 8 != 0 {
+        prefix |= 0x04;
+    }
+    if base.0 & 8 != 0 {
+        prefix |= 0x01;
+    }
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xbf);
+    push_modrm_disp(out, dst.0, base.0, disp);
+}
+
 /// The condition codes the block builder uses, named rather than numbered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cond {

@@ -145,6 +145,10 @@ for key in sorted(family_words, key=lambda k: (-family_words[k], k)):
     print("object families: %s %d word(s), %d distinct form(s), %.3f%% of the refused words, most frequent 0x%08x (%d)"
           % (key, family_words[key], len(family_forms[key]), 100.0 * family_words[key] / refused,
              top, family_top[key][top]))
+    # The family's whole word set, so the row that checks the derivation is not reduced to sampling the most frequent word:
+    # a bucket that put one word in the wrong family is invisible to a top-word check and visible here
+    # (docs/DECISIONS.md entry 925).
+    print("object families: %s words %s" % (key, " ".join("%08x" % w for w in sorted(family_forms[key]))))
 # The curve, so the entry does not have to choose a set for the reader: words per form is the ordering, but a threshold on
 # the ratio alone puts `op1=0 op0=0000` (17 words in one form) third, so the floor is a named one and the cumulative coverage
 # is printed for each (docs/DECISIONS.md entry 718).

@@ -63,7 +63,9 @@ if [ -n "$covered" ] && [ -n "$total" ] && [ -n "$refused" ]; then
 fi
 
 # The family lines, added up here rather than trusted: every line is `<key> <n> word(s), <d> distinct form(s), <p>% ...`.
-printf '%s\n' "$clean" | grep '^object families: op1=' > /tmp/object-families-lines.$$
+printf '%s\n' "$clean" | grep -E '^object families: op1=[01] op0=[01]{4} [0-9]+ word\(s\),' > /tmp/object-families-lines.$$
+# The word sets, one line per family, kept apart from the counts so the sums above are over one line per family.
+printf '%s\n' "$clean" | grep -E '^object families: op1=[01] op0=[01]{4} words ' > /tmp/object-families-words.$$
 sum_words=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "word(s),") { total += $(i-1); break } } END { print total + 0 }' /tmp/object-families-lines.$$)
 sum_forms=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "distinct") { total += $(i-1); break } } END { print total + 0 }' /tmp/object-families-lines.$$)
 lines=$(wc -l < /tmp/object-families-lines.$$)
@@ -81,25 +83,39 @@ else
   echo "object families: the family lines hold $sum_forms distinct form(s), which is the distinct total"
 fi
 
-# The derivation, checked against the object's own bits: the most frequent word a family prints must carry that family's
-# op1 and op0. This is what a wrong bucketing cannot survive, and the sums above cannot see it.
-bad_keys=$(python3 - /tmp/object-families-lines.$$ <<'PY'
+# The derivation, checked against every word rather than a sample of one per family: each family line is followed by that
+# family's whole word set, and every word in it has to derive the family it was printed under. A bucket that put one word
+# in the wrong family is invisible to a most-frequent-word check - which is how the probe below went stale the moment this
+# cut covered the word it was aimed at - and visible here, whatever the word is and however rare (docs/DECISIONS.md
+# entry 925). The derivation is this row's own arithmetic, not the coverage row's: it reads op1 at bit 31 and op0 at bits
+# 28:25 from the word's bits, so the two sides agreeing means the object's bits say so and not that one function was called
+# twice.
+bad_words=$(python3 - /tmp/object-families-words.$$ <<'DERIVE'
 import sys
-bad = []
+bad, checked = [], 0
 for line in open(sys.argv[1], encoding="utf-8"):
     fields = line.split()
+    if len(fields) < 5 or fields[4] != "words":
+        continue
     key = (fields[2], fields[3])
-    word = int(fields[fields.index("frequent") + 1], 16)
-    derived = ("op1=%d" % ((word >> 31) & 1), "op0=%s" % format((word >> 25) & 0xF, "04b"))
-    if derived != key:
-        bad.append("%s/%s prints 0x%08x, whose bits say %s/%s" % (key[0], key[1], word, derived[0], derived[1]))
-print("; ".join(bad))
-PY
+    for text in fields[5:]:
+        word = int(text, 16)
+        derived = ("op1=%d" % ((word >> 31) & 1), "op0=%s" % format((word >> 25) & 0xF, "04b"))
+        checked += 1
+        if derived != key:
+            bad.append("0x%08x is printed under %s %s and its bits say %s %s"
+                       % (word, key[0], key[1], derived[0], derived[1]))
+print("%d|%s" % (checked, "; ".join(bad[:5])))
+DERIVE
 )
-if [ -n "$bad_keys" ]; then
-  fail "a family's most frequent word does not carry that family's bits: $bad_keys"
+checked_words=${bad_words%%|*}
+bad_words=${bad_words#*|}
+if [ -z "$checked_words" ] || [ "$checked_words" -eq 0 ]; then
+  fail "the coverage row printed no family word sets, so this row checked the derivation of no word at all"
+elif [ -n "$bad_words" ]; then
+  fail "$bad_words"
 else
-  echo "object families: every family's most frequent word carries the op1 and op0 its family name claims"
+  echo "object families: every one of the $checked_words refused word(s) derives the family it is printed under, checked word by word rather than by each family's most frequent word"
 fi
 
 # The curve: the counts and percentages printed for the three thresholds are recomputed here from the family lines and the
@@ -134,31 +150,42 @@ else
   echo "object families: the curve line's counts and percentages are the ones the family lines give"
 fi
 
-# The mutation: the largest family's most frequent word forced one op0 step away. The sums still reconcile, so the derivation
-# check is the only one that can catch it - if it does not, the check above is decoration.
-forced=$(head -1 /tmp/object-families-lines.$$ | awk '{ for (i = 1; i <= NF; i++) if ($i == "frequent") { print $(i+1); break } }')
-rm -f /tmp/object-families-lines.$$
-doctored=$(FAMILY_MUTATION="$forced" bash scripts/row-arm64-object-coverage.sh 2>&1) || true
-printf '%s\n' "$doctored" | grep '^object families: op1=' > /tmp/object-families-doctored.$$
-bad_doctored=$(python3 - /tmp/object-families-doctored.$$ <<'PY'
+# The mutation, and the probe no longer has to be aimed: every word in a family is derived, so forcing ANY word out of the
+# family its bits name is caught, whatever its count. The word is taken from the largest family's own word set - the first
+# one, not the most frequent - because that set is what the check above reads, and a word in it is by construction one this
+# run counted. What went wrong before is worth keeping: the probe used to force the most frequent word of the largest family
+# into a neighbour and require the most-frequent-word check to see it, which needed the forced word to become the landing
+# family's top word. The cut that covered that word made the mutation land invisibly and the probe red for a reason that had
+# nothing to do with the derivation (docs/DECISIONS.md entry 925).
+forced=$(head -1 /tmp/object-families-words.$$ | awk '{print $6}')
+forced_family=$(head -1 /tmp/object-families-words.$$ | awk '{print $3, $4}')
+if [ -z "$forced" ]; then
+  fail "the coverage row printed no family word set, so the mutation has nothing to force and the derivation check above is unproven"
+else
+  doctored=$(FAMILY_MUTATION="$forced" bash scripts/row-arm64-object-coverage.sh 2>&1) || true
+  printf '%s\n' "$doctored" | grep -E '^object families: op1=[01] op0=[01]{4} words ' > /tmp/object-families-doctored.$$
+  bad_doctored=$(python3 - /tmp/object-families-doctored.$$ <<'DOCTOR'
 import sys
 bad = []
 for line in open(sys.argv[1], encoding="utf-8"):
     fields = line.split()
     key = (fields[2], fields[3])
-    word = int(fields[fields.index("frequent") + 1], 16)
-    derived = ("op1=%d" % ((word >> 31) & 1), "op0=%s" % format((word >> 25) & 0xF, "04b"))
-    if derived != key:
-        bad.append("%s/%s prints 0x%08x, whose bits say %s/%s" % (key[0], key[1], word, derived[0], derived[1]))
-print("; ".join(bad))
-PY
+    for text in fields[5:]:
+        word = int(text, 16)
+        derived = ("op1=%d" % ((word >> 31) & 1), "op0=%s" % format((word >> 25) & 0xF, "04b"))
+        if derived != key:
+            bad.append("0x%08x printed under %s %s, bits say %s %s" % (word, key[0], key[1], derived[0], derived[1]))
+print("; ".join(bad[:3]))
+DOCTOR
 )
-rm -f /tmp/object-families-doctored.$$
-if [ -z "$bad_doctored" ]; then
-  fail "the mutation ($forced forced one op0 step away) was not caught, so the derivation check cannot fail for the reason it names"
-else
-  echo "object families: the mutation $forced forced into a neighbouring family is caught: $bad_doctored"
+  rm -f /tmp/object-families-doctored.$$
+  if [ -z "$bad_doctored" ]; then
+    fail "the mutation (0x$forced of $forced_family, forced one op0 step away) was not caught, so the derivation check cannot fail for the reason it names - either the word is no longer counted or the check reads a sample"
+  else
+    echo "object families: the mutation 0x$forced of $forced_family, forced one op0 step away, is caught by the word-by-word derivation: $bad_doctored"
+  fi
 fi
+rm -f /tmp/object-families-words.$$
 
 if [ "$failures" -ne 0 ]; then
   echo "object families: verdict - $failures check(s) failed"

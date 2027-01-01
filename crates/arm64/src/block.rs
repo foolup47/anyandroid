@@ -237,6 +237,16 @@ pub const ARMS: &[&str] = &[
     "str_x",
     "ldr_w",
     "str_w",
+    // The byte and halfword forms of the same unsigned-offset arm: one row per encoding, because the access width and the
+    // two sign-extension widths are different words rather than one word with a mask (docs/DECISIONS.md entry 925).
+    "strb",
+    "ldrb",
+    "strh",
+    "ldrh",
+    "ldrsb_x",
+    "ldrsb_w",
+    "ldrsh_x",
+    "ldrsh_w",
     "subs_reg",
     "subs_imm",
     "movn_w",
@@ -447,6 +457,18 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("str_x", 0xffc0_0000, 0xf900_0000, RN | SP_SUPPORTED),
     ("ldr_w", 0xffc0_0000, 0xb940_0000, RN | SP_SUPPORTED),
     ("str_w", 0xffc0_0000, 0xb900_0000, RN | SP_SUPPORTED),
+    // The byte and halfword forms of the same arm, 121,489 words of the pinned object between them, which makes them the
+    // largest uncovered family left: `ldrb`/`strb` at 60,164 and 26,825 words, `ldrh`/`strh` at 16,008 and 13,792, and the
+    // four sign-extending encodings at 4,700 together. opc 10 and opc 11 are the two signed widths, 64 and 32 bits, so they
+    // are two rows and not one (docs/DECISIONS.md entry 925).
+    ("strb", 0xffc0_0000, 0x3900_0000, RN | SP_SUPPORTED),
+    ("ldrb", 0xffc0_0000, 0x3940_0000, RN | SP_SUPPORTED),
+    ("strh", 0xffc0_0000, 0x7900_0000, RN | SP_SUPPORTED),
+    ("ldrh", 0xffc0_0000, 0x7940_0000, RN | SP_SUPPORTED),
+    ("ldrsb_x", 0xffc0_0000, 0x3980_0000, RN | SP_SUPPORTED),
+    ("ldrsb_w", 0xffc0_0000, 0x39c0_0000, RN | SP_SUPPORTED),
+    ("ldrsh_x", 0xffc0_0000, 0x7980_0000, RN | SP_SUPPORTED),
+    ("ldrsh_w", 0xffc0_0000, 0x79c0_0000, RN | SP_SUPPORTED),
     // The compare: Rd is XZR, which is 31, and so is Rn - the shifted-register form has no SP field at all, which is why the
     // row carries ZR_OK for Rn as well as the Rd it always meant (docs/DECISIONS.md entry 883).
     ("subs_reg", 0xff20_001f, 0xeb00_001f, RN | ZR_OK),
@@ -2036,45 +2058,75 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
-    // ldr/str unsigned offset, 32- and 64-bit: `ldr w` and `str w` are the forms the DES body uses for its round keys,
-    // and a 32-bit load zero-extends into the 64-bit register exactly as `mov r32, [addr]` does, so the two agree without
-    // an extra instruction.
+    // Load/store register, unsigned immediate: size 111 V=0 01 opc imm12 Rn Rt. The word and doubleword arms were here
+    // first - `ldr w` and `str w` are the forms the DES body uses for its round keys - and the byte and halfword arms are
+    // the same address arithmetic with a narrower access. `opc` is the operation: 00 store, 01 load zero-extended, 10 load
+    // sign-extended into 64 bits, 11 load sign-extended into 32 bits. The two signed widths are different encodings and a
+    // byte access is not a word access with a mask, so each is its own row, and the arm names the one it built rather than
+    // a shared name a reader could not check against the table (docs/DECISIONS.md entry 925).
     let size = (word >> 30) & 0x3;
-    let wide = match word & 0xffc0_0000 {
-        0xf940_0000 => Some((true, 8)),
-        0xf900_0000 => Some((false, 8)),
-        0xb940_0000 => Some((true, 4)),
-        0xb900_0000 => Some((false, 4)),
-        _ => None,
-    };
-    if let Some((load, scale)) = wide {
-        a.name(match (load, scale) {
-            (true, 8) => "ldr_x",
-            (false, 8) => "str_x",
-            (true, 4) => "ldr_w",
-            _ => "str_w",
-        });
-        let disp = (((word >> 10) & 0xfff) as i32) * scale;
+    let opc = (word >> 22) & 0x3;
+    if word & 0x3f00_0000 == 0x3900_0000 && !(size >= 2 && opc >= 0b10) {
+        let name = match (size, opc) {
+            (3, 0b00) => "str_x",
+            (3, 0b01) => "ldr_x",
+            (2, 0b00) => "str_w",
+            (2, 0b01) => "ldr_w",
+            (1, 0b00) => "strh",
+            (1, 0b01) => "ldrh",
+            (1, 0b10) => "ldrsh_x",
+            (1, 0b11) => "ldrsh_w",
+            (0, 0b00) => "strb",
+            (0, 0b01) => "ldrb",
+            (0, 0b10) => "ldrsb_x",
+            (0, 0b11) => "ldrsb_w",
+            _ => return Err(unsupported),
+        };
+        a.name(name);
+        let scale: u32 = 1 << size;
+        let disp = (((word >> 10) & 0xfff) as i32) * scale as i32;
         load_base(a, rn);
         if disp != 0 {
             emit::add_imm32(&mut a.bytes, Reg::RAX, disp);
         }
         guest_address(a, pc, scale as u64);
-        if load {
-            if size == 2 {
-                emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
-            } else {
-                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+        match opc {
+            0b00 => {
+                ld_x(a, Reg::RCX, rt);
+                match size {
+                    0 => emit::store8(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                    1 => emit::store16(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                    2 => emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                    _ => emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                }
+                log_store(a, Reg::RAX, scale as usize);
             }
-            st_x(a, rt, Reg::RCX);
-        } else {
-            ld_x(a, Reg::RCX, rt);
-            if size == 2 {
-                emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
-                log_store(a, Reg::RAX, 4);
-            } else {
-                emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
-                log_store(a, Reg::RAX, 8);
+            0b01 => {
+                match size {
+                    0 => emit::load8(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    1 => emit::load16(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    2 => emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    _ => emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                }
+                st_x(a, rt, Reg::RCX);
+            }
+            0b10 => {
+                match size {
+                    0 => emit::load8s(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    1 => emit::load16s(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    _ => {
+                        emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+                        emit::movsxd(&mut a.bytes, Reg::RCX, Reg::RCX);
+                    }
+                }
+                st_x(a, rt, Reg::RCX);
+            }
+            _ => {
+                match size {
+                    0 => emit::load8s32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    _ => emit::load16s32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                }
+                st_x(a, rt, Reg::RCX);
             }
         }
         return Ok(Flow::Next);
@@ -5489,6 +5541,77 @@ mod tests {
         assert_eq!(
             at_zero, 0,
             "the store through SP wrote to guest address zero, so the base was read as XZR"
+        );
+    }
+
+    /// The byte and halfword forms of the unsigned-offset arm: `ldrb w0, [x1]` (0x39400020), `ldrsb x0, [x1]` (0x39800020)
+    /// and `ldrsb w0, [x1]` (0x39c00020) read the same byte and must leave three different values, and `strb`/`strh` must
+    /// write the width they name and nothing more (docs/DECISIONS.md entry 925). The operand is 0x80, whose sign extension
+    /// differs between the two signed widths and whose zero extension differs from both, so a row that used the wrong width
+    /// or the wrong extension cannot pass by agreeing with itself - the defect entry 677 fixed was a byte store that wrote
+    /// four bytes, and a test that only checked the low byte would have passed on it.
+    #[test]
+    fn a_byte_load_extends_by_its_own_rule_and_a_byte_store_writes_one_byte() {
+        let run = |word: u32, setup: &dyn Fn(&mut [u64; 32])| -> ([u64; 32], Vec<u8>) {
+            let mut mem = vec![0u8; 0x4000];
+            mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+            mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
+            // 0x80 0xff 0x7f 0x01 at DATA, so a byte access reads 0x80 and a halfword access reads 0xff80.
+            mem[DATA as usize..DATA as usize + 4].copy_from_slice(&[0x80, 0xff, 0x7f, 0x01]);
+            let mut ctx = Ctx {
+                x: {
+                    let mut x = [0u64; 32];
+                    x[30] = TEST_STOP;
+                    x[1] = DATA;
+                    setup(&mut x);
+                    x
+                },
+                nzcv: 0,
+                mem: std::ptr::null_mut(),
+                ..Ctx::default()
+            };
+            ctx.mem = mem.as_mut_ptr();
+            ctx.mem_len = mem.len() as u64;
+            let block = build(&mem, CODE, 16).expect("the word is a covered form");
+            block.run(&mut ctx);
+            let x = ctx.x;
+            (x, mem[DATA as usize..DATA as usize + 4].to_vec())
+        };
+        let (x, _) = run(0x3940_0020, &|_| {});
+        assert_eq!(x[0], 0x80, "ldrb must zero-extend the byte it read");
+        let (x, _) = run(0x3980_0020, &|_| {});
+        assert_eq!(
+            x[0], 0xffff_ffff_ffff_ff80,
+            "ldrsb into a 64-bit register must sign-extend to 64 bits"
+        );
+        let (x, _) = run(0x39c0_0020, &|_| {});
+        assert_eq!(
+            x[0], 0x0000_0000_ffff_ff80,
+            "ldrsb into a 32-bit register must sign-extend to 32 bits and zero the upper half"
+        );
+        let (x, _) = run(0x7940_0020, &|_| {});
+        assert_eq!(x[0], 0xff80, "ldrh must zero-extend the halfword it read");
+        let (x, _) = run(0x7980_0020, &|_| {});
+        assert_eq!(
+            x[0], 0xffff_ffff_ffff_ff80,
+            "ldrsh into a 64-bit register must sign-extend to 64 bits"
+        );
+        let (x, _) = run(0x79c0_0020, &|_| {});
+        assert_eq!(
+            x[0], 0x0000_0000_ffff_ff80,
+            "ldrsh into a 32-bit register must sign-extend to 32 bits"
+        );
+        let (_, mem) = run(0x3900_0022, &|x| x[2] = 0x1234_5678);
+        assert_eq!(
+            mem,
+            vec![0x78, 0xff, 0x7f, 0x01],
+            "strb must write one byte and leave its neighbours"
+        );
+        let (_, mem) = run(0x7900_0022, &|x| x[2] = 0x1234_5678);
+        assert_eq!(
+            mem,
+            vec![0x78, 0x56, 0x7f, 0x01],
+            "strh must write two bytes and leave the third"
         );
     }
 

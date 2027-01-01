@@ -1,0 +1,64 @@
+# Numbers an entry's prose states that its figures block does not carry, keyed to the entry and the whole number, each with
+# the account that produces it: the arithmetic, the place it is a figure in, or the prediction it compares against
+# (docs/DECISIONS.md entry 925). A number may not be excused by being listed, and a measurement this record will quote again
+# belongs in the block rather than here.
+#
+# 925
+925	00	the opc field's value 00, the store form, named by the encoding in section 1
+925	01	the opc field's value 01, the load zero-extended form, named by the encoding in section 1
+925	10	the opc field's value 10, the load sign-extended into 64 bits form, named by the encoding in section 1
+925	11	the opc field's value 11, the load sign-extended into 32 bits form, named by the encoding in section 1
+925	1	the op1 field value of the family the mutation names, quoted from the families row's own line
+925	2	the size the arm refuses above, `size >= 2`, the boundary that keeps LDRSW and the vector forms out
+925	25	the low bit of op0's field, `bits 28:25`, the position section 6 derives every word from
+925	28	the high bit of op0's field, `bits 28:25`, the position section 6 derives every word from
+925	31	bit 31, where op1 is read, the position section 6 derives every word from
+925	1101	the op0 value of the family the mutation forces a word out of, quoted from the families row's own line
+925	1110	the op0 value of the family that word lands in, quoted from the families row's own line
+925	27.7	the share of the gap the family held before this cut: 121,489 words of the worklist's gap at 072eb256
+925	121489	the family mask 0x9f200000's own count over the pinned object at 072eb256, measured before this cut
+925	122355	arithmetic: the sum of the eight exact-mask counts, and the difference between this tree's coverage 2,828,851 and 924's 2,706,496
+925	60424	exact-mask count: words with w & 0xffc00000 == 0x39400000 in the pinned object, the ldrb encoding
+925	27422	exact-mask count: words with w & 0xffc00000 == 0x39000000 in the pinned object, the strb encoding
+925	16014	exact-mask count: words with w & 0xffc00000 == 0x79400000 in the pinned object, the ldrh encoding
+925	13795	exact-mask count: words with w & 0xffc00000 == 0x79000000 in the pinned object, the strh encoding
+925	3532	exact-mask count: words with w & 0xffc00000 == 0x79c00000 in the pinned object, the ldrsh 64-bit encoding
+925	735	exact-mask count: words with w & 0xffc00000 == 0x79800000 in the pinned object, the ldrsh 32-bit encoding
+925	392	exact-mask count: words with w & 0xffc00000 == 0x39c00000 in the pinned object, the ldrsb 32-bit encoding
+925	41	exact-mask count: words with w & 0xffc00000 == 0x39800000 in the pinned object, the ldrsb 64-bit encoding
+925	117655	arithmetic: 60,424 + 27,422 + 16,014 + 13,795, the four largest exact masks
+925	96	arithmetic: 117,655 / 122,355, the four largest masks' share of the family, carried to one decimal place
+925	96.2	arithmetic: 117,655 / 122,355, the four largest masks' share of the family
+925	866	arithmetic: 122,355 - 121,489, the family mask's undercount of its own family
+925	0.7	arithmetic: (122,355 - 121,489) / 121,489, the undercount as a share of the mask's own figure
+925	2706496	the coverage figure at 072eb256, printed by the coverage row at that tree and quoted here for comparison
+925	85.526	arithmetic: 2,706,496 / 3,164,528, the coverage share at 072eb256
+925	445602	the worklist's gap at 072eb256, printed by the worklist row at that tree and quoted here for comparison
+925	323247	arithmetic: 445,602 - 122,355, this tree's gap
+925	757	924's pair enumeration at 072eb256, the figure the stale sentence in section 8 replaces
+925	647	924's agreed count at 072eb256, the figure the stale sentence in section 8 replaces
+925	104	924's refused count at 072eb256, quoted for comparison with this tree's 102
+925	64660	the line count of this tree's concatenated gate log, measured with wc -l over the three chunk logs
+925	84595	the families row's own count of refused words derived word by word, printed on its line
+925	23	the number of families the coverage row prints, the count the old check sampled once per family
+925	55	the families row's own elapsed seconds on this host, printed on its last line
+925	17	the pair row's fixture count, printed as "17 fixture(s) with a case corpus"
+925	484	the regenerated sweep's case count, printed by the sweep generator as "generated 484 case(s)"
+925	468	the sweep's case count at 072eb256, 484 minus the sixteen cases the eight new rows generated
+925	211	the sweep's form count at 072eb256, printed by the generator at that tree
+925	6.4	the ratio entry 922 measured for add/sub over its form's figure, quoted as the other direction of the family mask's error
+925	164712680451	the identifier of 924's landing gate-linux run, from the workflow's own run list
+925	82	block-micro sample 1's one-nop cost on the host that redded 924's landing, from that run's log line
+925	175	block-micro sample 1's four-nop cost on that host, from the same line
+925	2.13	arithmetic: 175 / 82, the ratio that line redded on against the 2x bound
+925	79	block-micro's fixed cost per block run on this host, the top of the three samples' 66 to 79 ns
+925	1.03	block-micro sample 1's incremental cost on this host, from its own line
+925	1.44	block-micro sample 2's incremental cost on this host, from its own line
+925	1.59	block-micro sample 3's incremental cost on this host, from its own line
+925	200	the planted sample's memory-block cost, the figure the differential check must refuse against the one-nop block's 300
+925	300	the planted sample's one-nop cost, the figure the differential check must refuse against 200
+925	140	the cases the rewritten stops baseline accepts that no longer stop at all, from the baseline's own diff
+925	38	the offsets the rewritten stops baseline advances, from the baseline's own diff
+925	64	924's crate-test count at 072eb256, quoted for comparison with this tree's 65
+925	24	the figures block's line count at this tree, printed by entry-figures.py beside the block it generates
+
