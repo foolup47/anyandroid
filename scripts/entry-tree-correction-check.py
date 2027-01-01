@@ -59,10 +59,21 @@ def main(argv) -> int:
             print("entry tree corrections: FAILED: the pair %s->%s is anchored to %s, which is not in this repository" % (old, new, sha[:9]))
             failures += 1
             continue
+        # Two different causes, and the message names the one that happened: a missing `origin/main` ref is not the same
+        # defect as a commit that exists locally but was never pushed, and the first version of this line reported both as
+        # "not a pushed commit", which sent a reader looking for a rebase when the clone had no origin at all
+        # (docs/DECISIONS.md entry 923).
+        if git("rev-parse", "--verify", "--quiet", "origin/main").returncode != 0:
+            print(
+                "entry tree corrections: FAILED: the pair %s->%s is anchored to %s, and this clone has no origin/main ref to "
+                "check it against, so the anchor cannot be resolved here" % (old, new, sha[:9])
+            )
+            failures += 1
+            continue
         if git("merge-base", "--is-ancestor", sha, "origin/main").returncode != 0:
             print(
-                "entry tree corrections: FAILED: the pair %s->%s is anchored to %s, which is not a pushed commit, so a reader "
-                "cannot resolve it" % (old, new, sha[:9])
+                "entry tree corrections: FAILED: the pair %s->%s is anchored to %s, which is not an ancestor of origin/main, "
+                "so a reader cannot resolve it" % (old, new, sha[:9])
             )
             failures += 1
             continue

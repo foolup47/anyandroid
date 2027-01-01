@@ -33,16 +33,20 @@ FORM = 0xFFE0_FC00  # Rd 0-4, Rn 5-9 and Rm 16-20 free
 # corpus represents with one encoding is counted at that encoding's share, while a family mask counts every word of the
 # family whatever encoding it uses (docs/DECISIONS.md entry 922). Each entry is (name, mask, value) and the mask pins the
 # bits that make it that family: sf, the opcode field, and the bit that separates an immediate operand from a register one.
-FAMILIES = [
-    # sf = 0, opcode 01011, bit 21 = 0: add/sub shifted-register at 32 bits, both opcodes, both flag settings, all four
-    # shift types and all 64 shift amounts. `neg w` is this family with Rn = 31 and op = 1.
-    ("shifted-register add/sub 32-bit (with neg)", 0x9F20_0000, 0x0B00_0000),
-    # sf = 1, opcode 11011, bits 23:21 = 000, bit 15 free: madd and msub at 64 bits, which is the pair the multiply-add
-    # and multiply-subtract rows translate. Bits 23:21 are in the mask and not just bit 15, because the same opcode with
-    # 23:21 = 010 is smulh and 001 is smaddl - a mask that freed those bits would count the long-multiply forms as this
-    # family, and the object does carry them (docs/DECISIONS.md entry 922).
-    ("multiply-add/subtract 64-bit (madd, msub)", 0x9FE0_0000, 0x9B00_0000),
-]
+FAMILY_MASK = 0x9F20_0000
+
+
+def family_of(word: int) -> int:
+    """The instruction group a word belongs to: sf, the opcode field at bits 28:24 and bit 21.
+
+    A form frees the registers and pins everything else, so a family the corpus represents with one encoding is counted at
+    that encoding's share. This frees the operand size and the immediate fields as well, which is what turns the ranking
+    from a list of lower bounds into a ranking: add/sub measured 6.4 times its form's figure and the immediate bitfield
+    family 11.8 times, and both were understated by an order of magnitude until the group was counted
+    (docs/DECISIONS.md entry 923).
+    """
+    return word & FAMILY_MASK
+
 
 
 def covered():
@@ -104,12 +108,9 @@ def main() -> int:
             if (word & mask) in values:
                 claimed = True
                 break
-        for name, mask, value in FAMILIES:
-            if word & mask == value:
-                family_total[name] += count
-                if not claimed:
-                    per_family[name] += count
-                break
+        family_total[family_of(word)] += count
+        if not claimed:
+            per_family[family_of(word)] += count
         if not claimed:
             unclaimed += 1 * count
             key = word & FORM
@@ -133,13 +134,49 @@ def main() -> int:
     # encoding is counted at that encoding's share and every form figure above is a lower bound.
     print("object worklist: every form figure above is a lower bound - the form mask frees the register fields only, so a form "
           "the corpus represents with one encoding is counted at that encoding's share")
-    # The families this cut is about, measured over the whole family rather than at the encodings the corpus happens to
-    # name. This is the figure that says whether a family is worth a cut, and it is the figure the form table above cannot
-    # give: the form the corpus offers is one encoding of the family, so the form's count is a floor on the family's share
-    # while a family mask frees every field of the encoding and so counts the family exactly (docs/DECISIONS.md entry 922).
-    for name, _mask, _value in FAMILIES:
-        print("object worklist: family \"%s\": %d word(s) in the object, %d claimed by no COVERED row, %.2f%% of the object"
-              % (name, family_total[name], per_family[name], 100.0 * family_total[name] / total))
+    # Every family the refusals name, measured over the whole group rather than at the encodings the corpus happens to
+    # name, and ordered by what it is worth. The form figure beside each family is the sum of its forms' own counts, so the
+    # two can be compared: a family worth more than twice its forms' sum is one the corpus represents with a handful of
+    # encodings, and the ordering by forms has been understating it (docs/DECISIONS.md entry 923).
+    fam_words = collections.Counter()
+    for word, count in words:
+        fam_words[family_of(word)] += count
+    forms_by_family = collections.Counter()
+    for key, n in per_form.items():
+        forms_by_family[family_of(forms[key])] += n
+    ranked = sorted(per_family, key=lambda k: (-per_family[k], k))
+    print("object worklist: the %d family(ies) the refusals name, ordered by the words they would claim" % len(ranked))
+    moved = 0
+    for key in ranked:
+        by_forms = forms_by_family.get(key, 0)
+        family = per_family[key]
+        if by_forms and family > 2 * by_forms:
+            moved += 1
+        print("object worklist: family 0x%08x  %7d word(s) over the whole group, %6d by its forms (%s), %.2f%% of the object"
+              % (key, family, by_forms, ("%.1fx" % (family / by_forms)) if by_forms else "none", 100.0 * family / total))
+    print("object worklist: %d of %d family(ies) are worth more than twice what their forms measure" % (moved, len(ranked)))
+    # How concentrated the part no case names is, which is the question that decides whether a corpus is worth building:
+    # if it sits in a handful of groups, the next cuts are those groups and the corpus can wait; if it is spread thin, no
+    # sequence of cuts reaches it and the corpus is the only instrument. Measured over the whole object, in the same pass
+    # as everything above, so the numbers are the row's rather than a separate run's (docs/DECISIONS.md entry 923).
+    unnamed_by_family = collections.Counter()
+    unnamed = unclaimed - covered_by_refusals
+    for word, count in words:
+        if any((word & mask) in values for mask, values in masks):
+            continue
+        if (word & FORM) in forms:
+            continue
+        unnamed_by_family[family_of(word)] += count
+    top_groups = [key for key, _ in sorted(fam_words.items(), key=lambda kv: (-kv[1], kv[0]))[:10]]
+    in_top = sum(unnamed_by_family[key] for key in top_groups)
+    biggest = max(unnamed_by_family, key=lambda k: (unnamed_by_family[k], -k))
+    spread = len([k for k, n in unnamed_by_family.items() if n])
+    print("object worklist: of the %d word(s) no case names, %d sit in the ten largest group(s) (%.1f%% of them), and %d "
+          "sit in 0x%08x alone (%.1f%%)" % (unnamed, in_top, 100.0 * in_top / unnamed, unnamed_by_family[biggest],
+                                             biggest, 100.0 * unnamed_by_family[biggest] / unnamed))
+    in_top_carrying = len([key for key in top_groups if unnamed_by_family[key]])
+    print("object worklist: the other %d (%.1f%%) are spread across %d group(s) that carry unnamed words"
+          % (unnamed - in_top, 100.0 * (unnamed - in_top) / unnamed, spread - in_top_carrying))
     return 0
 
 

@@ -263,6 +263,28 @@ pub const ARMS: &[&str] = &[
     "lsr_imm_w",
     "lsl_imm",
     "lsl_imm_w",
+    "ubfm",
+    "ubfm_w",
+    "sbfm",
+    "sbfm_w",
+    "bfm",
+    "bfm_w",
+    "and_v",
+    "and_8b",
+    "bic_v",
+    "bic_8b",
+    "orr_v",
+    "orr_8b",
+    "orn_v",
+    "orn_8b",
+    "eor_v",
+    "eor_8b",
+    "bsl_v",
+    "bsl_8b",
+    "bit_v",
+    "bit_8b",
+    "bif_v",
+    "bif_8b",
     "ldr_reg_lsl",
     "ldr_reg_lsl_s",
     "ldr_reg_uxtw",
@@ -451,7 +473,33 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("lsr_imm", 0xffc0_fc00, 0xd340_fc00, RN | ZR_OK),
     ("lsr_imm_w", 0xffc0_fc00, 0x5300_7c00, RN | ZR_OK),
     ("lsl_imm", 0xffff_fc00, 0xd370_bc00, RN | ZR_OK),
+    ("and_v", 0x7fe0_fc00, 0x4e20_1c00, 0),
+    ("and_8b", 0x7fe0_fc00, 0x0e20_1c00, 0),
+    ("bic_v", 0x7fe0_fc00, 0x4e60_1c00, 0),
+    ("bic_8b", 0x7fe0_fc00, 0x0e60_1c00, 0),
+    ("orr_v", 0x7fe0_fc00, 0x4ea0_1c00, 0),
+    ("orr_8b", 0x7fe0_fc00, 0x0ea0_1c00, 0),
+    ("orn_v", 0x7fe0_fc00, 0x4ee0_1c00, 0),
+    ("orn_8b", 0x7fe0_fc00, 0x0ee0_1c00, 0),
+    ("eor_v", 0x7fe0_fc00, 0x6e20_1c00, 0),
+    ("eor_8b", 0x7fe0_fc00, 0x2e20_1c00, 0),
+    ("bsl_v", 0x7fe0_fc00, 0x6e60_1c00, 0),
+    ("bsl_8b", 0x7fe0_fc00, 0x2e60_1c00, 0),
+    ("bit_v", 0x7fe0_fc00, 0x6ea0_1c00, 0),
+    ("bit_8b", 0x7fe0_fc00, 0x2ea0_1c00, 0),
+    ("bif_v", 0x7fe0_fc00, 0x6ee0_1c00, 0),
+    ("bif_8b", 0x7fe0_fc00, 0x2ee0_1c00, 0),
     ("lsl_imm_w", 0xffff_fc00, 0x5310_3c00, RN | ZR_OK),
+    // The rest of the immediate-bitfield family (docs/DECISIONS.md entry 923): sf and opc pinned, N = sf pinned by the
+    // value, immr and imms free because every pair of them is a different operation of the same instruction. They come
+    // after `lsr` and `lsl` because those are this family with immr and imms pinned: the table is read in order, so a
+    // general row above a specific one names the specific row's own sample as its own, which the crate test refuses.
+    ("ubfm", 0xffc0_0000, 0xd340_0000, RN | ZR_OK),
+    ("ubfm_w", 0xffc0_0000, 0x5300_0000, RN | ZR_OK),
+    ("sbfm", 0xffc0_0000, 0x9340_0000, RN | ZR_OK),
+    ("sbfm_w", 0xffc0_0000, 0x1300_0000, RN | ZR_OK),
+    ("bfm", 0xffc0_0000, 0xb340_0000, RN | ZR_OK),
+    ("bfm_w", 0xffc0_0000, 0x3300_0000, RN | ZR_OK),
     // The register-offset loads and stores, enumerated: the arm accepts two options (LSL, 011, and UXTW, 010, which
     // zero-extends the index) and both values of S, for each width and each direction, so the family is sixteen
     // encodings and gets sixteen rows. The mask pins the form's bits, the option and S, and leaves the registers free.
@@ -1994,7 +2042,11 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // lsr immediate, 32- and 64-bit: UBFM whose imms is the top bit of the width, which is how the body's 46 shifts are
     // encoded. `immr` carries the shift and `imms` is 63 for 64-bit and 31 for 32-bit; a UBFM with any other imms is a
     // different bitfield operation and is refused rather than approximated.
-    if word & 0xff80_0000 == 0xd300_0000 || word & 0xff80_0000 == 0x5300_0000 {
+    // The whole immediate-bitfield family: sf, opc, 100110, N = sf, immr, imms. opc 10 is UBFM and 00 is SBFM,
+    // and the mask leaves both free because the shift aliases and the extract and insert aliases are the same
+    // instruction with different fields (docs/DECISIONS.md entries 909 and 923). opc 01 is BFM, which preserves the
+    // destination's other bits and is a different job, so it is refused below.
+    if word & 0x1f80_0000 == 0x1300_0000 {
         let wide = word & 0x8000_0000 != 0;
         // N (bit 22) has to agree with sf, and neither the mask above nor the fields below notice when it does not: a
         // 64-bit word with N clear is not a bitfield at all, and accepting it would translate an encoding the interpreter
@@ -2010,8 +2062,12 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         // 0x53017feb, four occurrences in the object (docs/DECISIONS.md entry 677).
         let immr = (word >> 16) & 0x3f;
         let imms = (word >> 10) & 0x3f;
+        // opc 10 is UBFM and 00 is SBFM. The two shift aliases below are UBFM's, and ASR is SBFM with the same
+        // fields as LSR: without this, `asr w5, w0, #7` took the logical-shift path and lost its sign extension,
+        // which the pair caught as one lane (docs/DECISIONS.md entry 923).
+        let opc = (word >> 29) & 3;
         let top = if wide { 63 } else { 31 };
-        if imms == top && immr <= top {
+        if opc == 2 && imms == top && immr <= top {
             a.name(if wide { "lsr_imm" } else { "lsr_imm_w" });
             ld_x(a, Reg::RAX, rn);
             if immr != 0 {
@@ -2027,7 +2083,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         // holds at 32 bits and not at 64 - `lsl x9, x9, #16` is immr 48 and imms 47 - so the W form was accepted and the
         // X form refused, and the case that proved it agreed only because a refused instruction stops the case
         // (docs/DECISIONS.md entry 909).
-        if imms < top && immr == imms + 1 {
+        if opc == 2 && imms < top && immr == imms + 1 {
             a.name(if wide { "lsl_imm" } else { "lsl_imm_w" });
             let shift = top - imms;
             ld_x(a, Reg::RAX, rn);
@@ -2039,7 +2095,146 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             st_x(a, rd, Reg::RAX);
             return Ok(Flow::Next);
         }
-        return Err(unsupported);
+        // Every other pair of fields is the extract form (immr <= imms, the field lands at bit 0) or the insert form
+        // (immr > imms, the low imms+1 bits land at width-immr), and SBFM is the same shape with the field sign extended
+        // before it is placed. The x86 has no bitfield instruction, so each is a shift, a mask and for SBFM a pair of
+        // shifts; the mask is exact because the field is a contiguous run of bits (docs/DECISIONS.md entry 923).
+        if opc == 1 {
+            // BFM: the field is inserted into the destination and every other bit of the destination is kept, which is
+            // what BFI and BFXIL are. 1,661 words of the pinned object use it, so it is part of this family rather than a
+            // neighbour: the same fields, a third merge step (docs/DECISIONS.md entry 923).
+            let width: u32 = if wide { 64 } else { 32 };
+            let extract = imms >= immr;
+            let len: u32 = if extract { imms - immr + 1 } else { imms + 1 };
+            let shift: u32 = if extract { 0 } else { width - immr };
+            a.name(if wide { "bfm" } else { "bfm_w" });
+            ld_x(a, Reg::RAX, rn);
+            ld_x(a, Reg::RCX, rd);
+            if !wide {
+                emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+                emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX);
+            }
+            // The extract form (BFXIL) takes the field from immr first: masking without shifting kept the source's low bits
+            // and produced 0xef where the interpreter had 0xde, which is the pair catching a merge built on the wrong
+            // window (docs/DECISIONS.md entry 923).
+            if extract && immr != 0 {
+                if wide {
+                    emit::shr_imm(&mut a.bytes, Reg::RAX, immr as u8);
+                } else {
+                    emit::shr_imm32(&mut a.bytes, Reg::RAX, immr as u8);
+                }
+            }
+            let field_mask: u64 = if len >= 64 {
+                u64::MAX
+            } else {
+                (1u64 << len) - 1
+            };
+            emit::mov_imm64(&mut a.bytes, Reg::RDX, field_mask);
+            emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+            if shift != 0 {
+                if wide {
+                    emit::shl_imm(&mut a.bytes, Reg::RAX, shift as u8);
+                } else {
+                    emit::shl_imm32(&mut a.bytes, Reg::RAX, shift as u8);
+                }
+            }
+            // The placed mask, and its complement on the destination.
+            let placed: u64 = if shift >= 64 { 0 } else { field_mask << shift };
+            emit::mov_imm64(&mut a.bytes, Reg::RDX, placed);
+            emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+            emit::mov_imm64(&mut a.bytes, Reg::RDX, !placed);
+            emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+            emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            if !wide {
+                emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+            }
+            st_x(a, rd, Reg::RAX);
+            return Ok(Flow::Next);
+        }
+        if opc != 0 && opc != 2 {
+            return Err(unsupported);
+        }
+        let signed = opc == 0;
+        let width: u32 = if wide { 64 } else { 32 };
+        let extract = imms >= immr;
+        let len: u32 = if extract { imms - immr + 1 } else { imms + 1 };
+        a.name(match (signed, wide) {
+            (false, true) => "ubfm",
+            (false, false) => "ubfm_w",
+            (true, true) => "sbfm",
+            (true, false) => "sbfm_w",
+        });
+        ld_x(a, Reg::RAX, rn);
+        // A 32-bit operation reads and writes only the low half, so the source is narrowed before anything shifts it.
+        if !wide {
+            emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        }
+        if extract {
+            if immr != 0 {
+                if wide {
+                    emit::shr_imm(&mut a.bytes, Reg::RAX, immr as u8);
+                } else {
+                    emit::shr_imm32(&mut a.bytes, Reg::RAX, immr as u8);
+                }
+            }
+        } else {
+            // The insert form keeps the low imms+1 bits and moves them up; the bits that leave the top are dropped, which
+            // is what a shift of the width does.
+            if signed && imms + 1 < width {
+                let up = width - imms - 1;
+                if wide {
+                    emit::shl_imm(&mut a.bytes, Reg::RAX, up as u8);
+                    emit::sar_imm(&mut a.bytes, Reg::RAX, up as u8);
+                } else {
+                    emit::shl_imm32(&mut a.bytes, Reg::RAX, up as u8);
+                    emit::sar_imm32(&mut a.bytes, Reg::RAX, up as u8);
+                }
+            }
+            // The source is masked to the field before it is moved up: the shift drops the bits that leave the top, but
+            // every bit of the source below that lands inside the field's new place, which is the difference between
+            // UBFIZ and a plain shift (docs/DECISIONS.md entry 923).
+            if !signed && len < width {
+                let mask: u64 = (1u64 << len) - 1;
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, mask);
+                emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            }
+            let shift = (width - immr) as u8;
+            if wide {
+                emit::shl_imm(&mut a.bytes, Reg::RAX, shift);
+            } else {
+                emit::shl_imm32(&mut a.bytes, Reg::RAX, shift);
+            }
+            st_x(a, rd, Reg::RAX);
+            return Ok(Flow::Next);
+        }
+        if signed {
+            let up = width - len;
+            if up != 0 {
+                if wide {
+                    emit::shl_imm(&mut a.bytes, Reg::RAX, up as u8);
+                    emit::sar_imm(&mut a.bytes, Reg::RAX, up as u8);
+                } else {
+                    emit::shl_imm32(&mut a.bytes, Reg::RAX, up as u8);
+                    emit::sar_imm32(&mut a.bytes, Reg::RAX, up as u8);
+                }
+            }
+            if !wide {
+                // The field is sign extended within 32 bits and the write is 32 bits, which zeroes the upper half: a
+                // sign-extending move to 64 would leave the upper half set, and the pair caught exactly that
+                // (docs/DECISIONS.md entry 923).
+                emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+            }
+        } else if len < width {
+            let mask: u64 = if len >= 64 {
+                u64::MAX
+            } else {
+                (1u64 << len) - 1
+            };
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, mask);
+            emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
     }
 
     // ldr/str register offset, 32- and 64-bit. The body's 48 are all `uxtw` with the scale set - the S-box loads read a
@@ -3414,6 +3609,113 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             emit::pcmpgtb(&mut a.bytes, 0, 1);
         }
         emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
+        return Ok(Flow::Next);
+    }
+
+    // The three-same logical group (docs/DECISIONS.md entry 923): AND, BIC, ORR, ORN, EOR, BSL, BIT and BIF at every
+    // element size. The operation is on the whole register, so the size field changes nothing about the bytes; only the
+    // Q=0 forms' zeroing of the upper half, which every vector write does, depends on Q. The select three read the
+    // destination as their mask, which is why they load it rather than starting from Vn.
+    // Bits 13:10 are 0111 in every form of this group, and pinning only bits 12:10 accepted `umov` and the widening
+    // ops, whose bit 13 is set (docs/DECISIONS.md entry 923). Bit 21 is the group's own bit and must be *set*: the first
+    // version of this arm wrote the value without it, so the arm claimed `ins` (general), whose bit 21 is clear and whose
+    // other fields sit where this group's do, and the pair reported two `movins` cases differing. Bits 15:14 must be clear
+    // too: `mul` sits at 10 there with the same bits 23:22 and was translated as `and` until the mask covered them.
+    if word & 0x1f20_fc00 == 0x0e20_1c00 {
+        let q = (word >> 30) & 1 == 1;
+        let u = (word >> 29) & 1 == 1;
+        // The four operations of the group are bits 23:22, which is the field the template calls size: llvm-mc
+        // prints `and`/`bic`/`orr`/`orn` at 00/01/10/11 there with bits 15:11 fixed at 00011. Reading the opcode
+        // from bits 15:14 gave zero for all eight forms and translated `bic` as `and`.
+        let opc = (word >> 22) & 3;
+        let rm = (word >> 16) & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let rd = word & 0x1f;
+        a.name(match (u, opc, q) {
+            (false, 0, true) => "and_v",
+            (false, 0, false) => "and_8b",
+            (false, 1, true) => "bic_v",
+            (false, 1, false) => "bic_8b",
+            (false, 2, true) => "orr_v",
+            (false, 2, false) => "orr_8b",
+            (false, 3, true) => "orn_v",
+            (false, 3, false) => "orn_8b",
+            (true, 0, true) => "eor_v",
+            (true, 0, false) => "eor_8b",
+            (true, 1, true) => "bsl_v",
+            (true, 1, false) => "bsl_8b",
+            (true, 2, true) => "bit_v",
+            (true, 2, false) => "bit_8b",
+            (true, 3, true) => "bif_v",
+            _ => "bif_8b",
+        });
+        let vn = CTX_V + (rn as i32) * 16;
+        let vm = CTX_V + (rm as i32) * 16;
+        let vd = CTX_V + (rd as i32) * 16;
+        emit::movdqu_load(&mut a.bytes, 0, Reg::RSI, vn);
+        emit::movdqu_load(&mut a.bytes, 1, Reg::RSI, vm);
+        let res: u8 = match (u, opc) {
+            (false, 0) => {
+                emit::pand(&mut a.bytes, 0, 1);
+                0
+            }
+            (false, 1) => {
+                // BIC is Vn and not Vm, which is `pandn` with Vm as its destination: it inverts Vm and ands Vn in.
+                emit::pandn(&mut a.bytes, 1, 0);
+                1
+            }
+            (false, 2) => {
+                emit::por(&mut a.bytes, 0, 1);
+                0
+            }
+            (false, 3) => {
+                // ORN is Vn or not Vm, and x86 has no three-input or: the inversion is a register of all ones xored with Vm.
+                emit::pcmpeqd(&mut a.bytes, 2, 2);
+                emit::pxor(&mut a.bytes, 2, 1);
+                emit::por(&mut a.bytes, 0, 2);
+                0
+            }
+            (true, 0) => {
+                emit::pxor(&mut a.bytes, 0, 1);
+                0
+            }
+            (true, 1) => {
+                // BSL: Vd = (Vd and Vn) or (Vm and not Vd). The destination is the mask, not Vn: 923 changed this to mask
+                // with Vn and this cut reverts it, because the oracle's own answer for b5b's three-distinct-register case -
+                // 0x0f0f0f0f0f0f0f0f and 0x80ff00ff00ff00ff - is what the destination-as-mask reading produces, and the
+                // Vn reading gives 0x0e0c0a0806040201 and 0x8023006700ab00ef, which is the wrong pair
+                // (docs/DECISIONS.md entry 923).
+                emit::movdqu_load(&mut a.bytes, 2, Reg::RSI, vd);
+                emit::pand(&mut a.bytes, 0, 2);
+                emit::pandn(&mut a.bytes, 2, 1);
+                emit::por(&mut a.bytes, 0, 2);
+                0
+            }
+            (true, 2) => {
+                // BIT: Vd = (Vd and not Vm) or (Vn and Vm), the insert-if-true form.
+                emit::pand(&mut a.bytes, 0, 1);
+                emit::movdqu_load(&mut a.bytes, 2, Reg::RSI, vd);
+                emit::pandn(&mut a.bytes, 1, 2);
+                emit::por(&mut a.bytes, 0, 1);
+                0
+            }
+            _ => {
+                // BIF: Vd = (Vd and Vm) or (Vn and not Vm), the insert-if-false form.
+                emit::movdqu_load(&mut a.bytes, 2, Reg::RSI, vd);
+                emit::pand(&mut a.bytes, 2, 1);
+                emit::pandn(&mut a.bytes, 1, 0);
+                emit::por(&mut a.bytes, 2, 1);
+                2
+            }
+        };
+        if q {
+            emit::movdqu_store(&mut a.bytes, Reg::RSI, vd, res);
+        } else {
+            // The 8b forms write the low eight bytes and zero the upper eight, which is what a 64-bit vector write does.
+            emit::movq_store(&mut a.bytes, Reg::RSI, vd, res);
+            emit::pxor(&mut a.bytes, 3, 3);
+            emit::movq_store(&mut a.bytes, Reg::RSI, vd + 8, 3);
+        }
         return Ok(Flow::Next);
     }
 

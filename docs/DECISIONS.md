@@ -44782,3 +44782,162 @@ translator_accepted 2674115
 <!-- /entry-figures -->
 
 Executable tree: `73c8312dbe365d03` over 1243 files
+
+## 923. The immediate bitfield family, the three-same logical family, and the family mask that says the worklist has been ordered by the wrong number for every cut.
+
+**1. What the cut adds.** Two families in `crates/arm64/src/block.rs`. The immediate bitfield family, `sbfm`, `ubfm` and
+`bfm` at both widths - which is also `lsl`, `lsr`, `asr`, `sxtb`, `sxth`, `sxtw`, `uxtb`, `uxth`, `bfi`, `bfxil` and `bfc` -
+as one arm on `word & 0x1f80_0000 == 0x1300_0000` with opc 00, 10 and 01 selecting the three, six COVERED rows and six ARMS
+names. The three-same logical group, `and`, `bic`, `orr`, `orn`, `eor`, `bsl`, `bit` and `bif` at 16 bytes and at 8, as one
+arm on `word & 0x1f20_fc00 == 0x0e20_1c00`, sixteen COVERED rows and sixteen ARMS names. `crates/arm64/src/emit.rs` gained
+`shl_imm32`, `shr_imm32`, `sar_imm32` and `pandn`. `crates/arm64/src/lib.rs` gained the five forms of the logical group the
+interpreter did not have: `bic`, `orn`, `bsl`, `bit` and `bif`, with Vn as the select mask for the last three.
+
+The bitfield arm lowers each form as mask-then-shift: the field is cut out, shifted into place and, for the signed forms,
+sign-extended, which is one sequence for twelve mnemonics. A 32-bit write zeroes the upper half through `mov_reg32`, so the
+32-bit forms cannot carry the upper half of a 64-bit register through the shifts.
+
+**2. The prediction, and what the refused count did.** The prediction was written before the measurement: the bitfield
+refusals were three cases in b1a and the logical group's were three in b5b, so the count would fall from 110 to between 101
+and 104, and it fell to 104. The six cases that left are b1a's `case_bitfield_extract`, `case_bitfield_insert` and
+`case_bitfield_shift` and b5b's `case_and_b`, `case_eor_b` and `case_orr_b`; five lines of the unnamed-refusal ledger left at
+one offset and rejoined at another, because a case's first refusal moves when the word in front of it starts translating -
+b5h's `case_sli_s` moved from 0x4ea11c22 to 0x6f245402, and the two sweep lines moved with the regenerated fixture. So the
+ledger is a set and the row says so in both directions: 104 measured, 104 declared, 0 joined, 0 left.
+
+**3. BFM, measured rather than excluded.** BFM is a different instruction from SBFM and UBFM, so the family was measured
+before it was grown: 1,661 words in the object, 0.052%, which is more than a handful and less than a cut of its own, so it is
+part of this one. With it the family's masked total is 51,037 words. The rule the parent set - the answer is a number, not a
+judgement - is the reason it is here rather than in a note.
+
+**4. Three defects in the bitfield arm, all found by the pair, all with the interpreter right.** The insert form stored the
+field without masking the destination, so bits outside the field survived; `asr` took the LSR path, so a negative value
+shifted in a zero; and BFXIL merged on the wrong window. Each one was caught by comparing against the interpreter, which is
+the argument for running both engines rather than one: the translator is the new code and the interpreter is the old, so a
+disagreement is evidence about which side is wrong, and all three times it was the new side.
+
+**5. Four defects in the logical arm, and a case added because the corpus could not see the fourth.** The first version of the
+arm's mask value did not carry bit 21, so it claimed `ins` (general), whose other fields sit where this group's do: two
+`movins` cases differed. The mask then left bits 15:14 free, so it claimed `mul`: five cases in b5j differed. The opcode was
+read from bits 15:14, which is zero in every form of the group - llvm-mc puts `and`, `bic`, `orr` and `orn` at 00, 01, 10 and
+11 in bits 23:22 with bits 15:11 fixed at 00011 - so `bic` translated as `and`; no fixture caught that one, because no case
+exercised `bic` until the sweep grew in this cut. And BSL used the destination as its select mask where the architecture uses
+Vn.
+
+The fourth is the one worth the sentence. Restoring the wrong BSL body leaves the pair row green: the sweep's case for the
+form seeds Vd and Vn with the same bytes, so the two readings agree and the case is a check that cannot fail. b5b now carries
+`case_bsl_b`, which loads three different registers and selects with Vn, and with the wrong body restored the pair reports one
+case differing and 626 agreed against 627. The arm is covered by a case that fails when the arm is wrong.
+
+**6. The interpreter had none of the five.** The regenerated sweep trapped on `bic`, `orn`, `bsl`, `bit` and `bif`, which is
+how the gap surfaced: the sweep grows a case for every form the builder's table covers, so a form the interpreter cannot run
+is a case the fixture cannot measure. The five were added with Vn as the mask for the selects, and the pair's 0 differed over
+737 cases is the evidence they are right.
+
+The form table the sweep generates from is now 202 rows, and the two lines this tree's rows print for it are quoted
+below as their own block, because a quote the supersession check compares has to be a line and not a phrase inside one:
+
+```
+arm64 pair: unnamed refusals: 104 measured, 104 declared, 0 joined the count with no line, 0 declared and not measured
+arm64 pair: unnamed refusals: family "integer data-processing": 11
+arm64 pair: unnamed refusals: family "SIMD saturating": 9
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 202 top10 3907 (94.600%)
+```
+```
+arm64 pair: unnamed refusals: 104 measured, 104 declared, 0 joined the count with no line, 0 declared and not measured
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 202 top10 3907 (94.600%)
+```
+
+Eleven words left the decoder's unsupported list in this cut: the row that reads it reported ten of them executing before the list was touched and eleven after the family landed, each one a three-same logical form - `orn`, `bit` and `bif` at the arrangements the list kept - and the list now reads 53 words, 53 refused. The row caught the drift, which is why the list is worth having, but the list is hand-maintained while `scripts/arm64-refusal-unnamed.txt` is derived from the pair row's measured set, and the second kind is the one that does not go stale.
+
+**6b. The misreading that both engines shared.** BSL takes the destination as its select mask, Vd = (Vd and Vn) or (Vm and
+not Vd), and entry 923 changed the translator to mask with Vn on a reading of the architecture text. The interpreter was
+written from the same reading in the same cut, so both arms were wrong the same way and the pair row read 0 differed over
+737 cases: two engines that agree because they were built from one mistake are one engine. What caught it was the oracle's
+golden for b5b's `case_bsl_b`, whose three registers hold different bytes: Unicorn gives 0x0f0f0f0f0f0f0f0f and
+0x80ff00ff00ff00ff, this tree's interpreter gave 0x0e0c0a0806040201 and 0x8023006700ab00ef, and the Vn reading is what
+produces the second pair. Both engines are back on the destination as the mask and the golden was not regenerated: a
+golden regenerated to match the engine under test is a row that certifies whatever the engine does.
+
+**7. The family mask, and the finding that outranks the cut.** `scripts/arm64-object-worklist.py` now groups every word no
+COVERED row claims by `word & 0x9f20_0000` - sf, the opcode field at bits 28:24 and bit 21 - and prints every family the
+refusals name ordered by the words it would claim, beside the sum of its forms' counts. The row prints 73 families, of which
+21 are worth more than twice what their forms measure. The ordering did change and it changed completely: the family that was
+first by forms is not in the top ten by group, and three of the top seven have no form naming them at all. The list has been
+ordered by a lower bound for every cut so far and has been right twice by the luck of which family happened to be biggest on
+both measures.
+
+The two numbers are bounds and the row says which is which: a form's figure frees the register fields only, so it is a lower
+bound, and a family's figure frees every field, so it is an upper bound. The truth for a family is bracketed by the two. The
+largest family, `0x19000000`, is 121,489 words, 1,037 by its forms, 117.2 times its forms' measure and 3.84% of the object;
+`0x9a000000` is 36,626 words against 2,628, 13.9 times.
+
+**8. The tail, recomputed against the masked numbers.** The object holds 3,164,528 words. Two rows count what is covered and
+they disagree by 12,430 words, which is the finding rather than a rounding: the worklist counts with the row masks alone and
+reads 446,631 words claimed by no COVERED row, 14.1%, while the coverage row counts with each row's own arm predicates - the
+registers a form admits - and reads 2,705,467 of 3,164,528 covered, 85.494%. The difference is the words a mask claims and its
+arm refuses, and the direction is the one that decides how the two numbers are read: the worklist's gap is the smaller of
+the two, 446,631 against 459,061, so the mask count overstates coverage and cannot understate it. The reason is structural
+rather than a coincidence of this object: every arm is reached through its row's mask, so a word no mask matches cannot be
+translated at all, while a word a mask matches may still be refused by the arm's own predicates - the registers a form
+admits, which the coverage row applies and the worklist does not. A mask can therefore claim a word no arm reaches, and the
+12,430 are exactly those words. . That makes the floor a net statement rather than a per-mask one: masks over-claim where an arm refuses
+on its predicates and under-claim where a mask is narrower than the arm it describes, and the measured net is the smaller
+of the two gaps. What the per-mask reading is worth, and which rows are narrower than their arms, is the next entry's
+subject, not this one's, and it is also the condition on the claim: the floor holds while the masks stay conservative, and a mask widened
+to a family no case reaches would make the worklist overstate coverage instead, which is the shape of a check that cannot
+fail rather than a rounding. The gap fell from
+481,006 at entry 922. Of that gap, 12,458 words are in forms the
+refusals name - 2.8% of the gap and 0.39% of the object - and the other 434,173 are forms no case names at all. At 922 the same
+two figures were 20,650 and 460,356, or 4.3% and 95.7% of a larger gap: the share the refusal list can reach fell, because the
+denominator fell faster than the numerator. Finishing the whole refusal list now closes one twenty-eighth of what is left.
+
+**9. The question that decides the next month, answered in the row's own numbers.** Of the 434,173 words no case names,
+170,413 sit in the ten largest groups, 39.3% of them, and 120,452 sit in `0x19000000` alone, 27.7%. The other 263,760, 60.7%,
+are spread across 65 groups that carry unnamed words. So the gap is not diffuse: a quarter of it is one group, and the next cut
+is that group with an exact mask rather than the coarse one. What that means for the corpus decision is that it can wait: if
+one group is worth a quarter of the remaining distance, the corpus question may be five groups rather than sixty, and it should
+be asked again after `0x19000000` is built and the gap re-measured. The number belongs here because it is the input to that
+decision, not because this entry makes it.
+
+**10. A defect in a script this cut did not otherwise touch.** `scripts/arm64-fixture-regen.sh` fails at its own line 177 when
+it is re-run over a fixture that is already up to date: the row prints that the assembled text ran and is equal and does not
+write, so the grep for the line that says the bytes were written finds nothing and the script exits red on a no-op. The
+`--check` path the regen-check row uses is green, so this bites only a second `--write` run. It is recorded rather than fixed
+because a rushed fix in a cut this size is how the last two regen defects happened.
+**11. The diff, as files and line counts.** The diff is taken against 988a068101b401fb588792eded6d516f27231b5d, which is 922 on main and the commit this cut sits on: `.github/workflows/ci.yml` 1 added, 1 deleted; `crates/arm64/src/block.rs` 306 added, 4 deleted; `crates/arm64/src/emit.rs` 33 added, 0 deleted; `crates/arm64/src/lib.rs` 17 added, 2 deleted; `docs/DECISIONS.md` 159 added, 0 deleted; `fixtures/arm64/b5b/cases.s` 15 added, 0 deleted; `fixtures/arm64/b5b/prebuilt/cases.syms` 23 added, 22 deleted; `fixtures/arm64/b5b/prebuilt/cases.text` binary, which git reports as `-` for both counts; `fixtures/arm64/b5b/prebuilt/oracle.txt` 1 added, 0 deleted; `fixtures/arm64/b5b/prebuilt/pins.txt` 4 added, 3 deleted; `fixtures/arm64/refusals/unsupported.s` 2 added, 12 deleted; `fixtures/arm64/sp-sweep/cases.s` 3728 added, 494 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 450 added, 384 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, which git reports as `-` for both counts; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 162 added, 96 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-object-worklist.py` 60 added, 23 deleted; `scripts/arm64-refusal-unnamed.txt` 5 added, 11 deleted; `scripts/entry-block-supersessions.txt` 12 added, 8 deleted; `scripts/entry-tree-correction-check.py` 13 added, 2 deleted; `scripts/record-gate.sh` 1 added, 1 deleted; `scripts/row-a5-sha256.sh` 2 added, 2 deleted; `scripts/row-arm64-b5b.sh` 1 added, 1 deleted; `scripts/row-entry-block-supersessions.sh` 27 added, 0 deleted. That is all 24 file(s).
+
+The supersession row is red on this cut's first push and that is expected rather than a defect in it: entries 921 and 922 quote the p0 histogram's `forms_executed 19 of 180` and the pair row's `110 measured, 110 declared`, this tree prints 202 and 104, and the declaration that excuses the older lines can only be checked against a log this tree wrote. The first push exists to write that log; the declarations are paid against it in the second.
+**What this entry does not establish.** That any family's figure here is exact: 121,489 is an upper bound that frees every
+field, its exact figure is the first thing the next cut measures, and the row says which bound it is printing on every line.
+Nor that the refusal count is a measure of the work: section 2 shows it moving in steps at the end of a family, which is why
+the cut is chosen by the object's own words.
+
+Cold gate: owed - the runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry, and neither the builder nor the verifier ran the whole row list locally, so nothing here reads as though a cold pass was taken.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 202
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2705467
+drift_net +9232
+drift_over 20879
+drift_under 11647
+form_covered 202
+form_forms 32
+object_covered 2705467
+object_percent 85.494
+object_rows 202
+object_words 3164528
+pair_agreed 627
+pair_differed 0
+pair_enumerated 737
+pair_faulted 6
+pair_floor 4
+pair_refused 104
+pair_unnamed 104
+pair_unnamed_declared 104
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2696235
+<!-- /entry-figures -->

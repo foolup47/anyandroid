@@ -8,8 +8,8 @@
     .text
 // The saturating shifts and the bit-insert shifts, and the vector conversion that the addv guard once
 // claimed: neighbouring families, kept here so a mask widened over them shows up as a word that executes.
-// The compare and min/max forms the three-same dispatch still declines.
-    orn  v0.16b, v1.16b, v2.16b
+// The three-same logical forms that used to sit here execute now: the family landed in entry 923 and this list is
+// where a mask widened past what the interpreter implements shows up (docs/DECISIONS.md entry 923).
 // Widening arithmetic, the form that takes a wide first operand: SADDL and its neighbours are implemented
 // and covered by a case in the b1a fixture, this one is not (docs/DECISIONS.md entry 220).
     uaddw v0.4s, v1.4s, v2.4h
@@ -63,8 +63,6 @@
     .inst 0x6e0d3402   // mov
     .inst 0x2f07b7e3   // bic
     .inst 0x2f07b7e5   // bic
-    .inst 0x2ee41c20   // bif
-    .inst 0x2e651c41   // bsl
     .inst 0x5e090401   // mov
     .inst 0x5e0b0402   // mov
     .inst 0x5e0604b0   // mov
@@ -79,16 +77,8 @@
     .inst 0x5e0204a7   // mov
     .inst 0x2f07b7f1   // bic
     .inst 0x6e0a24a7   // mov
-    .inst 0x2ea41c20   // bit
-    .inst 0x2ea61c62   // bit
     .inst 0x6e0a3405   // mov
-    .inst 0x2ea41e22   // bit
-    .inst 0x2e661ce1   // bsl
     .inst 0x4c408100   // ld2
-    .inst 0x6ea31c40   // bit
-    .inst 0x6e641ce1   // bsl
-    .inst 0x6e621c61   // bsl
-    .inst 0x6ea31c20   // bit
     .inst 0x9bc97d0b   // umulh
     .inst 0x04e0e3e0   // <unknown>
     .inst 0xd9200908   // <unknown>

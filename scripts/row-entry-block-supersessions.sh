@@ -84,6 +84,10 @@ cat > "$logic" <<'LOGIC'
   | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero
 ==== bash scripts/row-arm64-block-micro.sh
 arm64 block micro: every sample above is the pre-706 row's own quantity - the same example, the same 300000 iterations, and the same (memory block per run - one-nop block per run) divided by the instruction count, which is now 32 and is printed beside every sample - so a sample here is comparable to the single number that row printed, and a difference between two of them is the host rather than the method
+==== bash scripts/row-arm64-p0-histogram.sh
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 202 top10 3907 (94.600%)
+==== bash scripts/row-arm64-pair.sh
+arm64 pair: unnamed refusals: 104 measured, 104 declared, 0 joined the count with no line, 0 declared and not measured
 LOGIC
 
 # 1. The real file, on a log that can hold the correction: the superseded line is excused, the correction is found, and
@@ -133,6 +137,29 @@ out=$(run "$work/notinlog.txt" "$logic" 147) || true
 grep -q "is not in the log" <<<"$out" \
   && echo "entry block supersessions: a correction the log does not print is refused" \
   || fail "a supersession whose correction is not in the log was accepted: $out"
+
+# 4c. A successor that clears the quote bar and is still not the correction. The quote test asks whether a successor reads
+# as the same line as the one it replaces - six tokens deep and a share of the line - and a variant with one figure moved
+# late in the line clears both bars, because everything in front of the change agrees. That is what the bar is for and it is
+# also why the bar cannot be the whole check: the correction still has to be a line the log prints, and this one is not. The
+# two are proven separately here so a cut that loosens either one reds (docs/DECISIONS.md entry 923).
+near_line="  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 5 weak left at zero"
+printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "$old_line" "$near_line" > "$work/near.txt"
+out=$(run "$work/near.txt" "$logic" 147) || true
+if grep -q "is not in the log" <<<"$out" && ! grep -q "0 refused" <<<"$out"; then
+  echo "entry block supersessions: a successor that clears the quote bar but is not the correction is refused"
+else
+  fail "a near-miss successor - same line, one figure moved, absent from the log - was accepted: $out"
+fi
+# The bar itself is proven able to pass, so the case above is about the log and not about a line too far from the
+# declaration to count: the same declaration with the line the log does print is accepted.
+printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "$old_line" "$new_line" > "$work/near-ok.txt"
+out=$(run "$work/near-ok.txt" "$logic" 147) || true
+if grep -q "0 refused" <<<"$out"; then
+  echo "entry block supersessions: the same declaration with the line the log prints is accepted, so the bar passes"
+else
+  fail "the declaration whose successor the log prints was refused, so the near-miss case proves nothing: $out"
+fi
 
 # 4b. A declaration whose third field names no row this log has is refused by that name, not as a correction that is not
 # reproduced. Those are two different diagnoses and only one of them is true when the field is a command path where the gate

@@ -3002,11 +3002,26 @@ impl Machine {
                     }
                     (0b10000, true, _) => Self::simd_lanes(a, b, size, q, |x, y| x.wrapping_sub(y)),
                     // The logical family splits on the two-bit size field, not on bit 23 alone: 00 is AND
-                    // or EOR, 01 is BIC or BSL, 10 is ORR, 11 is ORN. Only three of those are implemented,
-                    // and mapping ORN onto ORR was what the unsupported list caught.
+                    // or EOR, 01 is BIC or BSL, 10 is ORR, 11 is ORN. Only three of those were implemented,
+                    // and mapping ORN onto ORR was what the unsupported list caught. The other five are
+                    // here now, because the register-31 sweep grows a case for every form the translator
+                    // covers and the interpreter has to be able to run it (docs/DECISIONS.md entry 923).
                     (0b00011, false, _) if size == 0b00 => (a & b) & full,
                     (0b00011, false, _) if size == 0b10 => (a | b) & full,
                     (0b00011, true, _) if size == 0b00 => (a ^ b) & full,
+                    (0b00011, false, _) if size == 0b01 => (a & !b) & full,
+                    (0b00011, false, _) if size == 0b11 => (a | !b) & full,
+                    // The three selects take the destination as one operand, and Vn is the mask: BSL takes
+                    // Vn's ones from Vd and its zeroes from Vm, BIT inserts Vm's ones into Vd, and BIF
+                    // inserts Vm's zeroes.
+                    // BSL masks with the destination, not with Vn: the oracle's answer for b5b's three-distinct-register
+                    // case is (Vd and Vn) or (Vm and not Vd), and the Vn reading was wrong in both engines
+                    // (docs/DECISIONS.md entry 923).
+                    (0b00011, true, _) if size == 0b01 => {
+                        ((self.v[rd] & a) | (!self.v[rd] & b)) & full
+                    }
+                    (0b00011, true, _) if size == 0b10 => ((self.v[rd] & !b) | (a & b)) & full,
+                    (0b00011, true, _) if size == 0b11 => ((self.v[rd] & b) | (a & !b)) & full,
                     (0b00110, true, _) => {
                         Self::simd_lanes(a, b, size, q, |x, y| if x > y { u64::MAX } else { 0 })
                     }

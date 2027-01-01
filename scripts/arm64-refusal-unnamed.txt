@@ -9,9 +9,6 @@
 # A line leaves this file only when the case it names stops being refused: the form was translated, or the case was given a
 # name in COVERED's vocabulary. The row runs the comparison on a shortened and a lengthened copy of this file as its two
 # proving cases, so both directions are shown to red rather than assumed to.
-b1a	case_bitfield_extract	0x674	0xd3485c01
-b1a	case_bitfield_insert	0x28a4	0xb3783c41
-b1a	case_bitfield_shift	0x664	0x9350fc03
 b1a	case_branch_call	0x26fc	0xd65f0120
 b1a	case_branch_cond	0x26c8	0xb7f80060
 b1a	case_dp1src_rev	0x306c	0xdac00c22
@@ -62,12 +59,9 @@ b5a	case_umov_h	0x58	0x0e023c00
 b5a	case_umov_s	0x6c	0x0e0c3c00
 b5b	case_add_b	0x34	0x4e218402
 b5b	case_add_s	0x10	0x4ea18402
-b5b	case_and_b	0x7c	0x4e211c02
-b5b	case_cmhi_s	0xe8	0x6ea13402
-b5b	case_eor_b	0xc4	0x6e211c02
-b5b	case_orr_b	0xa0	0x4ea11c02
+b5b	case_cmhi_s	0x10c	0x6ea13402
 b5b	case_sub_h	0x58	0x6e618402
-b5b	case_umax_s	0x10c	0x6ea16402
+b5b	case_umax_s	0x130	0x6ea16402
 b5c	case_and_bitmask	0x184	0x92009c01
 b5c	case_dup_elem	0x9c	0x4e0c0401
 b5c	case_fmov_imm_d	0x1f0	0x6f03f600
@@ -93,7 +87,7 @@ b5h	case_addp_2s	0x128	0x0ea1bc02
 b5h	case_addp_b	0xc0	0x4e21bc02
 b5h	case_addp_h	0x104	0x4e61bc02
 b5h	case_addv_h	0xe0	0x4e71b802
-b5h	case_sli_s	0x58	0x4ea11c22
+b5h	case_sli_s	0x5c	0x6f245402
 b5h	case_sqshl_h	0x34	0x4f127402
 b5h	case_sqshl_sat	0x10	0x4f217402
 b5h	case_srshr_s	0x7c	0x4f3d2402
@@ -117,5 +111,5 @@ b5j	case_mul_8b	0x8c	0x0e219c02
 b5j	case_mul_b	0x14	0x4e219c02
 b5j	case_mul_h	0x3c	0x4e619c02
 b5j	case_mul_s	0x64	0x4ea19c02
-sp-sweep	case_66	0x31bc	0x710003e0
-sp-sweep	case_proof	0x628	0x92400ce7
+sp-sweep	case_66	0x32c4	0x710003e0
+sp-sweep	case_proof	0x730	0x92400ce7

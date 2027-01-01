@@ -61,7 +61,7 @@ if grep -q TRAP "$work/ours.txt"; then
   exit 1
 fi
 
-required="add and cmhi eor ldst orr sub umax"
+required="add and bsl cmhi eor ldst orr sub umax"
 groups=$(grep '^case_' "$work/ours.txt" | awk '{print $1}' | cut -d_ -f2 | sort -u | tr '\n' ' ')
 missing=""
 for g in $required; do

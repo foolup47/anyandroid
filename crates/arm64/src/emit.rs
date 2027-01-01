@@ -183,6 +183,30 @@ pub fn shr_imm(out: &mut Vec<u8>, dst: Reg, imm: u8) {
     out.push(imm);
 }
 
+/// The same three shifts without REX.W, so they operate on 32 bits and zero the upper half of the destination. A 32-bit
+/// bitfield operation reads and writes only the low half, and doing it at 64 bits would carry the upper half through the
+/// shifts (docs/DECISIONS.md entry 923).
+pub fn shl_imm32(out: &mut Vec<u8>, dst: Reg, imm: u8) {
+    out.push(rex(false, 0, dst.0));
+    out.push(0xc1);
+    out.push(modrm(0b11, 4, dst.0));
+    out.push(imm);
+}
+
+pub fn shr_imm32(out: &mut Vec<u8>, dst: Reg, imm: u8) {
+    out.push(rex(false, 0, dst.0));
+    out.push(0xc1);
+    out.push(modrm(0b11, 5, dst.0));
+    out.push(imm);
+}
+
+pub fn sar_imm32(out: &mut Vec<u8>, dst: Reg, imm: u8) {
+    out.push(rex(false, 0, dst.0));
+    out.push(0xc1);
+    out.push(modrm(0b11, 7, dst.0));
+    out.push(imm);
+}
+
 /// `add dst, imm32` - REX.W 81 /0 id, sign-extended. Used for address arithmetic whose displacement does not
 /// fit the eight-bit form.
 pub fn add_imm32(out: &mut Vec<u8>, dst: Reg, imm: i32) {
@@ -668,6 +692,15 @@ pub fn pand(out: &mut Vec<u8>, dst: u8, src: u8) {
     }
     out.push(0x0f);
     out.push(0xdb);
+    out.push(modrm(0b11, dst, src));
+}
+
+/// `pandn xmm, xmm` - 66 0F DF /r: the destination is inverted and then anded with the source, which is the shape
+/// AArch64's BIC and the select group need (docs/DECISIONS.md entry 923).
+pub fn pandn(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.push(0x66);
+    out.push(0x0f);
+    out.push(0xdf);
     out.push(modrm(0b11, dst, src));
 }
 

@@ -81,6 +81,21 @@ case_eor_b:
     ldr x1, [x10, #8]
     ret
 
+// The select with three different registers, which is the only shape that can tell BSL's mask from its destination:
+// the sweep's case for the form gives Vd and Vn the same bytes, so a BSL that masks with the destination passed there
+// (docs/DECISIONS.md entry 923).
+// compare: x0 x1
+case_bsl_b:
+    adr x9, in
+    ldp q0, q1, [x9]
+    ldr q2, [x9, #32]
+    bsl v2.16b, v0.16b, v1.16b
+    adr x10, vec
+    str q2, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
 // compare: x0 x1
 case_cmhi_s:
     adr x9, in

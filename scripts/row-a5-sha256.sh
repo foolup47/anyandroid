@@ -145,7 +145,7 @@ if [ ! -f "$apk" ]; then
   if [ "$fetch_rc" -eq 3 ]; then
     # 3 is the fetch saying no byte arrived at all. It used to skip here, which is what entries 688, 690 and 691 chose; entry 814
     # reverses them, because a skip and a row that never ran are the same line in a green gate (docs/DECISIONS.md entry 814).
-    echo "a5 sha256 apk: FAILED: no byte of the pinned APK arrived - the fetch could not reach the artifact at all, so this row has not run and nothing here says the pinned input changed; the fetch's own reason is above"
+    echo "a5 sha256 apk: FAILED: no byte of the pinned APK arrived - the fetch could not reach the artifact at all, so this row has not run; that says nothing about the pinned input, which this row has not compared, and the fetch's own reason is above"
     exit 1
   elif [ "$fetch_rc" -eq 4 ]; then
     # 4 is the fetch saying the bytes are still arriving: a partial on disk and the transfer stopped on curl's own exit. That is
@@ -155,7 +155,7 @@ if [ ! -f "$apk" ]; then
     part_file=$(fetch_cache_dir)/$apk_sha.part
     part_bytes=0
     [ -f "$part_file" ] && part_bytes=$(stat -c%s "$part_file")
-    echo "a5 sha256 apk: FAILED: the transfer did not complete - $part_bytes of $apk_size byte(s) arrived in the ${ANYANDROID_FETCH_TOTAL}s budget this row sized for ${a5_floor_rate} B/s, so the artifact is incomplete and nothing here says the pinned input changed; the partial stays at $part_file, keyed by the pin, and a later run that reaches it resumes it from those bytes; the cache key in both workflows is one fixed key and a cache hit never re-saves, so a run below this budget fails visibly every time rather than growing the partial across runs"
+    echo "a5 sha256 apk: FAILED: the transfer did not complete - $part_bytes of $apk_size byte(s) arrived in the ${ANYANDROID_FETCH_TOTAL}s budget this row sized for ${a5_floor_rate} B/s, so the artifact is incomplete and the pinned input was not compared at all; the partial stays at $part_file, keyed by the pin, and a later run that reaches it resumes it from those bytes; the cache key in both workflows is one fixed key and a cache hit never re-saves, so a run below this budget fails visibly every time rather than growing the partial across runs"
     exit 1
   elif [ "$fetch_rc" -ne 0 ]; then
     echo "a5 sha256 apk: FAILED: the fetch completed and the bytes are not the pinned APK (exit $fetch_rc), so the pinned input changed under us; the fetch's own reason is above"
