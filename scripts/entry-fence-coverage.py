@@ -210,8 +210,8 @@ def covered_by_log(entry: str, log_path: str) -> tuple[bool, str]:
             if normalised(line) not in seen:
                 missing.append(line.strip())
     if missing:
-        return False, "no line in the log has the skeleton of: " + missing[0]
-    return True, "every line's skeleton is in the log"
+        return False, "no line in the log matches after tmp paths, `base 0x...` and long hex addresses are normalised: " + missing[0]
+    return True, "every line is in the log once tmp paths, `base 0x...` and long hex addresses are normalised"
 
 
 def kind_of(info: str) -> str:

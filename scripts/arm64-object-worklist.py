@@ -28,6 +28,21 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLOCK = os.path.join(ROOT, "crates/arm64/src/block.rs")
 WORDS = os.path.join(ROOT, "scripts/arm64-object-words.py")
 FORM = 0xFFE0_FC00  # Rd 0-4, Rn 5-9 and Rm 16-20 free
+# A family is the opcode and the operand size with every field of the encoding free, which is what makes its figure a
+# measurement of the object rather than a lower bound: a form frees the registers and pins the immediate, so a family the
+# corpus represents with one encoding is counted at that encoding's share, while a family mask counts every word of the
+# family whatever encoding it uses (docs/DECISIONS.md entry 922). Each entry is (name, mask, value) and the mask pins the
+# bits that make it that family: sf, the opcode field, and the bit that separates an immediate operand from a register one.
+FAMILIES = [
+    # sf = 0, opcode 01011, bit 21 = 0: add/sub shifted-register at 32 bits, both opcodes, both flag settings, all four
+    # shift types and all 64 shift amounts. `neg w` is this family with Rn = 31 and op = 1.
+    ("shifted-register add/sub 32-bit (with neg)", 0x9F20_0000, 0x0B00_0000),
+    # sf = 1, opcode 11011, bits 23:21 = 000, bit 15 free: madd and msub at 64 bits, which is the pair the multiply-add
+    # and multiply-subtract rows translate. Bits 23:21 are in the mask and not just bit 15, because the same opcode with
+    # 23:21 = 010 is smulh and 001 is smaddl - a mask that freed those bits would count the long-multiply forms as this
+    # family, and the object does carry them (docs/DECISIONS.md entry 922).
+    ("multiply-add/subtract 64-bit (madd, msub)", 0x9FE0_0000, 0x9B00_0000),
+]
 
 
 def covered():
@@ -80,12 +95,20 @@ def main() -> int:
     total = sum(n for _, n in words)
     unclaimed = 0
     per_form = collections.Counter()
+    per_family = collections.Counter()
+    family_total = collections.Counter()
     forms = refused_words(args[1]) if len(args) > 1 else {}
     for word, count in words:
         claimed = False
         for mask, values in masks:
             if (word & mask) in values:
                 claimed = True
+                break
+        for name, mask, value in FAMILIES:
+            if word & mask == value:
+                family_total[name] += count
+                if not claimed:
+                    per_family[name] += count
                 break
         if not claimed:
             unclaimed += 1 * count
@@ -107,9 +130,16 @@ def main() -> int:
           % (unclaimed - covered_by_refusals))
     # Said in the output rather than only in the entry, because the number a reader takes away is the one printed here
     # (docs/DECISIONS.md entry 921): the corpus offers one representative per form, so a family it represents with one
-    # encoding is counted at that encoding's share and every figure above is a lower bound.
-    print("object worklist: every figure above is a lower bound - the form mask frees the register fields only, so a family "
+    # encoding is counted at that encoding's share and every form figure above is a lower bound.
+    print("object worklist: every form figure above is a lower bound - the form mask frees the register fields only, so a form "
           "the corpus represents with one encoding is counted at that encoding's share")
+    # The families this cut is about, measured over the whole family rather than at the encodings the corpus happens to
+    # name. This is the figure that says whether a family is worth a cut, and it is the figure the form table above cannot
+    # give: the form the corpus offers is one encoding of the family, so the form's count is a floor on the family's share
+    # while a family mask frees every field of the encoding and so counts the family exactly (docs/DECISIONS.md entry 922).
+    for name, _mask, _value in FAMILIES:
+        print("object worklist: family \"%s\": %d word(s) in the object, %d claimed by no COVERED row, %.2f%% of the object"
+              % (name, family_total[name], per_family[name], 100.0 * family_total[name] / total))
     return 0
 
 

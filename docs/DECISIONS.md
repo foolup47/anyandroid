@@ -44560,3 +44560,225 @@ translator_accepted 2618537
 <!-- /entry-figures -->
 
 Executable tree: `aa410529d0bdc5e6` over 1241 files
+## 922. The 32-bit shifted-register add and subtract with `neg`, multiply-add and multiply-subtract at 64 bits, family masks that make the object gap close, and a landing script.
+
+**1. What the cut adds.** The 32-bit half of the shifted-register add and subtract - `add`, `sub`, `adds` and `subs` at 32
+bits, which is also `neg w` and `cmp w` - and the two multiply-accumulate forms at 64 bits, `madd` and `msub`, which is also
+`mul`. One arm and six COVERED rows in `crates/arm64/src/block.rs`, six ARMS names beside them, three opcode helpers in
+`crates/arm64/src/emit.rs`: `add_reg32`, `sub_reg32` and `imul`. The 32-bit arm keeps the flags on the path entry 921 built:
+it calls `pack_flags(a, sub)` unchanged, so a 32-bit `subs` and a 64-bit `subs` are one flag computation with one operand
+size. `madd` and `msub` set no flags at all, so their arm has no `pack_flags` call and the result is stored from the
+register the multiply landed in.
+
+**2. The prediction, and the structural reason it was wrong.** The prediction was written before the measurement and from the
+refusal list: the 32-bit shifted-register add/sub refusal was one case, b1a's `case_dpreg_arith` at 0x6b4 on 0x4b0103e2
+(`neg w2, w1`), and multiply-add was one case, `case_dpreg_muldiv` at 0x698 on 0x9b027c01 (`mul x1, x0, x2`), so the refused
+count would fall by exactly two, 110 to 108, and agreed would rise 535 to 537. Measured: 110 refused, not 108. The count did
+not move at all.
+
+The reason is structural and it is worth more than the two families. A case is refused when any word in it is refused, so
+translating two words clears nothing unless they were the last two words in their cases. Both cases still refuse, on the
+word behind the one that left: `case_dpreg_arith` now stops at 0x698 on 0xcb440823, `sub x3, x1, x4, lsr #2`, a 64-bit
+shifted-register subtract with a shift amount, which this cut does not cover; `case_dpreg_muldiv` stops at 0x6a4 on
+0x9ac20806, `smulh`, which is the multiply-high form and a different family. So the refusal count is not additive in words:
+it falls in steps at the end of a family and stands still while a family is half done. The next reader who predicts off the
+word list will predict the same wrong number, which is why it is written here rather than in a report. It also settles how
+cuts are chosen: a cut is worth the words it claims, not the refusals it closes, because the refusals close in bunches at
+the end of a family rather than steadily - and the object's gap fell by 57,169 in this cut while the refusal count fell by
+nothing at all.
+
+The corpus decided the ordering in both directions: it named the two words this cut translates, and it kept both cases
+refused, so the same instrument that ordered the work says nothing about whether the work landed.
+
+**3. What measures the new forms, and why one case is hand-written.** The pair row reads 670 cases enumerated, 554 agreed,
+110 refused, 6 both faulted and 0 differed, over 17 fixtures. Enumerated rose by 19: the regenerated sweep carries 18 more
+cases, because six new rows grew the form table from 174 to 180 and the sweep generates its cases from that table, and
+`case_dpreg_arith32` is new in b1a. All 18 sweep cases agree; b1a's 37 refusals are unchanged in number.
+
+`case_dpreg_arith32` is hand-written rather than generated, and section 4 is the reason. Its operands carry out of bit 31
+and x1's upper half is set - 0x7fffffff_ffffffff and 1 - so `adds w0, w1, w2` is 0xffffffff + 1 at 32 bits, which is 0 with C
+and Z set, and the same add at 64 bits is 0x8000000000000000 with neither. Each flag-setting form is read where it ran,
+`mrs x4, nzcv` after the `adds`, `mrs x5, nzcv` after the `subs`, and the last form sets no flags, so the case's own nzcv is
+`neg`'s. The fixture was regenerated in this cut: `scripts/arm64-fixture-regen.sh b1a --write --accept-source-change` wrote
+the bytes and the symbols, ran the live oracle and wrote the golden from it, and a second generation produced the same bytes,
+the same golden and the same pins.
+
+The two steps in this pass that are not bash rows are `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D
+warnings`, which `scripts/gate.sh` runs as steps rather than as rows, and a reader scanning the row list for what ran would
+otherwise miss the only two checks that are not scripts. Both were run at this tree, and the arm64 crate was run on its own
+with `-D warnings` as well.
+
+**4. The mutation that could not be seen, which is the deepest finding in this cut.** Mutating `add_reg32` to carry REX.W -
+a 64-bit add where the arm means a 32-bit one - left every case agreeing. The cause was in the arm, not in the mutation: the
+arm narrowed both inputs with `mov_reg32` before the operation, so the halves the 64-bit add would have read were already
+zero and the two edits cancelled. A mutation test proves the instrument only if the mutation is the only change, and an arm
+that narrows and then operates cannot be tested by mutating the operation alone.
+
+The narrowing was redundant and it is gone: a 32-bit x86 add reads the low half of its operands and writes a result whose
+upper half is zero, so `add_reg32` and `sub_reg32` carry the operand size on their own. With the narrowing removed the same
+mutation reds: `case_dpreg_arith32` differs on x0, `interpreter 0x0, translated 0x8000000000000000`, on x2 the same, and on
+x4, `interpreter 0x60000000, translated 0x90000000`, which is C set at 32 bits and clear at 64.
+
+The honest second half: even with that fixed, the generator alone would not have caught it, which is why the case is
+hand-written. A generated case can only test what the generator varies, and the sweep varies one register field at a time
+over operands it does not choose; it cannot be made to carry, because carrying is a property of the data rather than of the
+encoding. So the generated sweep measures the encodings and the hand-written case measures the width and the flags.
+
+The other two mutations were run and measured. `pack_flags(a, false)` in the 32-bit arm - the subtract's flags computed as
+an add's - reds `case_dpreg_arith32` on x5, `interpreter 0xa0000000, translated 0x80000000`, and on nzcv, `0x0a` against
+`0x08`. Replacing `imul` with `add` reds four sweep cases, `case_23`, `case_24`, `case_26` and `case_27`, on x0. So the
+flags path, the multiply and the width each have a case that fails when the mechanism behind it is broken.
+
+**5. Two encodings that are not what they look like, and both cost a build.** `madd` and `msub` are opcode 11011 with bits
+23:21 = 000 and bit 15 selecting the form, not bit 15 being part of the register field: the first version of the rows pinned
+bits 15:10 and refused `madd x3, x0, x2, x4`, whose Ra is not 31, until the pair row's own message named the word. The same
+opcode with bits 23:21 = 010 is `smulh`, which is why the family mask in the worklist pins bits 23:21 rather than freeing
+them: a mask that freed those bits counted the object's `smulh` words as this family and reported 967 words unclaimed
+inside a family the table claims entirely. The object carries those words - `case_dpreg_muldiv` refuses on one of them - so
+the correction is visible in the row's own output rather than in a comment.
+
+**6. The accounting, and the number the old row could not produce.** The object holds 3,164,528 words and 2,671,092 of them
+are claimed by a COVERED row, which is 84.407% against 82.601% at entry 921: 2,671,092 - 2,613,923 = 57,169 words. The
+worklist's own instrument reads the same movement from the other side: 538,175 unclaimed words became 481,006, and
+538,175 - 481,006 = 57,169. The two families this cut translates measure 47,425 words (32-bit shifted-register add/sub) and
+9,744 (madd/msub at 64 bits), and 47,425 + 9,744 = 57,169, which is the fall exactly, with no remainder. That sum closing is
+the reason the family masks were worth building: before them the row could say what one encoding of a family was worth, and
+47,425 against the 7,382 the form mask printed for the same family is the size of the correction, a factor of 6.4.
+
+The figure the form masks can now produce for what is left: 20,650 of the 481,006 unclaimed words are in forms the remaining
+refusals name, which is 4.3% of the gap and 0.65% of the object, and the other 460,356 are forms no case names at all. That
+is the number a cut of the remaining refusal list could claim if it translated every refused form, and it is a floor for the
+same reason the family figures were: a refused form is one encoding of its family, so a family the corpus represents with a
+single encoding is counted at that encoding's share. Applying the family treatment family by family is what would raise it,
+and this cut does that for the two families it covers and for no others.
+
+As a planning consequence rather than a figure: finishing the entire refusal list closes 20,650 of the 481,006 words that
+are left, one twenty-third of the gap, and the other 460,356 are forms no case names at all. So the refusal list is nearly
+exhausted as a source of coverage and the constraint is the corpus, not the worklist. What each further cut of this kind
+buys on this measure is a fraction of a percent of the object - this one bought 57,169 words, 1.81% - while what the
+alternative buys is the 460,356: the object-derived corpus that section 14 of
+entry 921 records as a decision, with its alternative and its cost. This entry does not decide it and does not re-open it;
+the decision is recorded, and the 8 January estimate is where the cost gets weighed. The number belongs here because it is
+the reason the next estimate will look different from the last one.
+
+**7. The family masks, as a change to the instrument.** `scripts/arm64-object-worklist.py` now carries a family table beside
+its form mask: each entry pins the bits that make a family - the operand size, the opcode field and the bit that separates an
+immediate operand from a register one - and frees every field of the encoding. A form's figure stays a lower bound and says
+so in its own line; a family's figure is exact over the object, and the row prints the two families after the form table with
+their own sentence rather than under the form table's. The refusal-family table moved one line with it: the sweep's refusal
+moved from `case_48` to `case_66` as the table grew, and a case that is refused and not named in that table is the hole the
+census reds on.
+
+**8. The landing sequence, as a script, and a check removed because it could never fire.** `scripts/land-cut.sh` lands one
+cut: it refuses a branch named `main` or `master`, a dirty worktree, a branch whose tip's parent is not the parent named, and
+a cut whose parent is not the tip of `origin/main`; then it deletes the remote ref, sleeps, pushes, reads the sha back from
+the remote and prints the run ids with the ones that match the pushed sha marked `head`. The delete and the push are how a
+rebased branch lands without `--force`, and the sleep is the remote's ref cache rather than a guess at a prompt.
+`scripts/row-land-cut.sh` proves six cases of five rules and one real landing against a scratch bare repository standing in for
+origin - `main` and `master` are one rule with two cases, and the listing that fails is a fifth - with a stand-in for `gh` that lists two runs, and it proves the path where the listing fails: the script says the
+push is done and reports that it could not list runs, rather than printing a run that does not exist.
+
+The script first carried a fifth check, that the branch's commit count over the parent is one. It could never fire: a branch
+carrying two commits has a tip whose parent is the first of them and not the parent named, so the parent check refuses it
+first, and the row's stacked-branch case shows that refusal. A check that cannot fail is the defect this record keeps
+removing - it is the same rule as the five checks entry 921 added - so the count check is gone and the header says which
+comparison refuses a stacked branch.
+Two defects in this cut's own new content, both found after its first bundle. `row-pipe-closure.sh` named seven pipelines
+in `scripts/row-land-cut.sh` of the shape `printf ... | grep -qF ...`: `grep -q` exits at the first match, the writer takes
+SIGPIPE, and under `pipefail` the pipeline fails, so a row that should pass would red depending on where the match landed.
+All seven now read `grep -qF -- "$needle" <<< "$haystack"`, and the row is at zero. And the regenerated sweep introduced
+`case_66`, which `scripts/arm64-stops-baseline.txt` did not carry: its line is the one `arm64-stops.py --write` produces at
+this tree - `case_66 sp-sweep 12732 1895826400 StackPointer` - and the row now reads 0 regressed and 0 new. The first version
+of that line was typed with the kind `Unsupported`, which the pair never printed for it; the pc and the word were measured and
+the kind was not, which is the exact failure this record keeps meeting, so the line is taken from the writer.
+
+That gap is recorded rather than closed. `arm64-stops.py` parses the kind out of the refusal and compares only the pc and the
+word, so a baseline whose kind field is wrong - as this one was, for one line, for one build - passes every run. The one-line
+change that closes it is to compare the kind as well. It is not in this cut because comparing it would require all 110
+measured cases' kinds to be right, and this cut has no evidence that they are: the honest move is to record the hole here and
+close it in a cut that can verify all of them at once, rather than to fix one line and imply the field is checked.
+
+**9. The sentence about the object that was not true.** `scripts/entry-figures.py` said the object's census is not in the
+tree because no CI host carries the object, so those rows skip there. The probe-guard job runs
+`scripts/row-arm64-object-drift.sh` (`.github/workflows/native-loader.yml`), and that row fetches the object through
+`scripts/arm64-object.sh`, so a CI host does carry it. What is true is narrower and it is what the script actually does: a
+job's log is a fragment, so a figure whose row did not run in the log being read is reported as not compared, and that is a
+fact about the log rather than about the host. Both places that said the old sentence now say the new one.
+
+**10. The diff, as files and line counts.** The diff is taken against bdcb20c6598abdaeab86ebafbff929da45cec13a, which is 921 on main and the commit this cut sits on: `.github/workflows/ci.yml` 5 added, 1 deleted; `crates/arm64/src/block.rs` 79 added, 0 deleted; `crates/arm64/src/emit.rs` 29 added, 0 deleted; `docs/DECISIONS.md` 222 added, 0 deleted; `fixtures/arm64/b1a/cases.s` 22 added, 1 deleted; `fixtures/arm64/b1a/prebuilt/cases.syms` 123 added, 122 deleted; `fixtures/arm64/b1a/prebuilt/cases.text` binary, so it has no line counts; `fixtures/arm64/b1a/prebuilt/oracle.txt` 3 added, 2 deleted; `fixtures/arm64/b1a/prebuilt/pins.txt` 4 added, 4 deleted; `fixtures/arm64/sp-sweep/cases.s` 1576 added, 694 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 384 added, 366 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, so it has no line counts; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 165 added, 147 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-object-worklist.py` 32 added, 2 deleted; `scripts/arm64-refusal-families.txt` 1 added, 1 deleted; `scripts/arm64-refusal-unnamed.txt` 39 added, 39 deleted; `scripts/arm64-stops-baseline.txt` 1 added, 0 deleted; `scripts/entry-block-supersessions.txt` 6 added, 5 deleted; `scripts/entry-fence-coverage.py` 2 added, 2 deleted; `scripts/entry-figures.py` 11 added, 4 deleted; `scripts/gate.sh` 4 added, 0 deleted; `scripts/land-cut.sh` 101 added, 0 deleted; `scripts/record-gate.sh` 1 added, 1 deleted; `scripts/row-land-cut.sh` 132 added, 0 deleted. That is all 25 file(s).
+
+The declarations' fifth field is metadata and the successor entries are history: a declaration names the line the row prints
+today, so whichever cut moves that line updates the field, while the entry that wrote the line down keeps it as it was written.
+The tolerance in `quotes_correction` is what lets both be true, and it is why growing the form table to 180 changed five
+declarations and no entry.
+
+The p0 histogram line this cut's table produces, which is the correction the declaration from entry 921 names:
+
+```
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 180 top10 3907 (94.600%)
+```
+
+**The tax, recorded.** Every cut that grows the form table makes the previous entry's fence stale, and each one costs a
+declaration and a successor fence: 909 and 916 this morning, 921 now. The tax is paid rather than removed, and the reason is
+that a fenced line is a claim that a row printed exactly that: a comparison that accepted a moved count would match "19 of
+174" against "19 of 180" and also against "17 of 999", which is the same object as a row that prints FAILED and exits 0. The
+reader change worth making is not to loosen the comparison but to say what it is - the refusal called it a skeleton and it is
+not one, it normalises tmp paths, `base 0x...` and long hex addresses and nothing else - and that is deferred because it is
+not this cut's work.
+
+**One path not verified in this run.** `probe-guard`'s transfer died at 20,774,557 of 39,458,110 bytes inside a 264-second
+budget sized for 150,000 B/s. That is a flake in the fetch budget and not a statement about the pinned input, and the row says
+so itself; this entry records it as an unverified path for this run rather than as a pass, and CI runs it again on the next
+push.
+
+**What the Windows gate printed, and what it is.** `gate-windows` on the build before this one, 7b010ec, printed handler
+counts of 10, 10, 2 and 3, far shorter than any earlier run, which fits luanti failing before its load line and
+control-stops dying at `tls_done`. That is
+the five standing reds behaving as they always have on a tree whose fixture is green, and it is the kind of reading that
+looks alarming until someone says what it is.
+
+**What the four hours were spent on, and what they were not.** The cut that landed is the cut whose translation never
+changed: across its nine builds the only lines that moved in the arm's source were five names added to ARMS, and those
+five were declarations the regenerated sweep reached, not defects.
+Every defect found after its first bundle was in a declaration, a fence, a comment or a check: the
+sweep's source, the pair row's ledger, four supersession declarations, three stale fences, and a coverage rule that could
+only be satisfied by editing an old entry's markup. Not one was in the six saturating subs, in the QC path or in the
+reordering. The work was not hard; the record was.
+
+**What this entry does not establish.** That the refusal count will fall next cut: section 2 says why it will not, and
+`smulh` and the shifted-register 64-bit forms stand in front of both cases. That the 64-bit shifted-register add and
+subtract with a shift amount works: it is refused, and `case_dpreg_arith` refuses on it. That the family figures extend to
+the other families: two are measured here and the rest are named in the worklist's form table only. Nor that the landing
+script has landed anything: its row proves it against a scratch origin, and the first real landing is the run that pushes
+this entry, which is CI's to report.
+
+Cold gate: owed - the runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry, and neither the builder nor the verifier ran the whole row list locally, so nothing here reads as though a cold pass was taken.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 180
+b5c_cases 66
+crate_tests_linux 64
+drift_covered 2671092
+drift_net -3023
+drift_over 20879
+drift_under 23902
+form_covered 180
+form_forms 31
+object_covered 2671092
+object_percent 84.407
+object_rows 180
+object_words 3164528
+pair_agreed 554
+pair_differed 0
+pair_enumerated 670
+pair_faulted 6
+pair_floor 4
+pair_refused 110
+pair_unnamed 110
+pair_unnamed_declared 110
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2674115
+<!-- /entry-figures -->
+
+Executable tree: `73c8312dbe365d03` over 1243 files

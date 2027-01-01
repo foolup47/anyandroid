@@ -364,9 +364,27 @@ _start:
     bl case_353
     bl case_354
     bl case_355
+    bl case_356
+    bl case_357
+    bl case_358
+    bl case_359
+    bl case_360
+    bl case_361
+    bl case_362
+    bl case_363
+    bl case_364
+    bl case_365
+    bl case_366
+    bl case_367
+    bl case_368
+    bl case_369
+    bl case_370
+    bl case_371
+    bl case_372
+    bl case_373
     mov x0, #1
     adr x1, out
-    movz x13, #14144
+    movz x13, #24800
     movk x13, #3, lsl #16
     mov x2, x13
     mov x8, #64
@@ -844,7 +862,7 @@ case_9:
     add x12, x12, #592
     ret
 
-// sub_reg with Rd = 31
+// add_reg_w with Rd = 31
 case_10:
     adr x9, in
     adr x11, scratch
@@ -858,8 +876,818 @@ case_10:
     mov x13, #2816
     add x13, x11, x13
     mov sp, x13
-    .inst 0xcb00001f
+    .inst 0x0b00001f
     mov x13, #2816
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// add_reg_w with Rn = 31
+case_11:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #6512
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #3072
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x0b0003e0
+    mov x13, #3072
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// add_reg_w with Rm = 31
+case_12:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #7104
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #3328
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x0b1f0000
+    mov x13, #3328
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// sub_reg_w with Rd = 31
+case_13:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #7696
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #3584
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x4b00001f
+    mov x13, #3584
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// sub_reg_w with Rn = 31
+case_14:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #8288
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #3840
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x4b0003e0
+    mov x13, #3840
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// sub_reg_w with Rm = 31
+case_15:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #8880
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #4096
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x4b1f0000
+    mov x13, #4096
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// adds_reg_w with Rd = 31
+case_16:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #9472
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #4352
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x2b00001f
+    mov x13, #4352
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// adds_reg_w with Rn = 31
+case_17:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #10064
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #4608
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x2b0003e0
+    mov x13, #4608
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// adds_reg_w with Rm = 31
+case_18:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #10656
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #4864
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x2b1f0000
+    mov x13, #4864
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// subs_reg_w with Rd = 31
+case_19:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #11248
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #5120
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x6b00001f
+    mov x13, #5120
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// subs_reg_w with Rn = 31
+case_20:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #11840
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #5376
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x6b0003e0
+    mov x13, #5376
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// subs_reg_w with Rm = 31
+case_21:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #12432
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #5632
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x6b1f0000
+    mov x13, #5632
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// madd with Rd = 31 (the table declares no field here)
+case_22:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #13024
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #5888
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x9b00001f
+    mov x13, #5888
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// madd with Rn = 31 (the table declares no field here)
+case_23:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #13616
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #6144
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x9b0003e0
+    mov x13, #6144
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// madd with Rm = 31 (the table declares no field here)
+case_24:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #14208
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #6400
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x9b1f0000
+    mov x13, #6400
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// msub with Rd = 31 (the table declares no field here)
+case_25:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #14800
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #6656
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x9b00801f
+    mov x13, #6656
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// msub with Rn = 31 (the table declares no field here)
+case_26:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #15392
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #6912
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x9b0083e0
+    mov x13, #6912
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// msub with Rm = 31 (the table declares no field here)
+case_27:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #15984
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #7168
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x9b1f8000
+    mov x13, #7168
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    mrs x14, fpsr
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    str x14, [x12, #72]
+    stp q0, q1, [x12, #80]
+    stp q2, q3, [x12, #112]
+    stp q4, q5, [x12, #144]
+    stp q6, q7, [x12, #176]
+    stp q8, q9, [x12, #208]
+    stp q10, q11, [x12, #240]
+    stp q12, q13, [x12, #272]
+    stp q14, q15, [x12, #304]
+    stp q16, q17, [x12, #336]
+    stp q18, q19, [x12, #368]
+    stp q20, q21, [x12, #400]
+    stp q22, q23, [x12, #432]
+    stp q24, q25, [x12, #464]
+    stp q26, q27, [x12, #496]
+    stp q28, q29, [x12, #528]
+    stp q30, q31, [x12, #560]
+    add x12, x12, #592
+    ret
+
+// sub_reg with Rd = 31
+case_28:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #16576
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #7424
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0xcb00001f
+    mov x13, #7424
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -890,21 +1718,21 @@ case_10:
     ret
 
 // sub_reg with Rn = 31
-case_11:
+case_29:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #6512
+    mov x13, #17168
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #3072
+    mov x13, #7680
     add x13, x11, x13
     mov sp, x13
     .inst 0xcb0003e0
-    mov x13, #3072
+    mov x13, #7680
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -935,21 +1763,21 @@ case_11:
     ret
 
 // sub_reg with Rm = 31
-case_12:
+case_30:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7104
+    mov x13, #17760
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #3328
+    mov x13, #7936
     add x13, x11, x13
     mov sp, x13
     .inst 0xcb1f0000
-    mov x13, #3328
+    mov x13, #7936
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -980,21 +1808,21 @@ case_12:
     ret
 
 // and_reg with Rd = 31
-case_13:
+case_31:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #7696
+    mov x13, #18352
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #3584
+    mov x13, #8192
     add x13, x11, x13
     mov sp, x13
     .inst 0x8a00001f
-    mov x13, #3584
+    mov x13, #8192
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1025,21 +1853,21 @@ case_13:
     ret
 
 // and_reg with Rn = 31
-case_14:
+case_32:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8288
+    mov x13, #18944
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #3840
+    mov x13, #8448
     add x13, x11, x13
     mov sp, x13
     .inst 0x8a0003e0
-    mov x13, #3840
+    mov x13, #8448
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1070,21 +1898,21 @@ case_14:
     ret
 
 // and_reg with Rm = 31
-case_15:
+case_33:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #8880
+    mov x13, #19536
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #4096
+    mov x13, #8704
     add x13, x11, x13
     mov sp, x13
     .inst 0x8a1f0000
-    mov x13, #4096
+    mov x13, #8704
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1115,21 +1943,21 @@ case_15:
     ret
 
 // orr_reg with Rd = 31
-case_16:
+case_34:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #9472
+    mov x13, #20128
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #4352
+    mov x13, #8960
     add x13, x11, x13
     mov sp, x13
     .inst 0xaa00001f
-    mov x13, #4352
+    mov x13, #8960
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1160,21 +1988,21 @@ case_16:
     ret
 
 // orr_reg with Rn = 31
-case_17:
+case_35:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10064
+    mov x13, #20720
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #4608
+    mov x13, #9216
     add x13, x11, x13
     mov sp, x13
     .inst 0xaa0003e0
-    mov x13, #4608
+    mov x13, #9216
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1205,21 +2033,21 @@ case_17:
     ret
 
 // orr_reg with Rm = 31
-case_18:
+case_36:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #10656
+    mov x13, #21312
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #4864
+    mov x13, #9472
     add x13, x11, x13
     mov sp, x13
     .inst 0xaa1f0000
-    mov x13, #4864
+    mov x13, #9472
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1250,21 +2078,21 @@ case_18:
     ret
 
 // eor_reg with Rd = 31
-case_19:
+case_37:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11248
+    mov x13, #21904
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #5120
+    mov x13, #9728
     add x13, x11, x13
     mov sp, x13
     .inst 0xca00001f
-    mov x13, #5120
+    mov x13, #9728
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1295,21 +2123,21 @@ case_19:
     ret
 
 // eor_reg with Rn = 31
-case_20:
+case_38:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #11840
+    mov x13, #22496
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #5376
+    mov x13, #9984
     add x13, x11, x13
     mov sp, x13
     .inst 0xca0003e0
-    mov x13, #5376
+    mov x13, #9984
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1340,21 +2168,21 @@ case_20:
     ret
 
 // eor_reg with Rm = 31
-case_21:
+case_39:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #12432
+    mov x13, #23088
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #5632
+    mov x13, #10240
     add x13, x11, x13
     mov sp, x13
     .inst 0xca1f0000
-    mov x13, #5632
+    mov x13, #10240
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1385,21 +2213,21 @@ case_21:
     ret
 
 // and_reg_w with Rd = 31
-case_22:
+case_40:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13024
+    mov x13, #23680
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #5888
+    mov x13, #10496
     add x13, x11, x13
     mov sp, x13
     .inst 0x0a00001f
-    mov x13, #5888
+    mov x13, #10496
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1430,21 +2258,21 @@ case_22:
     ret
 
 // and_reg_w with Rn = 31
-case_23:
+case_41:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #13616
+    mov x13, #24272
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #6144
+    mov x13, #10752
     add x13, x11, x13
     mov sp, x13
     .inst 0x0a0003e0
-    mov x13, #6144
+    mov x13, #10752
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1475,21 +2303,21 @@ case_23:
     ret
 
 // and_reg_w with Rm = 31
-case_24:
+case_42:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14208
+    mov x13, #24864
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #6400
+    mov x13, #11008
     add x13, x11, x13
     mov sp, x13
     .inst 0x0a1f0000
-    mov x13, #6400
+    mov x13, #11008
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1520,21 +2348,21 @@ case_24:
     ret
 
 // orr_reg_w with Rd = 31
-case_25:
+case_43:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #14800
+    mov x13, #25456
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #6656
+    mov x13, #11264
     add x13, x11, x13
     mov sp, x13
     .inst 0x2a00001f
-    mov x13, #6656
+    mov x13, #11264
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1565,21 +2393,21 @@ case_25:
     ret
 
 // orr_reg_w with Rn = 31
-case_26:
+case_44:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15392
+    mov x13, #26048
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #6912
+    mov x13, #11520
     add x13, x11, x13
     mov sp, x13
     .inst 0x2a0003e0
-    mov x13, #6912
+    mov x13, #11520
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1610,21 +2438,21 @@ case_26:
     ret
 
 // orr_reg_w with Rm = 31
-case_27:
+case_45:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #15984
+    mov x13, #26640
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #7168
+    mov x13, #11776
     add x13, x11, x13
     mov sp, x13
     .inst 0x2a1f0000
-    mov x13, #7168
+    mov x13, #11776
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1655,21 +2483,21 @@ case_27:
     ret
 
 // eor_reg_w with Rd = 31
-case_28:
+case_46:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #16576
+    mov x13, #27232
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #7424
+    mov x13, #12032
     add x13, x11, x13
     mov sp, x13
     .inst 0x4a00001f
-    mov x13, #7424
+    mov x13, #12032
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1700,21 +2528,21 @@ case_28:
     ret
 
 // eor_reg_w with Rn = 31
-case_29:
+case_47:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #17168
+    mov x13, #27824
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #7680
+    mov x13, #12288
     add x13, x11, x13
     mov sp, x13
     .inst 0x4a0003e0
-    mov x13, #7680
+    mov x13, #12288
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1745,21 +2573,21 @@ case_29:
     ret
 
 // eor_reg_w with Rm = 31
-case_30:
+case_48:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #17760
+    mov x13, #28416
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #7936
+    mov x13, #12544
     add x13, x11, x13
     mov sp, x13
     .inst 0x4a1f0000
-    mov x13, #7936
+    mov x13, #12544
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1790,21 +2618,21 @@ case_30:
     ret
 
 // and_imm_w with Rd = 31
-case_31:
+case_49:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #18352
+    mov x13, #29008
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #8192
+    mov x13, #12800
     add x13, x11, x13
     mov sp, x13
     .inst 0x1200001f
-    mov x13, #8192
+    mov x13, #12800
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1835,21 +2663,21 @@ case_31:
     ret
 
 // and_imm_w with Rn = 31
-case_32:
+case_50:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #18944
+    mov x13, #29600
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #8448
+    mov x13, #13056
     add x13, x11, x13
     mov sp, x13
     .inst 0x120003e0
-    mov x13, #8448
+    mov x13, #13056
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1880,21 +2708,21 @@ case_32:
     ret
 
 // and_imm_w with Rm = 31 (the table declares no field here)
-case_33:
+case_51:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #19536
+    mov x13, #30192
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #8704
+    mov x13, #13312
     add x13, x11, x13
     mov sp, x13
     .inst 0x121f0000
-    mov x13, #8704
+    mov x13, #13312
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1925,21 +2753,21 @@ case_33:
     ret
 
 // rev_w with Rd = 31
-case_34:
+case_52:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #20128
+    mov x13, #30784
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #8960
+    mov x13, #13568
     add x13, x11, x13
     mov sp, x13
     .inst 0x5ac0081f
-    mov x13, #8960
+    mov x13, #13568
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1970,21 +2798,21 @@ case_34:
     ret
 
 // rev_w with Rn = 31
-case_35:
+case_53:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #20720
+    mov x13, #31376
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #9216
+    mov x13, #13824
     add x13, x11, x13
     mov sp, x13
     .inst 0x5ac00be0
-    mov x13, #9216
+    mov x13, #13824
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2015,21 +2843,21 @@ case_35:
     ret
 
 // ldr_x with Rd = 31 (the table declares no field here)
-case_36:
+case_54:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #21312
+    mov x13, #31968
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #9472
+    mov x13, #14080
     add x13, x11, x13
     mov sp, x13
     .inst 0xf940001f
-    mov x13, #9472
+    mov x13, #14080
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2060,21 +2888,21 @@ case_36:
     ret
 
 // ldr_x with Rn = 31
-case_37:
+case_55:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #21904
+    mov x13, #32560
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #9728
+    mov x13, #14336
     add x13, x11, x13
     mov sp, x13
     .inst 0xf94003e0
-    mov x13, #9728
+    mov x13, #14336
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2105,21 +2933,21 @@ case_37:
     ret
 
 // str_x with Rd = 31 (the table declares no field here)
-case_38:
+case_56:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #22496
+    mov x13, #33152
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #9984
+    mov x13, #14592
     add x13, x11, x13
     mov sp, x13
     .inst 0xf900001f
-    mov x13, #9984
+    mov x13, #14592
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2150,21 +2978,21 @@ case_38:
     ret
 
 // str_x with Rn = 31
-case_39:
+case_57:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #23088
+    mov x13, #33744
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #10240
+    mov x13, #14848
     add x13, x11, x13
     mov sp, x13
     .inst 0xf90003e0
-    mov x13, #10240
+    mov x13, #14848
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2195,21 +3023,21 @@ case_39:
     ret
 
 // ldr_w with Rd = 31 (the table declares no field here)
-case_40:
+case_58:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #23680
+    mov x13, #34336
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #10496
+    mov x13, #15104
     add x13, x11, x13
     mov sp, x13
     .inst 0xb940001f
-    mov x13, #10496
+    mov x13, #15104
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2240,21 +3068,21 @@ case_40:
     ret
 
 // ldr_w with Rn = 31
-case_41:
+case_59:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #24272
+    mov x13, #34928
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #10752
+    mov x13, #15360
     add x13, x11, x13
     mov sp, x13
     .inst 0xb94003e0
-    mov x13, #10752
+    mov x13, #15360
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2285,21 +3113,21 @@ case_41:
     ret
 
 // str_w with Rd = 31 (the table declares no field here)
-case_42:
+case_60:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #24864
+    mov x13, #35520
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #11008
+    mov x13, #15616
     add x13, x11, x13
     mov sp, x13
     .inst 0xb900001f
-    mov x13, #11008
+    mov x13, #15616
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2330,21 +3158,21 @@ case_42:
     ret
 
 // str_w with Rn = 31
-case_43:
+case_61:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #25456
+    mov x13, #36112
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #11264
+    mov x13, #15872
     add x13, x11, x13
     mov sp, x13
     .inst 0xb90003e0
-    mov x13, #11264
+    mov x13, #15872
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2375,21 +3203,21 @@ case_43:
     ret
 
 // subs_reg with Rd = 31 (the table declares no field here)
-case_44:
+case_62:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #26048
+    mov x13, #36704
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #11520
+    mov x13, #16128
     add x13, x11, x13
     mov sp, x13
     .inst 0xeb00001f
-    mov x13, #11520
+    mov x13, #16128
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2420,21 +3248,21 @@ case_44:
     ret
 
 // subs_reg with Rn = 31
-case_45:
+case_63:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #26640
+    mov x13, #37296
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #11776
+    mov x13, #16384
     add x13, x11, x13
     mov sp, x13
     .inst 0xeb0003ff
-    mov x13, #11776
+    mov x13, #16384
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2465,21 +3293,21 @@ case_45:
     ret
 
 // subs_reg with Rm = 31 (the table declares no field here)
-case_46:
+case_64:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #27232
+    mov x13, #37888
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #12032
+    mov x13, #16640
     add x13, x11, x13
     mov sp, x13
     .inst 0xeb1f001f
-    mov x13, #12032
+    mov x13, #16640
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2510,21 +3338,21 @@ case_46:
     ret
 
 // subs_imm with Rd = 31 (the table declares no field here)
-case_47:
+case_65:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #27824
+    mov x13, #38480
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #12288
+    mov x13, #16896
     add x13, x11, x13
     mov sp, x13
     .inst 0x7100001f
-    mov x13, #12288
+    mov x13, #16896
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2555,21 +3383,21 @@ case_47:
     ret
 
 // subs_imm with Rn = 31
-case_48:
+case_66:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #28416
+    mov x13, #39072
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #12544
+    mov x13, #17152
     add x13, x11, x13
     mov sp, x13
     .inst 0x710003e0
-    mov x13, #12544
+    mov x13, #17152
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2600,21 +3428,21 @@ case_48:
     ret
 
 // movn_w with Rd = 31
-case_49:
+case_67:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #29008
+    mov x13, #39664
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #12800
+    mov x13, #17408
     add x13, x11, x13
     mov sp, x13
     .inst 0x1280001f
-    mov x13, #12800
+    mov x13, #17408
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2645,21 +3473,21 @@ case_49:
     ret
 
 // movn_w with Rn = 31 (the table declares no field here)
-case_50:
+case_68:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #29600
+    mov x13, #40256
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #13056
+    mov x13, #17664
     add x13, x11, x13
     mov sp, x13
     .inst 0x128003e0
-    mov x13, #13056
+    mov x13, #17664
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2690,21 +3518,21 @@ case_50:
     ret
 
 // movn_w with Rm = 31 (the table declares no field here)
-case_51:
+case_69:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #30192
+    mov x13, #40848
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #13312
+    mov x13, #17920
     add x13, x11, x13
     mov sp, x13
     .inst 0x129f0000
-    mov x13, #13312
+    mov x13, #17920
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2735,21 +3563,21 @@ case_51:
     ret
 
 // movn_w_lsl16 with Rd = 31
-case_52:
+case_70:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #30784
+    mov x13, #41440
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #13568
+    mov x13, #18176
     add x13, x11, x13
     mov sp, x13
     .inst 0x12a0001f
-    mov x13, #13568
+    mov x13, #18176
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2780,21 +3608,21 @@ case_52:
     ret
 
 // movn_w_lsl16 with Rn = 31 (the table declares no field here)
-case_53:
+case_71:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #31376
+    mov x13, #42032
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #13824
+    mov x13, #18432
     add x13, x11, x13
     mov sp, x13
     .inst 0x12a003e0
-    mov x13, #13824
+    mov x13, #18432
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2825,21 +3653,21 @@ case_53:
     ret
 
 // movn_w_lsl16 with Rm = 31 (the table declares no field here)
-case_54:
+case_72:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #31968
+    mov x13, #42624
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #14080
+    mov x13, #18688
     add x13, x11, x13
     mov sp, x13
     .inst 0x12bf0000
-    mov x13, #14080
+    mov x13, #18688
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2870,21 +3698,21 @@ case_54:
     ret
 
 // movn_x with Rd = 31
-case_55:
+case_73:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #32560
+    mov x13, #43216
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #14336
+    mov x13, #18944
     add x13, x11, x13
     mov sp, x13
     .inst 0x9280001f
-    mov x13, #14336
+    mov x13, #18944
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2915,21 +3743,21 @@ case_55:
     ret
 
 // movn_x with Rn = 31 (the table declares no field here)
-case_56:
+case_74:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #33152
+    mov x13, #43808
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #14592
+    mov x13, #19200
     add x13, x11, x13
     mov sp, x13
     .inst 0x928003e0
-    mov x13, #14592
+    mov x13, #19200
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -2960,21 +3788,21 @@ case_56:
     ret
 
 // movn_x with Rm = 31 (the table declares no field here)
-case_57:
+case_75:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #33744
+    mov x13, #44400
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #14848
+    mov x13, #19456
     add x13, x11, x13
     mov sp, x13
     .inst 0x929f0000
-    mov x13, #14848
+    mov x13, #19456
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3005,21 +3833,21 @@ case_57:
     ret
 
 // movn_x_lsl16 with Rd = 31
-case_58:
+case_76:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #34336
+    mov x13, #44992
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #15104
+    mov x13, #19712
     add x13, x11, x13
     mov sp, x13
     .inst 0x92a0001f
-    mov x13, #15104
+    mov x13, #19712
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3050,21 +3878,21 @@ case_58:
     ret
 
 // movn_x_lsl16 with Rn = 31 (the table declares no field here)
-case_59:
+case_77:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #34928
+    mov x13, #45584
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #15360
+    mov x13, #19968
     add x13, x11, x13
     mov sp, x13
     .inst 0x92a003e0
-    mov x13, #15360
+    mov x13, #19968
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3095,21 +3923,21 @@ case_59:
     ret
 
 // movn_x_lsl16 with Rm = 31 (the table declares no field here)
-case_60:
+case_78:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #35520
+    mov x13, #46176
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #15616
+    mov x13, #20224
     add x13, x11, x13
     mov sp, x13
     .inst 0x92bf0000
-    mov x13, #15616
+    mov x13, #20224
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3140,21 +3968,21 @@ case_60:
     ret
 
 // movn_x_lsl32 with Rd = 31
-case_61:
+case_79:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #36112
+    mov x13, #46768
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #15872
+    mov x13, #20480
     add x13, x11, x13
     mov sp, x13
     .inst 0x92c0001f
-    mov x13, #15872
+    mov x13, #20480
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3185,21 +4013,21 @@ case_61:
     ret
 
 // movn_x_lsl32 with Rn = 31 (the table declares no field here)
-case_62:
+case_80:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #36704
+    mov x13, #47360
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #16128
+    mov x13, #20736
     add x13, x11, x13
     mov sp, x13
     .inst 0x92c003e0
-    mov x13, #16128
+    mov x13, #20736
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3230,21 +4058,21 @@ case_62:
     ret
 
 // movn_x_lsl32 with Rm = 31 (the table declares no field here)
-case_63:
+case_81:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #37296
+    mov x13, #47952
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #16384
+    mov x13, #20992
     add x13, x11, x13
     mov sp, x13
     .inst 0x92df0000
-    mov x13, #16384
+    mov x13, #20992
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3275,21 +4103,21 @@ case_63:
     ret
 
 // movn_x_lsl48 with Rd = 31
-case_64:
+case_82:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #37888
+    mov x13, #48544
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #16640
+    mov x13, #21248
     add x13, x11, x13
     mov sp, x13
     .inst 0x92e0001f
-    mov x13, #16640
+    mov x13, #21248
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3320,21 +4148,21 @@ case_64:
     ret
 
 // movn_x_lsl48 with Rn = 31 (the table declares no field here)
-case_65:
+case_83:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #38480
+    mov x13, #49136
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #16896
+    mov x13, #21504
     add x13, x11, x13
     mov sp, x13
     .inst 0x92e003e0
-    mov x13, #16896
+    mov x13, #21504
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3365,21 +4193,21 @@ case_65:
     ret
 
 // movn_x_lsl48 with Rm = 31 (the table declares no field here)
-case_66:
+case_84:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #39072
+    mov x13, #49728
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #17152
+    mov x13, #21760
     add x13, x11, x13
     mov sp, x13
     .inst 0x92ff0000
-    mov x13, #17152
+    mov x13, #21760
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3410,21 +4238,21 @@ case_66:
     ret
 
 // movz_w with Rd = 31
-case_67:
+case_85:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #39664
+    mov x13, #50320
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #17408
+    mov x13, #22016
     add x13, x11, x13
     mov sp, x13
     .inst 0x5280001f
-    mov x13, #17408
+    mov x13, #22016
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3455,21 +4283,21 @@ case_67:
     ret
 
 // movz_w with Rn = 31 (the table declares no field here)
-case_68:
+case_86:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #40256
+    mov x13, #50912
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #17664
+    mov x13, #22272
     add x13, x11, x13
     mov sp, x13
     .inst 0x528003e0
-    mov x13, #17664
+    mov x13, #22272
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3500,21 +4328,21 @@ case_68:
     ret
 
 // movz_w with Rm = 31 (the table declares no field here)
-case_69:
+case_87:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #40848
+    mov x13, #51504
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #17920
+    mov x13, #22528
     add x13, x11, x13
     mov sp, x13
     .inst 0x529f0000
-    mov x13, #17920
+    mov x13, #22528
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3545,21 +4373,21 @@ case_69:
     ret
 
 // movz_w_lsl16 with Rd = 31
-case_70:
+case_88:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #41440
+    mov x13, #52096
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #18176
+    mov x13, #22784
     add x13, x11, x13
     mov sp, x13
     .inst 0x52a0001f
-    mov x13, #18176
+    mov x13, #22784
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3590,21 +4418,21 @@ case_70:
     ret
 
 // movz_w_lsl16 with Rn = 31 (the table declares no field here)
-case_71:
+case_89:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #42032
+    mov x13, #52688
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #18432
+    mov x13, #23040
     add x13, x11, x13
     mov sp, x13
     .inst 0x52a003e0
-    mov x13, #18432
+    mov x13, #23040
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3635,21 +4463,21 @@ case_71:
     ret
 
 // movz_w_lsl16 with Rm = 31 (the table declares no field here)
-case_72:
+case_90:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #42624
+    mov x13, #53280
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #18688
+    mov x13, #23296
     add x13, x11, x13
     mov sp, x13
     .inst 0x52bf0000
-    mov x13, #18688
+    mov x13, #23296
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3680,21 +4508,21 @@ case_72:
     ret
 
 // movz_x with Rd = 31
-case_73:
+case_91:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #43216
+    mov x13, #53872
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #18944
+    mov x13, #23552
     add x13, x11, x13
     mov sp, x13
     .inst 0xd280001f
-    mov x13, #18944
+    mov x13, #23552
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3725,21 +4553,21 @@ case_73:
     ret
 
 // movz_x with Rn = 31 (the table declares no field here)
-case_74:
+case_92:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #43808
+    mov x13, #54464
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #19200
+    mov x13, #23808
     add x13, x11, x13
     mov sp, x13
     .inst 0xd28003e0
-    mov x13, #19200
+    mov x13, #23808
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3770,21 +4598,21 @@ case_74:
     ret
 
 // movz_x with Rm = 31 (the table declares no field here)
-case_75:
+case_93:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #44400
+    mov x13, #55056
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #19456
+    mov x13, #24064
     add x13, x11, x13
     mov sp, x13
     .inst 0xd29f0000
-    mov x13, #19456
+    mov x13, #24064
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3815,21 +4643,21 @@ case_75:
     ret
 
 // movz_x_lsl16 with Rd = 31
-case_76:
+case_94:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #44992
+    mov x13, #55648
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #19712
+    mov x13, #24320
     add x13, x11, x13
     mov sp, x13
     .inst 0xd2a0001f
-    mov x13, #19712
+    mov x13, #24320
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3860,21 +4688,21 @@ case_76:
     ret
 
 // movz_x_lsl16 with Rn = 31 (the table declares no field here)
-case_77:
+case_95:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #45584
+    mov x13, #56240
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #19968
+    mov x13, #24576
     add x13, x11, x13
     mov sp, x13
     .inst 0xd2a003e0
-    mov x13, #19968
+    mov x13, #24576
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3905,21 +4733,21 @@ case_77:
     ret
 
 // movz_x_lsl16 with Rm = 31 (the table declares no field here)
-case_78:
+case_96:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #46176
+    mov x13, #56832
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #20224
+    mov x13, #24832
     add x13, x11, x13
     mov sp, x13
     .inst 0xd2bf0000
-    mov x13, #20224
+    mov x13, #24832
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3950,21 +4778,21 @@ case_78:
     ret
 
 // movz_x_lsl32 with Rd = 31
-case_79:
+case_97:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #46768
+    mov x13, #57424
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #20480
+    mov x13, #25088
     add x13, x11, x13
     mov sp, x13
     .inst 0xd2c0001f
-    mov x13, #20480
+    mov x13, #25088
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -3995,21 +4823,21 @@ case_79:
     ret
 
 // movz_x_lsl32 with Rn = 31 (the table declares no field here)
-case_80:
+case_98:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #47360
+    mov x13, #58016
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #20736
+    mov x13, #25344
     add x13, x11, x13
     mov sp, x13
     .inst 0xd2c003e0
-    mov x13, #20736
+    mov x13, #25344
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4040,21 +4868,21 @@ case_80:
     ret
 
 // movz_x_lsl32 with Rm = 31 (the table declares no field here)
-case_81:
+case_99:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #47952
+    mov x13, #58608
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #20992
+    mov x13, #25600
     add x13, x11, x13
     mov sp, x13
     .inst 0xd2df0000
-    mov x13, #20992
+    mov x13, #25600
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4085,21 +4913,21 @@ case_81:
     ret
 
 // movz_x_lsl48 with Rd = 31
-case_82:
+case_100:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #48544
+    mov x13, #59200
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #21248
+    mov x13, #25856
     add x13, x11, x13
     mov sp, x13
     .inst 0xd2e0001f
-    mov x13, #21248
+    mov x13, #25856
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4130,21 +4958,21 @@ case_82:
     ret
 
 // movz_x_lsl48 with Rn = 31 (the table declares no field here)
-case_83:
+case_101:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #49136
+    mov x13, #59792
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #21504
+    mov x13, #26112
     add x13, x11, x13
     mov sp, x13
     .inst 0xd2e003e0
-    mov x13, #21504
+    mov x13, #26112
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4175,21 +5003,21 @@ case_83:
     ret
 
 // movz_x_lsl48 with Rm = 31 (the table declares no field here)
-case_84:
+case_102:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #49728
+    mov x13, #60384
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #21760
+    mov x13, #26368
     add x13, x11, x13
     mov sp, x13
     .inst 0xd2ff0000
-    mov x13, #21760
+    mov x13, #26368
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4220,21 +5048,21 @@ case_84:
     ret
 
 // movk_w with Rd = 31
-case_85:
+case_103:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #50320
+    mov x13, #60976
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #22016
+    mov x13, #26624
     add x13, x11, x13
     mov sp, x13
     .inst 0x7280001f
-    mov x13, #22016
+    mov x13, #26624
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4265,21 +5093,21 @@ case_85:
     ret
 
 // movk_w with Rn = 31 (the table declares no field here)
-case_86:
+case_104:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #50912
+    mov x13, #61568
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #22272
+    mov x13, #26880
     add x13, x11, x13
     mov sp, x13
     .inst 0x728003e0
-    mov x13, #22272
+    mov x13, #26880
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4310,21 +5138,21 @@ case_86:
     ret
 
 // movk_w with Rm = 31 (the table declares no field here)
-case_87:
+case_105:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #51504
+    mov x13, #62160
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #22528
+    mov x13, #27136
     add x13, x11, x13
     mov sp, x13
     .inst 0x729f0000
-    mov x13, #22528
+    mov x13, #27136
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4355,21 +5183,21 @@ case_87:
     ret
 
 // movk_w_lsl16 with Rd = 31
-case_88:
+case_106:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #52096
+    mov x13, #62752
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #22784
+    mov x13, #27392
     add x13, x11, x13
     mov sp, x13
     .inst 0x72a0001f
-    mov x13, #22784
+    mov x13, #27392
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4400,21 +5228,21 @@ case_88:
     ret
 
 // movk_w_lsl16 with Rn = 31 (the table declares no field here)
-case_89:
+case_107:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #52688
+    mov x13, #63344
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #23040
+    mov x13, #27648
     add x13, x11, x13
     mov sp, x13
     .inst 0x72a003e0
-    mov x13, #23040
+    mov x13, #27648
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4445,21 +5273,21 @@ case_89:
     ret
 
 // movk_w_lsl16 with Rm = 31 (the table declares no field here)
-case_90:
+case_108:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #53280
+    mov x13, #63936
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #23296
+    mov x13, #27904
     add x13, x11, x13
     mov sp, x13
     .inst 0x72bf0000
-    mov x13, #23296
+    mov x13, #27904
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4490,21 +5318,21 @@ case_90:
     ret
 
 // movk_x with Rd = 31
-case_91:
+case_109:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #53872
+    mov x13, #64528
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #23552
+    mov x13, #28160
     add x13, x11, x13
     mov sp, x13
     .inst 0xf280001f
-    mov x13, #23552
+    mov x13, #28160
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4535,21 +5363,21 @@ case_91:
     ret
 
 // movk_x with Rn = 31 (the table declares no field here)
-case_92:
+case_110:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #54464
+    mov x13, #65120
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #23808
+    mov x13, #28416
     add x13, x11, x13
     mov sp, x13
     .inst 0xf28003e0
-    mov x13, #23808
+    mov x13, #28416
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4580,21 +5408,22 @@ case_92:
     ret
 
 // movk_x with Rm = 31 (the table declares no field here)
-case_93:
+case_111:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #55056
+    movz x13, #176
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #24064
+    mov x13, #28672
     add x13, x11, x13
     mov sp, x13
     .inst 0xf29f0000
-    mov x13, #24064
+    mov x13, #28672
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4625,21 +5454,22 @@ case_93:
     ret
 
 // movk_x_lsl16 with Rd = 31
-case_94:
+case_112:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #55648
+    movz x13, #768
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #24320
+    mov x13, #28928
     add x13, x11, x13
     mov sp, x13
     .inst 0xf2a0001f
-    mov x13, #24320
+    mov x13, #28928
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4670,21 +5500,22 @@ case_94:
     ret
 
 // movk_x_lsl16 with Rn = 31 (the table declares no field here)
-case_95:
+case_113:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #56240
+    movz x13, #1360
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #24576
+    mov x13, #29184
     add x13, x11, x13
     mov sp, x13
     .inst 0xf2a003e0
-    mov x13, #24576
+    mov x13, #29184
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4715,21 +5546,22 @@ case_95:
     ret
 
 // movk_x_lsl16 with Rm = 31 (the table declares no field here)
-case_96:
+case_114:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #56832
+    movz x13, #1952
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #24832
+    mov x13, #29440
     add x13, x11, x13
     mov sp, x13
     .inst 0xf2bf0000
-    mov x13, #24832
+    mov x13, #29440
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4760,21 +5592,22 @@ case_96:
     ret
 
 // movk_x_lsl32 with Rd = 31
-case_97:
+case_115:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #57424
+    movz x13, #2544
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #25088
+    mov x13, #29696
     add x13, x11, x13
     mov sp, x13
     .inst 0xf2c0001f
-    mov x13, #25088
+    mov x13, #29696
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4805,21 +5638,22 @@ case_97:
     ret
 
 // movk_x_lsl32 with Rn = 31 (the table declares no field here)
-case_98:
+case_116:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #58016
+    movz x13, #3136
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #25344
+    mov x13, #29952
     add x13, x11, x13
     mov sp, x13
     .inst 0xf2c003e0
-    mov x13, #25344
+    mov x13, #29952
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4850,21 +5684,22 @@ case_98:
     ret
 
 // movk_x_lsl32 with Rm = 31 (the table declares no field here)
-case_99:
+case_117:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #58608
+    movz x13, #3728
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #25600
+    mov x13, #30208
     add x13, x11, x13
     mov sp, x13
     .inst 0xf2df0000
-    mov x13, #25600
+    mov x13, #30208
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4895,21 +5730,22 @@ case_99:
     ret
 
 // movk_x_lsl48 with Rd = 31
-case_100:
+case_118:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #59200
+    movz x13, #4320
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #25856
+    mov x13, #30464
     add x13, x11, x13
     mov sp, x13
     .inst 0xf2e0001f
-    mov x13, #25856
+    mov x13, #30464
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4940,21 +5776,22 @@ case_100:
     ret
 
 // movk_x_lsl48 with Rn = 31 (the table declares no field here)
-case_101:
+case_119:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #59792
+    movz x13, #4912
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #26112
+    mov x13, #30720
     add x13, x11, x13
     mov sp, x13
     .inst 0xf2e003e0
-    mov x13, #26112
+    mov x13, #30720
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -4985,21 +5822,22 @@ case_101:
     ret
 
 // movk_x_lsl48 with Rm = 31 (the table declares no field here)
-case_102:
+case_120:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #60384
+    movz x13, #5504
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #26368
+    mov x13, #30976
     add x13, x11, x13
     mov sp, x13
     .inst 0xf2ff0000
-    mov x13, #26368
+    mov x13, #30976
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5030,21 +5868,22 @@ case_102:
     ret
 
 // lsr_imm with Rd = 31 (the table declares no field here)
-case_103:
+case_121:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #60976
+    movz x13, #6096
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #26624
+    mov x13, #31232
     add x13, x11, x13
     mov sp, x13
     .inst 0xd340fc1f
-    mov x13, #26624
+    mov x13, #31232
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5075,21 +5914,22 @@ case_103:
     ret
 
 // lsr_imm with Rn = 31
-case_104:
+case_122:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #61568
+    movz x13, #6688
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #26880
+    mov x13, #31488
     add x13, x11, x13
     mov sp, x13
     .inst 0xd340ffe0
-    mov x13, #26880
+    mov x13, #31488
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5120,21 +5960,22 @@ case_104:
     ret
 
 // lsr_imm_w with Rd = 31 (the table declares no field here)
-case_105:
+case_123:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #62160
+    movz x13, #7280
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #27136
+    mov x13, #31744
     add x13, x11, x13
     mov sp, x13
     .inst 0x53007c1f
-    mov x13, #27136
+    mov x13, #31744
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5165,21 +6006,22 @@ case_105:
     ret
 
 // lsr_imm_w with Rn = 31
-case_106:
+case_124:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #62752
+    movz x13, #7872
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #27392
+    mov x13, #32000
     add x13, x11, x13
     mov sp, x13
     .inst 0x53007fe0
-    mov x13, #27392
+    mov x13, #32000
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5210,21 +6052,22 @@ case_106:
     ret
 
 // lsr_imm_w with Rm = 31 (the table declares no field here)
-case_107:
+case_125:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #63344
+    movz x13, #8464
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #27648
+    mov x13, #32256
     add x13, x11, x13
     mov sp, x13
     .inst 0x531f7c00
-    mov x13, #27648
+    mov x13, #32256
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5255,21 +6098,22 @@ case_107:
     ret
 
 // lsl_imm with Rd = 31 (the table declares no field here)
-case_108:
+case_126:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #63936
+    movz x13, #9056
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #27904
+    mov x13, #32512
     add x13, x11, x13
     mov sp, x13
     .inst 0xd370bc1f
-    mov x13, #27904
+    mov x13, #32512
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5300,21 +6144,22 @@ case_108:
     ret
 
 // lsl_imm with Rn = 31
-case_109:
+case_127:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #64528
+    movz x13, #9648
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #28160
+    mov x13, #32768
     add x13, x11, x13
     mov sp, x13
     .inst 0xd370bfe0
-    mov x13, #28160
+    mov x13, #32768
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5345,21 +6190,22 @@ case_109:
     ret
 
 // lsl_imm_w with Rd = 31 (the table declares no field here)
-case_110:
+case_128:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    mov x13, #65120
+    movz x13, #10240
+    movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #28416
+    mov x13, #33024
     add x13, x11, x13
     mov sp, x13
     .inst 0x53103c1f
-    mov x13, #28416
+    mov x13, #33024
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5390,22 +6236,22 @@ case_110:
     ret
 
 // lsl_imm_w with Rn = 31
-case_111:
+case_129:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #176
+    movz x13, #10832
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #28672
+    mov x13, #33280
     add x13, x11, x13
     mov sp, x13
     .inst 0x53103fe0
-    mov x13, #28672
+    mov x13, #33280
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5436,22 +6282,22 @@ case_111:
     ret
 
 // ldr_reg_lsl with Rd = 31
-case_112:
+case_130:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #768
+    movz x13, #11424
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #28928
+    mov x13, #33536
     add x13, x11, x13
     mov sp, x13
     .inst 0xb860681f
-    mov x13, #28928
+    mov x13, #33536
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5482,22 +6328,22 @@ case_112:
     ret
 
 // ldr_reg_lsl with Rn = 31
-case_113:
+case_131:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #1360
+    movz x13, #12016
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #29184
+    mov x13, #33792
     add x13, x11, x13
     mov sp, x13
     .inst 0xb8606be0
-    mov x13, #29184
+    mov x13, #33792
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5528,22 +6374,22 @@ case_113:
     ret
 
 // ldr_reg_lsl with Rm = 31 (the table declares no field here)
-case_114:
+case_132:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #1952
+    movz x13, #12608
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #29440
+    mov x13, #34048
     add x13, x11, x13
     mov sp, x13
     .inst 0xb87f6800
-    mov x13, #29440
+    mov x13, #34048
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5574,22 +6420,22 @@ case_114:
     ret
 
 // ldr_reg_lsl_s with Rd = 31
-case_115:
+case_133:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #2544
+    movz x13, #13200
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #29696
+    mov x13, #34304
     add x13, x11, x13
     mov sp, x13
     .inst 0xb860781f
-    mov x13, #29696
+    mov x13, #34304
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5620,22 +6466,22 @@ case_115:
     ret
 
 // ldr_reg_lsl_s with Rn = 31
-case_116:
+case_134:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #3136
+    movz x13, #13792
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #29952
+    mov x13, #34560
     add x13, x11, x13
     mov sp, x13
     .inst 0xb8607be0
-    mov x13, #29952
+    mov x13, #34560
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5666,22 +6512,22 @@ case_116:
     ret
 
 // ldr_reg_lsl_s with Rm = 31 (the table declares no field here)
-case_117:
+case_135:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #3728
+    movz x13, #14384
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #30208
+    mov x13, #34816
     add x13, x11, x13
     mov sp, x13
     .inst 0xb87f7800
-    mov x13, #30208
+    mov x13, #34816
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5712,22 +6558,22 @@ case_117:
     ret
 
 // ldr_reg_uxtw with Rd = 31
-case_118:
+case_136:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #4320
+    movz x13, #14976
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #30464
+    mov x13, #35072
     add x13, x11, x13
     mov sp, x13
     .inst 0xb860481f
-    mov x13, #30464
+    mov x13, #35072
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5758,22 +6604,22 @@ case_118:
     ret
 
 // ldr_reg_uxtw with Rn = 31
-case_119:
+case_137:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #4912
+    movz x13, #15568
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #30720
+    mov x13, #35328
     add x13, x11, x13
     mov sp, x13
     .inst 0xb8604be0
-    mov x13, #30720
+    mov x13, #35328
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5804,22 +6650,22 @@ case_119:
     ret
 
 // ldr_reg_uxtw with Rm = 31 (the table declares no field here)
-case_120:
+case_138:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #5504
+    movz x13, #16160
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #30976
+    mov x13, #35584
     add x13, x11, x13
     mov sp, x13
     .inst 0xb87f4800
-    mov x13, #30976
+    mov x13, #35584
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5850,22 +6696,22 @@ case_120:
     ret
 
 // ldr_reg_uxtw_s with Rd = 31
-case_121:
+case_139:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #6096
+    movz x13, #16752
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #31232
+    mov x13, #35840
     add x13, x11, x13
     mov sp, x13
     .inst 0xb860581f
-    mov x13, #31232
+    mov x13, #35840
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5896,22 +6742,22 @@ case_121:
     ret
 
 // ldr_reg_uxtw_s with Rn = 31
-case_122:
+case_140:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #6688
+    movz x13, #17344
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #31488
+    mov x13, #36096
     add x13, x11, x13
     mov sp, x13
     .inst 0xb8605be0
-    mov x13, #31488
+    mov x13, #36096
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5942,22 +6788,22 @@ case_122:
     ret
 
 // ldr_reg_uxtw_s with Rm = 31 (the table declares no field here)
-case_123:
+case_141:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #7280
+    movz x13, #17936
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #31744
+    mov x13, #36352
     add x13, x11, x13
     mov sp, x13
     .inst 0xb87f5800
-    mov x13, #31744
+    mov x13, #36352
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -5988,22 +6834,22 @@ case_123:
     ret
 
 // ldr_reg_x_lsl with Rd = 31
-case_124:
+case_142:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #7872
+    movz x13, #18528
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #32000
+    mov x13, #36608
     add x13, x11, x13
     mov sp, x13
     .inst 0xf860681f
-    mov x13, #32000
+    mov x13, #36608
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6034,22 +6880,22 @@ case_124:
     ret
 
 // ldr_reg_x_lsl with Rn = 31
-case_125:
+case_143:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #8464
+    movz x13, #19120
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #32256
+    mov x13, #36864
     add x13, x11, x13
     mov sp, x13
     .inst 0xf8606be0
-    mov x13, #32256
+    mov x13, #36864
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6080,22 +6926,22 @@ case_125:
     ret
 
 // ldr_reg_x_lsl with Rm = 31 (the table declares no field here)
-case_126:
+case_144:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #9056
+    movz x13, #19712
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #32512
+    mov x13, #37120
     add x13, x11, x13
     mov sp, x13
     .inst 0xf87f6800
-    mov x13, #32512
+    mov x13, #37120
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6126,22 +6972,22 @@ case_126:
     ret
 
 // ldr_reg_x_lsl_s with Rd = 31
-case_127:
+case_145:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #9648
+    movz x13, #20304
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #32768
+    mov x13, #37376
     add x13, x11, x13
     mov sp, x13
     .inst 0xf860781f
-    mov x13, #32768
+    mov x13, #37376
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6172,22 +7018,22 @@ case_127:
     ret
 
 // ldr_reg_x_lsl_s with Rn = 31
-case_128:
+case_146:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #10240
+    movz x13, #20896
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #33024
+    mov x13, #37632
     add x13, x11, x13
     mov sp, x13
     .inst 0xf8607be0
-    mov x13, #33024
+    mov x13, #37632
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6218,22 +7064,22 @@ case_128:
     ret
 
 // ldr_reg_x_lsl_s with Rm = 31 (the table declares no field here)
-case_129:
+case_147:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #10832
+    movz x13, #21488
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #33280
+    mov x13, #37888
     add x13, x11, x13
     mov sp, x13
     .inst 0xf87f7800
-    mov x13, #33280
+    mov x13, #37888
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6264,22 +7110,22 @@ case_129:
     ret
 
 // ldr_reg_x_uxtw with Rd = 31
-case_130:
+case_148:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #11424
+    movz x13, #22080
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #33536
+    mov x13, #38144
     add x13, x11, x13
     mov sp, x13
     .inst 0xf860481f
-    mov x13, #33536
+    mov x13, #38144
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6310,22 +7156,22 @@ case_130:
     ret
 
 // ldr_reg_x_uxtw with Rn = 31
-case_131:
+case_149:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #12016
+    movz x13, #22672
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #33792
+    mov x13, #38400
     add x13, x11, x13
     mov sp, x13
     .inst 0xf8604be0
-    mov x13, #33792
+    mov x13, #38400
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6356,22 +7202,22 @@ case_131:
     ret
 
 // ldr_reg_x_uxtw with Rm = 31 (the table declares no field here)
-case_132:
+case_150:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #12608
+    movz x13, #23264
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #34048
+    mov x13, #38656
     add x13, x11, x13
     mov sp, x13
     .inst 0xf87f4800
-    mov x13, #34048
+    mov x13, #38656
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6402,22 +7248,22 @@ case_132:
     ret
 
 // ldr_reg_x_uxtw_s with Rd = 31
-case_133:
+case_151:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #13200
+    movz x13, #23856
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #34304
+    mov x13, #38912
     add x13, x11, x13
     mov sp, x13
     .inst 0xf860581f
-    mov x13, #34304
+    mov x13, #38912
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6448,22 +7294,22 @@ case_133:
     ret
 
 // ldr_reg_x_uxtw_s with Rn = 31
-case_134:
+case_152:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #13792
+    movz x13, #24448
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #34560
+    mov x13, #39168
     add x13, x11, x13
     mov sp, x13
     .inst 0xf8605be0
-    mov x13, #34560
+    mov x13, #39168
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6494,22 +7340,22 @@ case_134:
     ret
 
 // ldr_reg_x_uxtw_s with Rm = 31 (the table declares no field here)
-case_135:
+case_153:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #14384
+    movz x13, #25040
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #34816
+    mov x13, #39424
     add x13, x11, x13
     mov sp, x13
     .inst 0xf87f5800
-    mov x13, #34816
+    mov x13, #39424
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6540,22 +7386,22 @@ case_135:
     ret
 
 // str_reg_lsl with Rd = 31
-case_136:
+case_154:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #14976
+    movz x13, #25632
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #35072
+    mov x13, #39680
     add x13, x11, x13
     mov sp, x13
     .inst 0xb820681f
-    mov x13, #35072
+    mov x13, #39680
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6586,22 +7432,22 @@ case_136:
     ret
 
 // str_reg_lsl with Rn = 31
-case_137:
+case_155:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #15568
+    movz x13, #26224
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #35328
+    mov x13, #39936
     add x13, x11, x13
     mov sp, x13
     .inst 0xb8206be0
-    mov x13, #35328
+    mov x13, #39936
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6632,22 +7478,22 @@ case_137:
     ret
 
 // str_reg_lsl with Rm = 31 (the table declares no field here)
-case_138:
+case_156:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #16160
+    movz x13, #26816
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #35584
+    mov x13, #40192
     add x13, x11, x13
     mov sp, x13
     .inst 0xb83f6800
-    mov x13, #35584
+    mov x13, #40192
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6678,22 +7524,22 @@ case_138:
     ret
 
 // str_reg_lsl_s with Rd = 31
-case_139:
+case_157:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #16752
+    movz x13, #27408
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #35840
+    mov x13, #40448
     add x13, x11, x13
     mov sp, x13
     .inst 0xb820781f
-    mov x13, #35840
+    mov x13, #40448
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6724,22 +7570,22 @@ case_139:
     ret
 
 // str_reg_lsl_s with Rn = 31
-case_140:
+case_158:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #17344
+    movz x13, #28000
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #36096
+    mov x13, #40704
     add x13, x11, x13
     mov sp, x13
     .inst 0xb8207be0
-    mov x13, #36096
+    mov x13, #40704
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6770,22 +7616,22 @@ case_140:
     ret
 
 // str_reg_lsl_s with Rm = 31 (the table declares no field here)
-case_141:
+case_159:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #17936
+    movz x13, #28592
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #36352
+    mov x13, #40960
     add x13, x11, x13
     mov sp, x13
     .inst 0xb83f7800
-    mov x13, #36352
+    mov x13, #40960
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6816,22 +7662,22 @@ case_141:
     ret
 
 // str_reg_uxtw with Rd = 31
-case_142:
+case_160:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #18528
+    movz x13, #29184
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #36608
+    mov x13, #41216
     add x13, x11, x13
     mov sp, x13
     .inst 0xb820481f
-    mov x13, #36608
+    mov x13, #41216
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6862,22 +7708,22 @@ case_142:
     ret
 
 // str_reg_uxtw with Rn = 31
-case_143:
+case_161:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #19120
+    movz x13, #29776
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #36864
+    mov x13, #41472
     add x13, x11, x13
     mov sp, x13
     .inst 0xb8204be0
-    mov x13, #36864
+    mov x13, #41472
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6908,22 +7754,22 @@ case_143:
     ret
 
 // str_reg_uxtw with Rm = 31 (the table declares no field here)
-case_144:
+case_162:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #19712
+    movz x13, #30368
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #37120
+    mov x13, #41728
     add x13, x11, x13
     mov sp, x13
     .inst 0xb83f4800
-    mov x13, #37120
+    mov x13, #41728
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -6954,22 +7800,22 @@ case_144:
     ret
 
 // str_reg_uxtw_s with Rd = 31
-case_145:
+case_163:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #20304
+    movz x13, #30960
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #37376
+    mov x13, #41984
     add x13, x11, x13
     mov sp, x13
     .inst 0xb820581f
-    mov x13, #37376
+    mov x13, #41984
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7000,22 +7846,22 @@ case_145:
     ret
 
 // str_reg_uxtw_s with Rn = 31
-case_146:
+case_164:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #20896
+    movz x13, #31552
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #37632
+    mov x13, #42240
     add x13, x11, x13
     mov sp, x13
     .inst 0xb8205be0
-    mov x13, #37632
+    mov x13, #42240
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7046,22 +7892,22 @@ case_146:
     ret
 
 // str_reg_uxtw_s with Rm = 31 (the table declares no field here)
-case_147:
+case_165:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #21488
+    movz x13, #32144
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #37888
+    mov x13, #42496
     add x13, x11, x13
     mov sp, x13
     .inst 0xb83f5800
-    mov x13, #37888
+    mov x13, #42496
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7092,22 +7938,22 @@ case_147:
     ret
 
 // str_reg_x_lsl with Rd = 31
-case_148:
+case_166:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #22080
+    movz x13, #32736
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #38144
+    mov x13, #42752
     add x13, x11, x13
     mov sp, x13
     .inst 0xf820681f
-    mov x13, #38144
+    mov x13, #42752
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7138,22 +7984,22 @@ case_148:
     ret
 
 // str_reg_x_lsl with Rn = 31
-case_149:
+case_167:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #22672
+    movz x13, #33328
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #38400
+    mov x13, #43008
     add x13, x11, x13
     mov sp, x13
     .inst 0xf8206be0
-    mov x13, #38400
+    mov x13, #43008
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7184,22 +8030,22 @@ case_149:
     ret
 
 // str_reg_x_lsl with Rm = 31 (the table declares no field here)
-case_150:
+case_168:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #23264
+    movz x13, #33920
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #38656
+    mov x13, #43264
     add x13, x11, x13
     mov sp, x13
     .inst 0xf83f6800
-    mov x13, #38656
+    mov x13, #43264
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7230,22 +8076,22 @@ case_150:
     ret
 
 // str_reg_x_lsl_s with Rd = 31
-case_151:
+case_169:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #23856
+    movz x13, #34512
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #38912
+    mov x13, #43520
     add x13, x11, x13
     mov sp, x13
     .inst 0xf820781f
-    mov x13, #38912
+    mov x13, #43520
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7276,22 +8122,22 @@ case_151:
     ret
 
 // str_reg_x_lsl_s with Rn = 31
-case_152:
+case_170:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #24448
+    movz x13, #35104
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #39168
+    mov x13, #43776
     add x13, x11, x13
     mov sp, x13
     .inst 0xf8207be0
-    mov x13, #39168
+    mov x13, #43776
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7322,22 +8168,22 @@ case_152:
     ret
 
 // str_reg_x_lsl_s with Rm = 31 (the table declares no field here)
-case_153:
+case_171:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #25040
+    movz x13, #35696
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #39424
+    mov x13, #44032
     add x13, x11, x13
     mov sp, x13
     .inst 0xf83f7800
-    mov x13, #39424
+    mov x13, #44032
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7368,22 +8214,22 @@ case_153:
     ret
 
 // str_reg_x_uxtw with Rd = 31
-case_154:
+case_172:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #25632
+    movz x13, #36288
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #39680
+    mov x13, #44288
     add x13, x11, x13
     mov sp, x13
     .inst 0xf820481f
-    mov x13, #39680
+    mov x13, #44288
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7414,22 +8260,22 @@ case_154:
     ret
 
 // str_reg_x_uxtw with Rn = 31
-case_155:
+case_173:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #26224
+    movz x13, #36880
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #39936
+    mov x13, #44544
     add x13, x11, x13
     mov sp, x13
     .inst 0xf8204be0
-    mov x13, #39936
+    mov x13, #44544
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7460,22 +8306,22 @@ case_155:
     ret
 
 // str_reg_x_uxtw with Rm = 31 (the table declares no field here)
-case_156:
+case_174:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #26816
+    movz x13, #37472
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #40192
+    mov x13, #44800
     add x13, x11, x13
     mov sp, x13
     .inst 0xf83f4800
-    mov x13, #40192
+    mov x13, #44800
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7506,22 +8352,22 @@ case_156:
     ret
 
 // str_reg_x_uxtw_s with Rd = 31
-case_157:
+case_175:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #27408
+    movz x13, #38064
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #40448
+    mov x13, #45056
     add x13, x11, x13
     mov sp, x13
     .inst 0xf820581f
-    mov x13, #40448
+    mov x13, #45056
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7552,22 +8398,22 @@ case_157:
     ret
 
 // str_reg_x_uxtw_s with Rn = 31
-case_158:
+case_176:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #28000
+    movz x13, #38656
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #40704
+    mov x13, #45312
     add x13, x11, x13
     mov sp, x13
     .inst 0xf8205be0
-    mov x13, #40704
+    mov x13, #45312
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7598,22 +8444,22 @@ case_158:
     ret
 
 // str_reg_x_uxtw_s with Rm = 31 (the table declares no field here)
-case_159:
+case_177:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #28592
+    movz x13, #39248
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #40960
+    mov x13, #45568
     add x13, x11, x13
     mov sp, x13
     .inst 0xf83f5800
-    mov x13, #40960
+    mov x13, #45568
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7644,22 +8490,22 @@ case_159:
     ret
 
 // fmov_s_from_w with Rd = 31
-case_160:
+case_178:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #29184
+    movz x13, #39840
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #41216
+    mov x13, #45824
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e27001f
-    mov x13, #41216
+    mov x13, #45824
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7690,22 +8536,22 @@ case_160:
     ret
 
 // fmov_s_from_w with Rn = 31
-case_161:
+case_179:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #29776
+    movz x13, #40432
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #41472
+    mov x13, #46080
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e2703e0
-    mov x13, #41472
+    mov x13, #46080
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7736,22 +8582,22 @@ case_161:
     ret
 
 // fmov_w_from_s with Rd = 31
-case_162:
+case_180:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #30368
+    movz x13, #41024
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #41728
+    mov x13, #46336
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e26001f
-    mov x13, #41728
+    mov x13, #46336
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7782,22 +8628,22 @@ case_162:
     ret
 
 // fmov_w_from_s with Rn = 31
-case_163:
+case_181:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #30960
+    movz x13, #41616
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #41984
+    mov x13, #46592
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e2603e0
-    mov x13, #41984
+    mov x13, #46592
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7828,22 +8674,22 @@ case_163:
     ret
 
 // fadd_fp with Rd = 31
-case_164:
+case_182:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #31552
+    movz x13, #42208
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #42240
+    mov x13, #46848
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e20281f
-    mov x13, #42240
+    mov x13, #46848
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7874,22 +8720,22 @@ case_164:
     ret
 
 // fadd_fp with Rn = 31
-case_165:
+case_183:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #32144
+    movz x13, #42800
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #42496
+    mov x13, #47104
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e202be0
-    mov x13, #42496
+    mov x13, #47104
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7920,22 +8766,22 @@ case_165:
     ret
 
 // fadd_fp with Rm = 31 (the table declares no field here)
-case_166:
+case_184:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #32736
+    movz x13, #43392
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #42752
+    mov x13, #47360
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e3f2800
-    mov x13, #42752
+    mov x13, #47360
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -7966,22 +8812,22 @@ case_166:
     ret
 
 // fsub_fp with Rd = 31
-case_167:
+case_185:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #33328
+    movz x13, #43984
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #43008
+    mov x13, #47616
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e20381f
-    mov x13, #43008
+    mov x13, #47616
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8012,22 +8858,22 @@ case_167:
     ret
 
 // fsub_fp with Rn = 31
-case_168:
+case_186:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #33920
+    movz x13, #44576
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #43264
+    mov x13, #47872
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e203be0
-    mov x13, #43264
+    mov x13, #47872
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8058,22 +8904,22 @@ case_168:
     ret
 
 // fsub_fp with Rm = 31 (the table declares no field here)
-case_169:
+case_187:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #34512
+    movz x13, #45168
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #43520
+    mov x13, #48128
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e3f3800
-    mov x13, #43520
+    mov x13, #48128
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8104,22 +8950,22 @@ case_169:
     ret
 
 // fmul_fp with Rd = 31
-case_170:
+case_188:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #35104
+    movz x13, #45760
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #43776
+    mov x13, #48384
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e20081f
-    mov x13, #43776
+    mov x13, #48384
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8150,22 +8996,22 @@ case_170:
     ret
 
 // fmul_fp with Rn = 31
-case_171:
+case_189:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #35696
+    movz x13, #46352
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #44032
+    mov x13, #48640
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e200be0
-    mov x13, #44032
+    mov x13, #48640
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8196,22 +9042,22 @@ case_171:
     ret
 
 // fmul_fp with Rm = 31 (the table declares no field here)
-case_172:
+case_190:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #36288
+    movz x13, #46944
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #44288
+    mov x13, #48896
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e3f0800
-    mov x13, #44288
+    mov x13, #48896
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8242,22 +9088,22 @@ case_172:
     ret
 
 // fdiv_fp with Rd = 31
-case_173:
+case_191:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #36880
+    movz x13, #47536
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #44544
+    mov x13, #49152
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e20181f
-    mov x13, #44544
+    mov x13, #49152
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8288,22 +9134,22 @@ case_173:
     ret
 
 // fdiv_fp with Rn = 31
-case_174:
+case_192:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #37472
+    movz x13, #48128
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #44800
+    mov x13, #49408
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e201be0
-    mov x13, #44800
+    mov x13, #49408
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8334,22 +9180,22 @@ case_174:
     ret
 
 // fdiv_fp with Rm = 31 (the table declares no field here)
-case_175:
+case_193:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #38064
+    movz x13, #48720
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #45056
+    mov x13, #49664
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e3f1800
-    mov x13, #45056
+    mov x13, #49664
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8380,22 +9226,22 @@ case_175:
     ret
 
 // ldr_literal with Rd = 31
-case_176:
+case_194:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #38656
+    movz x13, #49312
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #45312
+    mov x13, #49920
     add x13, x11, x13
     mov sp, x13
     .inst 0x1800001f
-    mov x13, #45312
+    mov x13, #49920
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8426,22 +9272,22 @@ case_176:
     ret
 
 // ldr_literal with Rn = 31 (the table declares no field here)
-case_177:
+case_195:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #39248
+    movz x13, #49904
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #45568
+    mov x13, #50176
     add x13, x11, x13
     mov sp, x13
     .inst 0x180003e0
-    mov x13, #45568
+    mov x13, #50176
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8472,22 +9318,22 @@ case_177:
     ret
 
 // ldr_literal with Rm = 31 (the table declares no field here)
-case_178:
+case_196:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #39840
+    movz x13, #50496
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #45824
+    mov x13, #50432
     add x13, x11, x13
     mov sp, x13
     .inst 0x181f0000
-    mov x13, #45824
+    mov x13, #50432
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8518,22 +9364,22 @@ case_178:
     ret
 
 // ldp_x with Rd = 31
-case_179:
+case_197:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #40432
+    movz x13, #51088
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #46080
+    mov x13, #50688
     add x13, x11, x13
     mov sp, x13
     .inst 0xa940001f
-    mov x13, #46080
+    mov x13, #50688
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8564,22 +9410,22 @@ case_179:
     ret
 
 // ldp_x with Rn = 31
-case_180:
+case_198:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #41024
+    movz x13, #51680
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #46336
+    mov x13, #50944
     add x13, x11, x13
     mov sp, x13
     .inst 0xa94003e0
-    mov x13, #46336
+    mov x13, #50944
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8610,22 +9456,22 @@ case_180:
     ret
 
 // stp_x with Rd = 31
-case_181:
+case_199:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #41616
+    movz x13, #52272
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #46592
+    mov x13, #51200
     add x13, x11, x13
     mov sp, x13
     .inst 0xa900001f
-    mov x13, #46592
+    mov x13, #51200
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8656,22 +9502,22 @@ case_181:
     ret
 
 // stp_x with Rn = 31
-case_182:
+case_200:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #42208
+    movz x13, #52864
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #46848
+    mov x13, #51456
     add x13, x11, x13
     mov sp, x13
     .inst 0xa90003e0
-    mov x13, #46848
+    mov x13, #51456
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8702,22 +9548,22 @@ case_182:
     ret
 
 // ldp_q with Rd = 31
-case_183:
+case_201:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #42800
+    movz x13, #53456
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #47104
+    mov x13, #51712
     add x13, x11, x13
     mov sp, x13
     .inst 0xad40001f
-    mov x13, #47104
+    mov x13, #51712
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8748,22 +9594,22 @@ case_183:
     ret
 
 // ldp_q with Rn = 31
-case_184:
+case_202:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #43392
+    movz x13, #54048
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #47360
+    mov x13, #51968
     add x13, x11, x13
     mov sp, x13
     .inst 0xad4003e0
-    mov x13, #47360
+    mov x13, #51968
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8794,22 +9640,22 @@ case_184:
     ret
 
 // stp_q with Rd = 31
-case_185:
+case_203:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #43984
+    movz x13, #54640
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #47616
+    mov x13, #52224
     add x13, x11, x13
     mov sp, x13
     .inst 0xad00001f
-    mov x13, #47616
+    mov x13, #52224
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8840,22 +9686,22 @@ case_185:
     ret
 
 // stp_q with Rn = 31
-case_186:
+case_204:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #44576
+    movz x13, #55232
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #47872
+    mov x13, #52480
     add x13, x11, x13
     mov sp, x13
     .inst 0xad0003e0
-    mov x13, #47872
+    mov x13, #52480
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8886,22 +9732,22 @@ case_186:
     ret
 
 // mrs_nzcv with Rd = 31
-case_187:
+case_205:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #45168
+    movz x13, #55824
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #48128
+    mov x13, #52736
     add x13, x11, x13
     mov sp, x13
     .inst 0xd53b421f
-    mov x13, #48128
+    mov x13, #52736
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8932,22 +9778,22 @@ case_187:
     ret
 
 // mrs_fpcr with Rd = 31
-case_188:
+case_206:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #45760
+    movz x13, #56416
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #48384
+    mov x13, #52992
     add x13, x11, x13
     mov sp, x13
     .inst 0xd53b441f
-    mov x13, #48384
+    mov x13, #52992
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -8978,22 +9824,22 @@ case_188:
     ret
 
 // mrs_fpsr with Rd = 31
-case_189:
+case_207:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #46352
+    movz x13, #57008
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #48640
+    mov x13, #53248
     add x13, x11, x13
     mov sp, x13
     .inst 0xd53b443f
-    mov x13, #48640
+    mov x13, #53248
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9024,22 +9870,22 @@ case_189:
     ret
 
 // mrs_tpidr_el0 with Rd = 31
-case_190:
+case_208:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #46944
+    movz x13, #57600
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #48896
+    mov x13, #53504
     add x13, x11, x13
     mov sp, x13
     .inst 0xd53bd05f
-    mov x13, #48896
+    mov x13, #53504
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9070,22 +9916,22 @@ case_190:
     ret
 
 // mrs_tpidrro_el0 with Rd = 31
-case_191:
+case_209:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #47536
+    movz x13, #58192
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #49152
+    mov x13, #53760
     add x13, x11, x13
     mov sp, x13
     .inst 0xd53bd07f
-    mov x13, #49152
+    mov x13, #53760
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9116,22 +9962,22 @@ case_191:
     ret
 
 // msr_nzcv with Rd = 31
-case_192:
+case_210:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #48128
+    movz x13, #58784
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #49408
+    mov x13, #54016
     add x13, x11, x13
     mov sp, x13
     .inst 0xd51b421f
-    mov x13, #49408
+    mov x13, #54016
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9162,22 +10008,22 @@ case_192:
     ret
 
 // msr_fpcr with Rd = 31
-case_193:
+case_211:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #48720
+    movz x13, #59376
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #49664
+    mov x13, #54272
     add x13, x11, x13
     mov sp, x13
     .inst 0xd51b441f
-    mov x13, #49664
+    mov x13, #54272
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9208,22 +10054,22 @@ case_193:
     ret
 
 // msr_fpsr with Rd = 31
-case_194:
+case_212:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #49312
+    movz x13, #59968
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #49920
+    mov x13, #54528
     add x13, x11, x13
     mov sp, x13
     .inst 0xd51b443f
-    mov x13, #49920
+    mov x13, #54528
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9254,22 +10100,22 @@ case_194:
     ret
 
 // msr_tpidr_el0 with Rd = 31
-case_195:
+case_213:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #49904
+    movz x13, #60560
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #50176
+    mov x13, #54784
     add x13, x11, x13
     mov sp, x13
     .inst 0xd51bd05f
-    mov x13, #50176
+    mov x13, #54784
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9300,22 +10146,22 @@ case_195:
     ret
 
 // sshll_s with Rd = 31
-case_196:
+case_214:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #50496
+    movz x13, #61152
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #50432
+    mov x13, #55040
     add x13, x11, x13
     mov sp, x13
     .inst 0x0f08a41f
-    mov x13, #50432
+    mov x13, #55040
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9346,22 +10192,22 @@ case_196:
     ret
 
 // sshll_s with Rn = 31
-case_197:
+case_215:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #51088
+    movz x13, #61744
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #50688
+    mov x13, #55296
     add x13, x11, x13
     mov sp, x13
     .inst 0x0f08a7e0
-    mov x13, #50688
+    mov x13, #55296
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9392,22 +10238,22 @@ case_197:
     ret
 
 // ushll_s with Rd = 31
-case_198:
+case_216:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #51680
+    movz x13, #62336
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #50944
+    mov x13, #55552
     add x13, x11, x13
     mov sp, x13
     .inst 0x2f08a41f
-    mov x13, #50944
+    mov x13, #55552
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9438,22 +10284,22 @@ case_198:
     ret
 
 // ushll_s with Rn = 31
-case_199:
+case_217:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #52272
+    movz x13, #62928
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #51200
+    mov x13, #55808
     add x13, x11, x13
     mov sp, x13
     .inst 0x2f08a7e0
-    mov x13, #51200
+    mov x13, #55808
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9484,22 +10330,22 @@ case_199:
     ret
 
 // movi with Rd = 31
-case_200:
+case_218:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #52864
+    movz x13, #63520
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #51456
+    mov x13, #56064
     add x13, x11, x13
     mov sp, x13
     .inst 0x0f00041f
-    mov x13, #51456
+    mov x13, #56064
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9530,22 +10376,22 @@ case_200:
     ret
 
 // movi with Rn = 31 (the table declares no field here)
-case_201:
+case_219:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #53456
+    movz x13, #64112
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #51712
+    mov x13, #56320
     add x13, x11, x13
     mov sp, x13
     .inst 0x0f0007e0
-    mov x13, #51712
+    mov x13, #56320
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9576,22 +10422,22 @@ case_201:
     ret
 
 // ldur_x with Rd = 31
-case_202:
+case_220:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #54048
+    movz x13, #64704
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #51968
+    mov x13, #56576
     add x13, x11, x13
     mov sp, x13
     .inst 0xf840001f
-    mov x13, #51968
+    mov x13, #56576
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9622,22 +10468,22 @@ case_202:
     ret
 
 // ldur_x with Rn = 31
-case_203:
+case_221:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #54640
+    movz x13, #65296
     movk x13, #1, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #52224
+    mov x13, #56832
     add x13, x11, x13
     mov sp, x13
     .inst 0xf84003e0
-    mov x13, #52224
+    mov x13, #56832
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9668,22 +10514,22 @@ case_203:
     ret
 
 // ldur_w with Rd = 31
-case_204:
+case_222:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #55232
-    movk x13, #1, lsl #16
+    movz x13, #352
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #52480
+    mov x13, #57088
     add x13, x11, x13
     mov sp, x13
     .inst 0xb840001f
-    mov x13, #52480
+    mov x13, #57088
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9714,22 +10560,22 @@ case_204:
     ret
 
 // ldur_w with Rn = 31
-case_205:
+case_223:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #55824
-    movk x13, #1, lsl #16
+    movz x13, #944
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #52736
+    mov x13, #57344
     add x13, x11, x13
     mov sp, x13
     .inst 0xb84003e0
-    mov x13, #52736
+    mov x13, #57344
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9760,22 +10606,22 @@ case_205:
     ret
 
 // ldur_q with Rd = 31
-case_206:
+case_224:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #56416
-    movk x13, #1, lsl #16
+    movz x13, #1536
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #52992
+    mov x13, #57600
     add x13, x11, x13
     mov sp, x13
     .inst 0x3cc0001f
-    mov x13, #52992
+    mov x13, #57600
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9806,22 +10652,22 @@ case_206:
     ret
 
 // ldur_q with Rn = 31
-case_207:
+case_225:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #57008
-    movk x13, #1, lsl #16
+    movz x13, #2128
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #53248
+    mov x13, #57856
     add x13, x11, x13
     mov sp, x13
     .inst 0x3cc003e0
-    mov x13, #53248
+    mov x13, #57856
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9852,22 +10698,22 @@ case_207:
     ret
 
 // stur_x with Rd = 31
-case_208:
+case_226:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #57600
-    movk x13, #1, lsl #16
+    movz x13, #2720
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #53504
+    mov x13, #58112
     add x13, x11, x13
     mov sp, x13
     .inst 0xf800001f
-    mov x13, #53504
+    mov x13, #58112
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9898,22 +10744,22 @@ case_208:
     ret
 
 // stur_x with Rn = 31
-case_209:
+case_227:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #58192
-    movk x13, #1, lsl #16
+    movz x13, #3312
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #53760
+    mov x13, #58368
     add x13, x11, x13
     mov sp, x13
     .inst 0xf80003e0
-    mov x13, #53760
+    mov x13, #58368
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9944,22 +10790,22 @@ case_209:
     ret
 
 // stur_q with Rd = 31
-case_210:
+case_228:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #58784
-    movk x13, #1, lsl #16
+    movz x13, #3904
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #54016
+    mov x13, #58624
     add x13, x11, x13
     mov sp, x13
     .inst 0x3c80001f
-    mov x13, #54016
+    mov x13, #58624
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -9990,22 +10836,22 @@ case_210:
     ret
 
 // stur_q with Rn = 31
-case_211:
+case_229:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #59376
-    movk x13, #1, lsl #16
+    movz x13, #4496
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #54272
+    mov x13, #58880
     add x13, x11, x13
     mov sp, x13
     .inst 0x3c8003e0
-    mov x13, #54272
+    mov x13, #58880
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10036,22 +10882,22 @@ case_211:
     ret
 
 // ldur_b with Rd = 31
-case_212:
+case_230:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #59968
-    movk x13, #1, lsl #16
+    movz x13, #5088
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #54528
+    mov x13, #59136
     add x13, x11, x13
     mov sp, x13
     .inst 0x3840001f
-    mov x13, #54528
+    mov x13, #59136
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10082,22 +10928,22 @@ case_212:
     ret
 
 // ldur_b with Rn = 31
-case_213:
+case_231:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #60560
-    movk x13, #1, lsl #16
+    movz x13, #5680
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #54784
+    mov x13, #59392
     add x13, x11, x13
     mov sp, x13
     .inst 0x384003e0
-    mov x13, #54784
+    mov x13, #59392
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10128,22 +10974,22 @@ case_213:
     ret
 
 // stur_b with Rd = 31
-case_214:
+case_232:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #61152
-    movk x13, #1, lsl #16
+    movz x13, #6272
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #55040
+    mov x13, #59648
     add x13, x11, x13
     mov sp, x13
     .inst 0x3800001f
-    mov x13, #55040
+    mov x13, #59648
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10174,22 +11020,22 @@ case_214:
     ret
 
 // stur_b with Rn = 31
-case_215:
+case_233:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #61744
-    movk x13, #1, lsl #16
+    movz x13, #6864
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #55296
+    mov x13, #59904
     add x13, x11, x13
     mov sp, x13
     .inst 0x380003e0
-    mov x13, #55296
+    mov x13, #59904
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10220,22 +11066,22 @@ case_215:
     ret
 
 // ldur_h with Rd = 31
-case_216:
+case_234:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #62336
-    movk x13, #1, lsl #16
+    movz x13, #7456
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #55552
+    mov x13, #60160
     add x13, x11, x13
     mov sp, x13
     .inst 0x7840001f
-    mov x13, #55552
+    mov x13, #60160
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10266,22 +11112,22 @@ case_216:
     ret
 
 // ldur_h with Rn = 31
-case_217:
+case_235:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #62928
-    movk x13, #1, lsl #16
+    movz x13, #8048
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #55808
+    mov x13, #60416
     add x13, x11, x13
     mov sp, x13
     .inst 0x784003e0
-    mov x13, #55808
+    mov x13, #60416
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10312,22 +11158,22 @@ case_217:
     ret
 
 // stur_h with Rd = 31
-case_218:
+case_236:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #63520
-    movk x13, #1, lsl #16
+    movz x13, #8640
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #56064
+    mov x13, #60672
     add x13, x11, x13
     mov sp, x13
     .inst 0x7800001f
-    mov x13, #56064
+    mov x13, #60672
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10358,22 +11204,22 @@ case_218:
     ret
 
 // stur_h with Rn = 31
-case_219:
+case_237:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #64112
-    movk x13, #1, lsl #16
+    movz x13, #9232
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #56320
+    mov x13, #60928
     add x13, x11, x13
     mov sp, x13
     .inst 0x780003e0
-    mov x13, #56320
+    mov x13, #60928
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10404,22 +11250,22 @@ case_219:
     ret
 
 // stur_w with Rd = 31
-case_220:
+case_238:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #64704
-    movk x13, #1, lsl #16
+    movz x13, #9824
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #56576
+    mov x13, #61184
     add x13, x11, x13
     mov sp, x13
     .inst 0xb800001f
-    mov x13, #56576
+    mov x13, #61184
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10450,22 +11296,22 @@ case_220:
     ret
 
 // stur_w with Rn = 31
-case_221:
+case_239:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #65296
-    movk x13, #1, lsl #16
+    movz x13, #10416
+    movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #56832
+    mov x13, #61440
     add x13, x11, x13
     mov sp, x13
     .inst 0xb80003e0
-    mov x13, #56832
+    mov x13, #61440
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10496,22 +11342,22 @@ case_221:
     ret
 
 // addp_s with Rd = 31
-case_222:
+case_240:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #352
+    movz x13, #11008
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #57088
+    mov x13, #61696
     add x13, x11, x13
     mov sp, x13
     .inst 0x4ea0bc1f
-    mov x13, #57088
+    mov x13, #61696
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10542,22 +11388,22 @@ case_222:
     ret
 
 // addp_s with Rn = 31
-case_223:
+case_241:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #944
+    movz x13, #11600
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #57344
+    mov x13, #61952
     add x13, x11, x13
     mov sp, x13
     .inst 0x4ea0bfe0
-    mov x13, #57344
+    mov x13, #61952
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10588,22 +11434,22 @@ case_223:
     ret
 
 // addp_s with Rm = 31
-case_224:
+case_242:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #1536
+    movz x13, #12192
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #57600
+    mov x13, #62208
     add x13, x11, x13
     mov sp, x13
     .inst 0x4ebfbc00
-    mov x13, #57600
+    mov x13, #62208
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10634,22 +11480,22 @@ case_224:
     ret
 
 // addv_s with Rd = 31
-case_225:
+case_243:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #2128
+    movz x13, #12784
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #57856
+    mov x13, #62464
     add x13, x11, x13
     mov sp, x13
     .inst 0x4eb1b81f
-    mov x13, #57856
+    mov x13, #62464
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10680,22 +11526,22 @@ case_225:
     ret
 
 // addv_s with Rn = 31
-case_226:
+case_244:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #2720
+    movz x13, #13376
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #58112
+    mov x13, #62720
     add x13, x11, x13
     mov sp, x13
     .inst 0x4eb1bbe0
-    mov x13, #58112
+    mov x13, #62720
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10726,22 +11572,22 @@ case_226:
     ret
 
 // sqadd_16b with Rd = 31
-case_227:
+case_245:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #3312
+    movz x13, #13968
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #58368
+    mov x13, #62976
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e200c1f
-    mov x13, #58368
+    mov x13, #62976
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10772,22 +11618,22 @@ case_227:
     ret
 
 // sqadd_16b with Rn = 31
-case_228:
+case_246:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #3904
+    movz x13, #14560
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #58624
+    mov x13, #63232
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e200fe0
-    mov x13, #58624
+    mov x13, #63232
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10818,22 +11664,22 @@ case_228:
     ret
 
 // sqadd_16b with Rm = 31
-case_229:
+case_247:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #4496
+    movz x13, #15152
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #58880
+    mov x13, #63488
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e3f0c00
-    mov x13, #58880
+    mov x13, #63488
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10864,22 +11710,22 @@ case_229:
     ret
 
 // sqadd_8b with Rd = 31
-case_230:
+case_248:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #5088
+    movz x13, #15744
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #59136
+    mov x13, #63744
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e200c1f
-    mov x13, #59136
+    mov x13, #63744
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10910,22 +11756,22 @@ case_230:
     ret
 
 // sqadd_8b with Rn = 31
-case_231:
+case_249:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #5680
+    movz x13, #16336
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #59392
+    mov x13, #64000
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e200fe0
-    mov x13, #59392
+    mov x13, #64000
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -10956,22 +11802,22 @@ case_231:
     ret
 
 // sqadd_8b with Rm = 31
-case_232:
+case_250:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #6272
+    movz x13, #16928
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #59648
+    mov x13, #64256
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e3f0c00
-    mov x13, #59648
+    mov x13, #64256
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11002,22 +11848,22 @@ case_232:
     ret
 
 // sqadd_8h with Rd = 31
-case_233:
+case_251:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #6864
+    movz x13, #17520
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #59904
+    mov x13, #64512
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e600c1f
-    mov x13, #59904
+    mov x13, #64512
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11048,22 +11894,22 @@ case_233:
     ret
 
 // sqadd_8h with Rn = 31
-case_234:
+case_252:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #7456
+    movz x13, #18112
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #60160
+    mov x13, #64768
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e600fe0
-    mov x13, #60160
+    mov x13, #64768
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11094,22 +11940,22 @@ case_234:
     ret
 
 // sqadd_8h with Rm = 31
-case_235:
+case_253:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #8048
+    movz x13, #18704
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #60416
+    mov x13, #65024
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e7f0c00
-    mov x13, #60416
+    mov x13, #65024
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11140,22 +11986,22 @@ case_235:
     ret
 
 // sqadd_4h with Rd = 31
-case_236:
+case_254:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #8640
+    movz x13, #19296
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #60672
+    mov x13, #65280
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e600c1f
-    mov x13, #60672
+    mov x13, #65280
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11186,22 +12032,24 @@ case_236:
     ret
 
 // sqadd_4h with Rn = 31
-case_237:
+case_255:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #9232
+    movz x13, #19888
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #60928
+    movz x13, #0
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e600fe0
-    mov x13, #60928
+    movz x13, #0
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11232,22 +12080,24 @@ case_237:
     ret
 
 // sqadd_4h with Rm = 31
-case_238:
+case_256:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #9824
+    movz x13, #20480
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #61184
+    movz x13, #256
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e7f0c00
-    mov x13, #61184
+    movz x13, #256
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11278,22 +12128,24 @@ case_238:
     ret
 
 // uqadd_16b with Rd = 31
-case_239:
+case_257:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #10416
+    movz x13, #21072
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #61440
+    movz x13, #512
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e200c1f
-    mov x13, #61440
+    movz x13, #512
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11324,22 +12176,24 @@ case_239:
     ret
 
 // uqadd_16b with Rn = 31
-case_240:
+case_258:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #11008
+    movz x13, #21664
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #61696
+    movz x13, #768
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e200fe0
-    mov x13, #61696
+    movz x13, #768
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11370,22 +12224,24 @@ case_240:
     ret
 
 // uqadd_16b with Rm = 31
-case_241:
+case_259:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #11600
+    movz x13, #22256
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #61952
+    movz x13, #1024
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e3f0c00
-    mov x13, #61952
+    movz x13, #1024
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11416,22 +12272,24 @@ case_241:
     ret
 
 // uqadd_8b with Rd = 31
-case_242:
+case_260:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #12192
+    movz x13, #22848
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #62208
+    movz x13, #1280
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e200c1f
-    mov x13, #62208
+    movz x13, #1280
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11462,22 +12320,24 @@ case_242:
     ret
 
 // uqadd_8b with Rn = 31
-case_243:
+case_261:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #12784
+    movz x13, #23440
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #62464
+    movz x13, #1536
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e200fe0
-    mov x13, #62464
+    movz x13, #1536
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11508,22 +12368,24 @@ case_243:
     ret
 
 // uqadd_8b with Rm = 31
-case_244:
+case_262:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #13376
+    movz x13, #24032
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #62720
+    movz x13, #1792
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e3f0c00
-    mov x13, #62720
+    movz x13, #1792
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11554,22 +12416,24 @@ case_244:
     ret
 
 // uqadd_8h with Rd = 31
-case_245:
+case_263:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #13968
+    movz x13, #24624
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #62976
+    movz x13, #2048
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e600c1f
-    mov x13, #62976
+    movz x13, #2048
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11600,22 +12464,24 @@ case_245:
     ret
 
 // uqadd_8h with Rn = 31
-case_246:
+case_264:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #14560
+    movz x13, #25216
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #63232
+    movz x13, #2304
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e600fe0
-    mov x13, #63232
+    movz x13, #2304
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11646,22 +12512,24 @@ case_246:
     ret
 
 // uqadd_8h with Rm = 31
-case_247:
+case_265:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #15152
+    movz x13, #25808
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #63488
+    movz x13, #2560
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e7f0c00
-    mov x13, #63488
+    movz x13, #2560
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11692,22 +12560,24 @@ case_247:
     ret
 
 // uqadd_4h with Rd = 31
-case_248:
+case_266:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #15744
+    movz x13, #26400
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #63744
+    movz x13, #2816
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e600c1f
-    mov x13, #63744
+    movz x13, #2816
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11738,22 +12608,24 @@ case_248:
     ret
 
 // uqadd_4h with Rn = 31
-case_249:
+case_267:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #16336
+    movz x13, #26992
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #64000
+    movz x13, #3072
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e600fe0
-    mov x13, #64000
+    movz x13, #3072
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11784,22 +12656,24 @@ case_249:
     ret
 
 // uqadd_4h with Rm = 31
-case_250:
+case_268:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #16928
+    movz x13, #27584
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #64256
+    movz x13, #3328
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e7f0c00
-    mov x13, #64256
+    movz x13, #3328
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11830,22 +12704,24 @@ case_250:
     ret
 
 // sqsub_16b with Rd = 31
-case_251:
+case_269:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #17520
+    movz x13, #28176
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #64512
+    movz x13, #3584
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e202c1f
-    mov x13, #64512
+    movz x13, #3584
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11876,22 +12752,24 @@ case_251:
     ret
 
 // sqsub_16b with Rn = 31
-case_252:
+case_270:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #18112
+    movz x13, #28768
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #64768
+    movz x13, #3840
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e202fe0
-    mov x13, #64768
+    movz x13, #3840
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11922,22 +12800,24 @@ case_252:
     ret
 
 // sqsub_16b with Rm = 31
-case_253:
+case_271:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #18704
+    movz x13, #29360
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #65024
+    movz x13, #4096
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e3f2c00
-    mov x13, #65024
+    movz x13, #4096
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -11968,22 +12848,24 @@ case_253:
     ret
 
 // sqsub_8b with Rd = 31
-case_254:
+case_272:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #19296
+    movz x13, #29952
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    mov x13, #65280
+    movz x13, #4352
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e202c1f
-    mov x13, #65280
+    movz x13, #4352
+    movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -12014,23 +12896,23 @@ case_254:
     ret
 
 // sqsub_8b with Rn = 31
-case_255:
+case_273:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #19888
+    movz x13, #30544
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #0
+    movz x13, #4608
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e202fe0
-    movz x13, #0
+    movz x13, #4608
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12062,23 +12944,23 @@ case_255:
     ret
 
 // sqsub_8b with Rm = 31
-case_256:
+case_274:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #20480
+    movz x13, #31136
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #256
+    movz x13, #4864
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e3f2c00
-    movz x13, #256
+    movz x13, #4864
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12110,23 +12992,23 @@ case_256:
     ret
 
 // sqsub_8h with Rd = 31
-case_257:
+case_275:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #21072
+    movz x13, #31728
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #512
+    movz x13, #5120
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e602c1f
-    movz x13, #512
+    movz x13, #5120
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12158,23 +13040,23 @@ case_257:
     ret
 
 // sqsub_8h with Rn = 31
-case_258:
+case_276:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #21664
+    movz x13, #32320
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #768
+    movz x13, #5376
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e602fe0
-    movz x13, #768
+    movz x13, #5376
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12206,23 +13088,23 @@ case_258:
     ret
 
 // sqsub_8h with Rm = 31
-case_259:
+case_277:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #22256
+    movz x13, #32912
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #1024
+    movz x13, #5632
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e7f2c00
-    movz x13, #1024
+    movz x13, #5632
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12254,23 +13136,23 @@ case_259:
     ret
 
 // sqsub_4h with Rd = 31
-case_260:
+case_278:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #22848
+    movz x13, #33504
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #1280
+    movz x13, #5888
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e602c1f
-    movz x13, #1280
+    movz x13, #5888
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12302,23 +13184,23 @@ case_260:
     ret
 
 // sqsub_4h with Rn = 31
-case_261:
+case_279:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #23440
+    movz x13, #34096
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #1536
+    movz x13, #6144
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e602fe0
-    movz x13, #1536
+    movz x13, #6144
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12350,23 +13232,23 @@ case_261:
     ret
 
 // sqsub_4h with Rm = 31
-case_262:
+case_280:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #24032
+    movz x13, #34688
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #1792
+    movz x13, #6400
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e7f2c00
-    movz x13, #1792
+    movz x13, #6400
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12398,23 +13280,23 @@ case_262:
     ret
 
 // uqsub_16b with Rd = 31
-case_263:
+case_281:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #24624
+    movz x13, #35280
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #2048
+    movz x13, #6656
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e202c1f
-    movz x13, #2048
+    movz x13, #6656
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12446,23 +13328,23 @@ case_263:
     ret
 
 // uqsub_16b with Rn = 31
-case_264:
+case_282:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #25216
+    movz x13, #35872
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #2304
+    movz x13, #6912
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e202fe0
-    movz x13, #2304
+    movz x13, #6912
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12494,23 +13376,23 @@ case_264:
     ret
 
 // uqsub_16b with Rm = 31
-case_265:
+case_283:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #25808
+    movz x13, #36464
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #2560
+    movz x13, #7168
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e3f2c00
-    movz x13, #2560
+    movz x13, #7168
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12542,23 +13424,23 @@ case_265:
     ret
 
 // uqsub_8b with Rd = 31
-case_266:
+case_284:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #26400
+    movz x13, #37056
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #2816
+    movz x13, #7424
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e202c1f
-    movz x13, #2816
+    movz x13, #7424
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12590,23 +13472,23 @@ case_266:
     ret
 
 // uqsub_8b with Rn = 31
-case_267:
+case_285:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #26992
+    movz x13, #37648
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #3072
+    movz x13, #7680
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e202fe0
-    movz x13, #3072
+    movz x13, #7680
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12638,23 +13520,23 @@ case_267:
     ret
 
 // uqsub_8b with Rm = 31
-case_268:
+case_286:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #27584
+    movz x13, #38240
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #3328
+    movz x13, #7936
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e3f2c00
-    movz x13, #3328
+    movz x13, #7936
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12686,23 +13568,23 @@ case_268:
     ret
 
 // uqsub_8h with Rd = 31
-case_269:
+case_287:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #28176
+    movz x13, #38832
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #3584
+    movz x13, #8192
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e602c1f
-    movz x13, #3584
+    movz x13, #8192
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12734,23 +13616,23 @@ case_269:
     ret
 
 // uqsub_8h with Rn = 31
-case_270:
+case_288:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #28768
+    movz x13, #39424
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #3840
+    movz x13, #8448
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e602fe0
-    movz x13, #3840
+    movz x13, #8448
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12782,23 +13664,23 @@ case_270:
     ret
 
 // uqsub_8h with Rm = 31
-case_271:
+case_289:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #29360
+    movz x13, #40016
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #4096
+    movz x13, #8704
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e7f2c00
-    movz x13, #4096
+    movz x13, #8704
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12830,23 +13712,23 @@ case_271:
     ret
 
 // uqsub_4h with Rd = 31
-case_272:
+case_290:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #29952
+    movz x13, #40608
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #4352
+    movz x13, #8960
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e602c1f
-    movz x13, #4352
+    movz x13, #8960
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12878,23 +13760,23 @@ case_272:
     ret
 
 // uqsub_4h with Rn = 31
-case_273:
+case_291:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #30544
+    movz x13, #41200
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #4608
+    movz x13, #9216
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e602fe0
-    movz x13, #4608
+    movz x13, #9216
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12926,23 +13808,23 @@ case_273:
     ret
 
 // uqsub_4h with Rm = 31
-case_274:
+case_292:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #31136
+    movz x13, #41792
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #4864
+    movz x13, #9472
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e7f2c00
-    movz x13, #4864
+    movz x13, #9472
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -12974,23 +13856,23 @@ case_274:
     ret
 
 // cmgt_s with Rd = 31
-case_275:
+case_293:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #31728
+    movz x13, #42384
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #5120
+    movz x13, #9728
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4ea0341f
-    movz x13, #5120
+    movz x13, #9728
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13022,23 +13904,23 @@ case_275:
     ret
 
 // cmgt_s with Rn = 31
-case_276:
+case_294:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #32320
+    movz x13, #42976
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #5376
+    movz x13, #9984
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4ea037e0
-    movz x13, #5376
+    movz x13, #9984
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13070,23 +13952,23 @@ case_276:
     ret
 
 // cmgt_s with Rm = 31
-case_277:
+case_295:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #32912
+    movz x13, #43568
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #5632
+    movz x13, #10240
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4ebf3400
-    movz x13, #5632
+    movz x13, #10240
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13118,23 +14000,23 @@ case_277:
     ret
 
 // cmgt_b with Rd = 31
-case_278:
+case_296:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #33504
+    movz x13, #44160
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #5888
+    movz x13, #10496
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e20341f
-    movz x13, #5888
+    movz x13, #10496
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13166,23 +14048,23 @@ case_278:
     ret
 
 // cmgt_b with Rn = 31
-case_279:
+case_297:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #34096
+    movz x13, #44752
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #6144
+    movz x13, #10752
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e2037e0
-    movz x13, #6144
+    movz x13, #10752
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13214,23 +14096,23 @@ case_279:
     ret
 
 // cmgt_b with Rm = 31
-case_280:
+case_298:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #34688
+    movz x13, #45344
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #6400
+    movz x13, #11008
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e3f3400
-    movz x13, #6400
+    movz x13, #11008
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13262,23 +14144,23 @@ case_280:
     ret
 
 // srshr_h with Rd = 31
-case_281:
+case_299:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #35280
+    movz x13, #45936
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #6656
+    movz x13, #11264
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4f1e241f
-    movz x13, #6656
+    movz x13, #11264
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13310,23 +14192,23 @@ case_281:
     ret
 
 // srshr_h with Rn = 31
-case_282:
+case_300:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #35872
+    movz x13, #46528
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #6912
+    movz x13, #11520
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4f1e27e0
-    movz x13, #6912
+    movz x13, #11520
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13358,23 +14240,23 @@ case_282:
     ret
 
 // urshr_h with Rd = 31
-case_283:
+case_301:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #36464
+    movz x13, #47120
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #7168
+    movz x13, #11776
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6f1e241f
-    movz x13, #7168
+    movz x13, #11776
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13406,23 +14288,23 @@ case_283:
     ret
 
 // urshr_h with Rn = 31
-case_284:
+case_302:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #37056
+    movz x13, #47712
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #7424
+    movz x13, #12032
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6f1e27e0
-    movz x13, #7424
+    movz x13, #12032
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13454,23 +14336,23 @@ case_284:
     ret
 
 // cmge_s with Rd = 31
-case_285:
+case_303:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #37648
+    movz x13, #48304
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #7680
+    movz x13, #12288
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4ea03c1f
-    movz x13, #7680
+    movz x13, #12288
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13502,23 +14384,23 @@ case_285:
     ret
 
 // cmge_s with Rn = 31
-case_286:
+case_304:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #38240
+    movz x13, #48896
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #7936
+    movz x13, #12544
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4ea03fe0
-    movz x13, #7936
+    movz x13, #12544
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13550,23 +14432,23 @@ case_286:
     ret
 
 // cmge_s with Rm = 31
-case_287:
+case_305:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #38832
+    movz x13, #49488
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #8192
+    movz x13, #12800
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4ebf3c00
-    movz x13, #8192
+    movz x13, #12800
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13598,23 +14480,23 @@ case_287:
     ret
 
 // cmge_b with Rd = 31
-case_288:
+case_306:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #39424
+    movz x13, #50080
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #8448
+    movz x13, #13056
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e203c1f
-    movz x13, #8448
+    movz x13, #13056
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13646,23 +14528,23 @@ case_288:
     ret
 
 // cmge_b with Rn = 31
-case_289:
+case_307:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #40016
+    movz x13, #50672
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #8704
+    movz x13, #13312
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e203fe0
-    movz x13, #8704
+    movz x13, #13312
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13694,23 +14576,23 @@ case_289:
     ret
 
 // cmge_b with Rm = 31
-case_290:
+case_308:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #40608
+    movz x13, #51264
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #8960
+    movz x13, #13568
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e3f3c00
-    movz x13, #8960
+    movz x13, #13568
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13742,23 +14624,23 @@ case_290:
     ret
 
 // rev64_b with Rd = 31
-case_291:
+case_309:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #41200
+    movz x13, #51856
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #9216
+    movz x13, #13824
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e20081f
-    movz x13, #9216
+    movz x13, #13824
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13790,23 +14672,23 @@ case_291:
     ret
 
 // rev64_b with Rn = 31
-case_292:
+case_310:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #41792
+    movz x13, #52448
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #9472
+    movz x13, #14080
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e200be0
-    movz x13, #9472
+    movz x13, #14080
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13838,23 +14720,23 @@ case_292:
     ret
 
 // rev64_8b with Rd = 31
-case_293:
+case_311:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #42384
+    movz x13, #53040
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #9728
+    movz x13, #14336
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e20081f
-    movz x13, #9728
+    movz x13, #14336
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13886,23 +14768,23 @@ case_293:
     ret
 
 // rev64_8b with Rn = 31
-case_294:
+case_312:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #42976
+    movz x13, #53632
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #9984
+    movz x13, #14592
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e200be0
-    movz x13, #9984
+    movz x13, #14592
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13934,23 +14816,23 @@ case_294:
     ret
 
 // rev32_b with Rd = 31
-case_295:
+case_313:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #43568
+    movz x13, #54224
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #10240
+    movz x13, #14848
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e20081f
-    movz x13, #10240
+    movz x13, #14848
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -13982,23 +14864,23 @@ case_295:
     ret
 
 // rev32_b with Rn = 31
-case_296:
+case_314:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #44160
+    movz x13, #54816
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #10496
+    movz x13, #15104
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e200be0
-    movz x13, #10496
+    movz x13, #15104
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14030,23 +14912,23 @@ case_296:
     ret
 
 // rev32_8b with Rd = 31
-case_297:
+case_315:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #44752
+    movz x13, #55408
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #10752
+    movz x13, #15360
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e20081f
-    movz x13, #10752
+    movz x13, #15360
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14078,23 +14960,23 @@ case_297:
     ret
 
 // rev32_8b with Rn = 31
-case_298:
+case_316:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #45344
+    movz x13, #56000
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #11008
+    movz x13, #15616
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e200be0
-    movz x13, #11008
+    movz x13, #15616
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14126,23 +15008,23 @@ case_298:
     ret
 
 // rev16_b with Rd = 31
-case_299:
+case_317:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #45936
+    movz x13, #56592
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #11264
+    movz x13, #15872
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e20181f
-    movz x13, #11264
+    movz x13, #15872
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14174,23 +15056,23 @@ case_299:
     ret
 
 // rev16_b with Rn = 31
-case_300:
+case_318:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #46528
+    movz x13, #57184
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #11520
+    movz x13, #16128
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x4e201be0
-    movz x13, #11520
+    movz x13, #16128
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14222,23 +15104,23 @@ case_300:
     ret
 
 // rev16_8b with Rd = 31
-case_301:
+case_319:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #47120
+    movz x13, #57776
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #11776
+    movz x13, #16384
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e20181f
-    movz x13, #11776
+    movz x13, #16384
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14270,23 +15152,23 @@ case_301:
     ret
 
 // rev16_8b with Rn = 31
-case_302:
+case_320:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #47712
+    movz x13, #58368
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #12032
+    movz x13, #16640
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x0e201be0
-    movz x13, #12032
+    movz x13, #16640
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14318,23 +15200,23 @@ case_302:
     ret
 
 // ext_b with Rd = 31
-case_303:
+case_321:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #48304
+    movz x13, #58960
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #12288
+    movz x13, #16896
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e00001f
-    movz x13, #12288
+    movz x13, #16896
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14366,23 +15248,23 @@ case_303:
     ret
 
 // ext_b with Rn = 31
-case_304:
+case_322:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #48896
+    movz x13, #59552
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #12544
+    movz x13, #17152
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e0003e0
-    movz x13, #12544
+    movz x13, #17152
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14414,23 +15296,23 @@ case_304:
     ret
 
 // ext_b with Rm = 31
-case_305:
+case_323:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #49488
+    movz x13, #60144
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #12800
+    movz x13, #17408
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x6e1f0000
-    movz x13, #12800
+    movz x13, #17408
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14462,23 +15344,23 @@ case_305:
     ret
 
 // ext_8b with Rd = 31
-case_306:
+case_324:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #50080
+    movz x13, #60736
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #13056
+    movz x13, #17664
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e00001f
-    movz x13, #13056
+    movz x13, #17664
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14510,23 +15392,23 @@ case_306:
     ret
 
 // ext_8b with Rn = 31
-case_307:
+case_325:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #50672
+    movz x13, #61328
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #13312
+    movz x13, #17920
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e0003e0
-    movz x13, #13312
+    movz x13, #17920
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14558,23 +15440,23 @@ case_307:
     ret
 
 // ext_8b with Rm = 31
-case_308:
+case_326:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #51264
+    movz x13, #61920
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #13568
+    movz x13, #18176
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x2e1f0000
-    movz x13, #13568
+    movz x13, #18176
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14606,23 +15488,23 @@ case_308:
     ret
 
 // fmax_fp with Rd = 31
-case_309:
+case_327:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #51856
+    movz x13, #62512
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #13824
+    movz x13, #18432
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e20481f
-    movz x13, #13824
+    movz x13, #18432
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14654,23 +15536,23 @@ case_309:
     ret
 
 // fmax_fp with Rn = 31
-case_310:
+case_328:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #52448
+    movz x13, #63104
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #14080
+    movz x13, #18688
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e204be0
-    movz x13, #14080
+    movz x13, #18688
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14702,23 +15584,23 @@ case_310:
     ret
 
 // fmax_fp with Rm = 31 (the table declares no field here)
-case_311:
+case_329:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #53040
+    movz x13, #63696
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #14336
+    movz x13, #18944
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e3f4800
-    movz x13, #14336
+    movz x13, #18944
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14750,23 +15632,23 @@ case_311:
     ret
 
 // fmin_fp with Rd = 31
-case_312:
+case_330:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #53632
+    movz x13, #64288
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #14592
+    movz x13, #19200
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e20581f
-    movz x13, #14592
+    movz x13, #19200
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14798,23 +15680,23 @@ case_312:
     ret
 
 // fmin_fp with Rn = 31
-case_313:
+case_331:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #54224
+    movz x13, #64880
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #14848
+    movz x13, #19456
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e205be0
-    movz x13, #14848
+    movz x13, #19456
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14846,23 +15728,23 @@ case_313:
     ret
 
 // fmin_fp with Rm = 31 (the table declares no field here)
-case_314:
+case_332:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #54816
+    movz x13, #65472
     movk x13, #2, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #15104
+    movz x13, #19712
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e3f5800
-    movz x13, #15104
+    movz x13, #19712
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14894,23 +15776,23 @@ case_314:
     ret
 
 // fcmp with Rn = 31
-case_315:
+case_333:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #55408
-    movk x13, #2, lsl #16
+    movz x13, #528
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #15360
+    movz x13, #19968
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e6023e0
-    movz x13, #15360
+    movz x13, #19968
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14942,23 +15824,23 @@ case_315:
     ret
 
 // fcmp with Rm = 31 (the table declares no field here)
-case_316:
+case_334:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #56000
-    movk x13, #2, lsl #16
+    movz x13, #1120
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #15616
+    movz x13, #20224
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e7f2000
-    movz x13, #15616
+    movz x13, #20224
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -14990,23 +15872,23 @@ case_316:
     ret
 
 // fcsel with Rd = 31
-case_317:
+case_335:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #56592
-    movk x13, #2, lsl #16
+    movz x13, #1712
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #15872
+    movz x13, #20480
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e600c1f
-    movz x13, #15872
+    movz x13, #20480
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15038,23 +15920,23 @@ case_317:
     ret
 
 // fcsel with Rn = 31
-case_318:
+case_336:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #57184
-    movk x13, #2, lsl #16
+    movz x13, #2304
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #16128
+    movz x13, #20736
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e600fe0
-    movz x13, #16128
+    movz x13, #20736
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15086,23 +15968,23 @@ case_318:
     ret
 
 // fcsel with Rm = 31 (the table declares no field here)
-case_319:
+case_337:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #57776
-    movk x13, #2, lsl #16
+    movz x13, #2896
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #16384
+    movz x13, #20992
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e7f0c00
-    movz x13, #16384
+    movz x13, #20992
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15134,23 +16016,23 @@ case_319:
     ret
 
 // fcvt_s_from_d with Rd = 31
-case_320:
+case_338:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #58368
-    movk x13, #2, lsl #16
+    movz x13, #3488
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #16640
+    movz x13, #21248
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e62401f
-    movz x13, #16640
+    movz x13, #21248
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15182,23 +16064,23 @@ case_320:
     ret
 
 // fcvt_s_from_d with Rn = 31
-case_321:
+case_339:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #58960
-    movk x13, #2, lsl #16
+    movz x13, #4080
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #16896
+    movz x13, #21504
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e6243e0
-    movz x13, #16896
+    movz x13, #21504
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15230,23 +16112,23 @@ case_321:
     ret
 
 // fcvt_d_from_s with Rd = 31
-case_322:
+case_340:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #59552
-    movk x13, #2, lsl #16
+    movz x13, #4672
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #17152
+    movz x13, #21760
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e22c01f
-    movz x13, #17152
+    movz x13, #21760
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15278,23 +16160,23 @@ case_322:
     ret
 
 // fcvt_d_from_s with Rn = 31
-case_323:
+case_341:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #60144
-    movk x13, #2, lsl #16
+    movz x13, #5264
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #17408
+    movz x13, #22016
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e22c3e0
-    movz x13, #17408
+    movz x13, #22016
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15326,23 +16208,23 @@ case_323:
     ret
 
 // fcvtzs_w_from_d with Rd = 31
-case_324:
+case_342:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #60736
-    movk x13, #2, lsl #16
+    movz x13, #5856
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #17664
+    movz x13, #22272
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e78001f
-    movz x13, #17664
+    movz x13, #22272
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15374,23 +16256,23 @@ case_324:
     ret
 
 // fcvtzs_w_from_d with Rn = 31
-case_325:
+case_343:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #61328
-    movk x13, #2, lsl #16
+    movz x13, #6448
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #17920
+    movz x13, #22528
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e7803e0
-    movz x13, #17920
+    movz x13, #22528
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15422,23 +16304,23 @@ case_325:
     ret
 
 // fcvtzu_w_from_d with Rd = 31
-case_326:
+case_344:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #61920
-    movk x13, #2, lsl #16
+    movz x13, #7040
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #18176
+    movz x13, #22784
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e79001f
-    movz x13, #18176
+    movz x13, #22784
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15470,23 +16352,23 @@ case_326:
     ret
 
 // fcvtzu_w_from_d with Rn = 31
-case_327:
+case_345:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #62512
-    movk x13, #2, lsl #16
+    movz x13, #7632
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #18432
+    movz x13, #23040
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e7903e0
-    movz x13, #18432
+    movz x13, #23040
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15518,23 +16400,23 @@ case_327:
     ret
 
 // fcvtzs_x_from_d with Rd = 31
-case_328:
+case_346:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #63104
-    movk x13, #2, lsl #16
+    movz x13, #8224
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #18688
+    movz x13, #23296
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x9e78001f
-    movz x13, #18688
+    movz x13, #23296
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15566,23 +16448,23 @@ case_328:
     ret
 
 // fcvtzs_x_from_d with Rn = 31
-case_329:
+case_347:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #63696
-    movk x13, #2, lsl #16
+    movz x13, #8816
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #18944
+    movz x13, #23552
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x9e7803e0
-    movz x13, #18944
+    movz x13, #23552
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15614,23 +16496,23 @@ case_329:
     ret
 
 // fcvtzu_x_from_d with Rd = 31
-case_330:
+case_348:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #64288
-    movk x13, #2, lsl #16
+    movz x13, #9408
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #19200
+    movz x13, #23808
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x9e79001f
-    movz x13, #19200
+    movz x13, #23808
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15662,23 +16544,23 @@ case_330:
     ret
 
 // fcvtzu_x_from_d with Rn = 31
-case_331:
+case_349:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #64880
-    movk x13, #2, lsl #16
+    movz x13, #10000
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #19456
+    movz x13, #24064
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x9e7903e0
-    movz x13, #19456
+    movz x13, #24064
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15710,23 +16592,23 @@ case_331:
     ret
 
 // frintn with Rd = 31
-case_332:
+case_350:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #65472
-    movk x13, #2, lsl #16
+    movz x13, #10592
+    movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #19712
+    movz x13, #24320
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e64401f
-    movz x13, #19712
+    movz x13, #24320
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15758,23 +16640,23 @@ case_332:
     ret
 
 // frintn with Rn = 31
-case_333:
+case_351:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #528
+    movz x13, #11184
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #19968
+    movz x13, #24576
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e6443e0
-    movz x13, #19968
+    movz x13, #24576
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15806,23 +16688,23 @@ case_333:
     ret
 
 // frintp with Rd = 31
-case_334:
+case_352:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #1120
+    movz x13, #11776
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #20224
+    movz x13, #24832
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e64c01f
-    movz x13, #20224
+    movz x13, #24832
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15854,23 +16736,23 @@ case_334:
     ret
 
 // frintp with Rn = 31
-case_335:
+case_353:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #1712
+    movz x13, #12368
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #20480
+    movz x13, #25088
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e64c3e0
-    movz x13, #20480
+    movz x13, #25088
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15902,23 +16784,23 @@ case_335:
     ret
 
 // frintm with Rd = 31
-case_336:
+case_354:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #2304
+    movz x13, #12960
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #20736
+    movz x13, #25344
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e65401f
-    movz x13, #20736
+    movz x13, #25344
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15950,23 +16832,23 @@ case_336:
     ret
 
 // frintm with Rn = 31
-case_337:
+case_355:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #2896
+    movz x13, #13552
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #20992
+    movz x13, #25600
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e6543e0
-    movz x13, #20992
+    movz x13, #25600
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -15998,23 +16880,23 @@ case_337:
     ret
 
 // frintz with Rd = 31
-case_338:
+case_356:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #3488
+    movz x13, #14144
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #21248
+    movz x13, #25856
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e65c01f
-    movz x13, #21248
+    movz x13, #25856
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16046,23 +16928,23 @@ case_338:
     ret
 
 // frintz with Rn = 31
-case_339:
+case_357:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #4080
+    movz x13, #14736
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #21504
+    movz x13, #26112
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e65c3e0
-    movz x13, #21504
+    movz x13, #26112
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16094,23 +16976,23 @@ case_339:
     ret
 
 // frintx with Rd = 31
-case_340:
+case_358:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #4672
+    movz x13, #15328
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #21760
+    movz x13, #26368
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e67401f
-    movz x13, #21760
+    movz x13, #26368
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16142,23 +17024,23 @@ case_340:
     ret
 
 // frintx with Rn = 31
-case_341:
+case_359:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #5264
+    movz x13, #15920
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #22016
+    movz x13, #26624
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e6743e0
-    movz x13, #22016
+    movz x13, #26624
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16190,23 +17072,23 @@ case_341:
     ret
 
 // frinti with Rd = 31
-case_342:
+case_360:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #5856
+    movz x13, #16512
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #22272
+    movz x13, #26880
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e67c01f
-    movz x13, #22272
+    movz x13, #26880
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16238,23 +17120,23 @@ case_342:
     ret
 
 // frinti with Rn = 31
-case_343:
+case_361:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #6448
+    movz x13, #17104
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #22528
+    movz x13, #27136
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e67c3e0
-    movz x13, #22528
+    movz x13, #27136
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16286,23 +17168,23 @@ case_343:
     ret
 
 // fsqrt_d with Rd = 31
-case_344:
+case_362:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #7040
+    movz x13, #17696
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #22784
+    movz x13, #27392
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e61c01f
-    movz x13, #22784
+    movz x13, #27392
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16334,23 +17216,23 @@ case_344:
     ret
 
 // fsqrt_d with Rn = 31
-case_345:
+case_363:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #7632
+    movz x13, #18288
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #23040
+    movz x13, #27648
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e61c3e0
-    movz x13, #23040
+    movz x13, #27648
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16382,23 +17264,23 @@ case_345:
     ret
 
 // fsqrt_s with Rd = 31
-case_346:
+case_364:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #8224
+    movz x13, #18880
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #23296
+    movz x13, #27904
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e21c01f
-    movz x13, #23296
+    movz x13, #27904
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16430,23 +17312,23 @@ case_346:
     ret
 
 // fsqrt_s with Rn = 31
-case_347:
+case_365:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #8816
+    movz x13, #19472
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #23552
+    movz x13, #28160
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e21c3e0
-    movz x13, #23552
+    movz x13, #28160
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16478,23 +17360,23 @@ case_347:
     ret
 
 // scvtf_s_from_int with Rd = 31
-case_348:
+case_366:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #9408
+    movz x13, #20064
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #23808
+    movz x13, #28416
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e22001f
-    movz x13, #23808
+    movz x13, #28416
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16526,23 +17408,23 @@ case_348:
     ret
 
 // scvtf_s_from_int with Rn = 31
-case_349:
+case_367:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #10000
+    movz x13, #20656
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #24064
+    movz x13, #28672
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e2203e0
-    movz x13, #24064
+    movz x13, #28672
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16574,23 +17456,23 @@ case_349:
     ret
 
 // ucvtf_s_from_int with Rd = 31
-case_350:
+case_368:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #10592
+    movz x13, #21248
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #24320
+    movz x13, #28928
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e23001f
-    movz x13, #24320
+    movz x13, #28928
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16622,23 +17504,23 @@ case_350:
     ret
 
 // ucvtf_s_from_int with Rn = 31
-case_351:
+case_369:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #11184
+    movz x13, #21840
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #24576
+    movz x13, #29184
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e2303e0
-    movz x13, #24576
+    movz x13, #29184
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16670,23 +17552,23 @@ case_351:
     ret
 
 // scvtf_d_from_int with Rd = 31
-case_352:
+case_370:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #11776
+    movz x13, #22432
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #24832
+    movz x13, #29440
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e62001f
-    movz x13, #24832
+    movz x13, #29440
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16718,23 +17600,23 @@ case_352:
     ret
 
 // scvtf_d_from_int with Rn = 31
-case_353:
+case_371:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #12368
+    movz x13, #23024
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #25088
+    movz x13, #29696
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e6203e0
-    movz x13, #25088
+    movz x13, #29696
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16766,23 +17648,23 @@ case_353:
     ret
 
 // ucvtf_d_from_int with Rd = 31
-case_354:
+case_372:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #12960
+    movz x13, #23616
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #25344
+    movz x13, #29952
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e63001f
-    movz x13, #25344
+    movz x13, #29952
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16814,23 +17696,23 @@ case_354:
     ret
 
 // ucvtf_d_from_int with Rn = 31
-case_355:
+case_373:
     adr x9, in
     adr x11, scratch
     adr x12, out
-    movz x13, #13552
+    movz x13, #24208
     movk x13, #3, lsl #16
     add x12, x12, x13
     ldp x0, x1, [x9, #0]
     ldp x2, x3, [x9, #16]
     ldp x4, x5, [x9, #32]
     ldp x6, x7, [x9, #48]
-    movz x13, #25600
+    movz x13, #30208
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
     .inst 0x1e6303e0
-    movz x13, #25600
+    movz x13, #30208
     movk x13, #1, lsl #16
     add x13, x11, x13
     mov sp, x13
@@ -16875,7 +17757,7 @@ in:
     .balign 16
     AA_DATA sp_out
 out:
-    .space 210752
+    .space 221408
     AA_DATA_END sp_out
     .balign 16
     AA_DATA sp_scratch

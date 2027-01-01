@@ -1,5 +1,6 @@
 case_45 sp-sweep 5204 3942646783 StackPointer
 case_48 sp-sweep 5492 1895826400 StackPointer
+case_66 sp-sweep 12732 1895826400 StackPointer
 case_add_b b5b 52 1310819330 Unsupported
 case_add_negzero b4 52 509683714 Unsupported
 case_add_qnan b4 32 509683714 Unsupported

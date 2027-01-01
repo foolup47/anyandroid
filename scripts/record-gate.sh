@@ -170,7 +170,7 @@ done
 # combined file is built here, after the rows above have run, and the row reads it rather than either log alone.
 cat "$code_log" "$LOG" > target/record-gate-combined.log
 printf '==== entry blocks over both logs\n' >> "$LOG"
-if python3 scripts/entry-blocks.py docs/DECISIONS.md target/record-gate-combined.log --kind log --entry 93 --entry 721 --entry 742 --entry 725 --entry 726 --entry 727 --entry 902 --entry 728 --entry 731 --entry 732 --entry 735 --entry 740 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 >> "$LOG" 2>&1; then
+if python3 scripts/entry-blocks.py docs/DECISIONS.md target/record-gate-combined.log --kind log --entry 93 --entry 721 --entry 742 --entry 725 --entry 726 --entry 727 --entry 902 --entry 728 --entry 731 --entry 732 --entry 735 --entry 740 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 922 >> "$LOG" 2>&1; then
   printf 'row passed\n' >> "$LOG"
 else
   printf 'row FAILED (exit %s)\n' "$?" >> "$LOG"

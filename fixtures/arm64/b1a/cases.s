@@ -41,6 +41,7 @@ _start:
     CASE case_bitfield_shift
     CASE case_bitfield_extract
     CASE case_dpreg_arith
+    CASE case_dpreg_arith32
     CASE case_dpreg_cond
     CASE case_dpreg_muldiv
     CASE case_branch_cond
@@ -64,7 +65,7 @@ _start:
     // write(1, out, 72 * cases)
     mov x0, #1
     adr x1, out
-    mov x2, #(72 * 22)
+    mov x2, #(72 * 23)
     mov x8, #64
     svc #0
 
@@ -210,6 +211,26 @@ case_dpreg_arith:
     orr x5, x0, x2, asr #1
     eor x6, x5, x2, lsl #7
     bic x7, x6, x2
+    ret
+
+// The 32-bit half of the shifted-register add and subtract, and `neg w` (docs/DECISIONS.md entry 922). The operands carry
+// out of bit 31 and x1's upper half is set, so a form that added at 64 bits, or that read the upper half of an input,
+// lands on a different number and a different C: `adds w0, w1, w2` is 0xffffffff + 1 at 32 bits, which is 0 with C and Z
+// set, and the same add at 64 bits is 0x8000000000000000 with neither. Each flag-setting form is read where it ran, because
+// the next one would overwrite nzcv, and the last form sets no flags, so the case's own nzcv is `neg`'s.
+// compare: x0 x1 x2 x3 x4 x5 x6
+case_dpreg_arith32:
+    movz x1, #0xffff
+    movk x1, #0xffff, lsl #16
+    movk x1, #0xffff, lsl #32
+    movk x1, #0x7fff, lsl #48
+    movz x2, #1
+    adds w0, w1, w2
+    mrs x4, nzcv
+    subs w3, w1, w2
+    mrs x5, nzcv
+    neg w6, w2
+    add w2, w1, w2
     ret
 
 // Conditional select in all four forms, and the CSET/CINC aliases.

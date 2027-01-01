@@ -446,6 +446,10 @@ step bash scripts/row-arm64-object-drift.sh
 # The worklist ordered by the object rather than by the refusal count (docs/DECISIONS.md entry 921): the ordering the
 # record uses, printed from the object, the table and the refused list so it moves when any of the three moves.
 step bash scripts/row-arm64-object-worklist.sh
+# The landing sequence as a script rather than three commands typed at a prompt (docs/DECISIONS.md entry 922): it refuses
+# a cut whose parent is not main's tip and reads the pushed sha back from the remote. It runs here against a scratch origin,
+# which is a real remote for every purpose git has, so the delete, the push and the readback are proved without a network.
+step bash scripts/row-land-cut.sh
 # The fetch retries once for an environment and never for a changed pinned input, and this row proves both directions
 # (docs/DECISIONS.md entry 715).
 step bash scripts/row-arm64-object-retry.sh

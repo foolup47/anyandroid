@@ -1330,3 +1330,32 @@ pub fn pmovmskb(out: &mut Vec<u8>, dst: Reg, xmm: u8) {
     out.push(0xd7);
     out.push(modrm(0b11, dst.0, xmm));
 }
+
+/// `add dst32, src32` and `sub dst32, src32` - 01 /r and 29 /r with no REX.W, so the write is 32 bits and the upper half of
+/// the destination is zeroed, which is what an AArch64 32-bit operation does to its result (docs/DECISIONS.md entry 922).
+pub fn add_reg32(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    let r = rex(false, src.0, dst.0);
+    if r != 0x40 {
+        out.push(r);
+    }
+    out.push(0x01);
+    out.push(modrm(0b11, src.0, dst.0));
+}
+
+pub fn sub_reg32(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    let r = rex(false, src.0, dst.0);
+    if r != 0x40 {
+        out.push(r);
+    }
+    out.push(0x29);
+    out.push(modrm(0b11, src.0, dst.0));
+}
+
+/// `imul dst64, src64` - REX.W 0F AF /r. The multiply-add and multiply-subtract forms are the only place a 64-bit product is
+/// needed, and MADD and MSUB set no flags, so nothing here touches NZCV (docs/DECISIONS.md entry 922).
+pub fn imul(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    out.push(rex(true, dst.0, src.0));
+    out.push(0x0f);
+    out.push(0xaf);
+    out.push(modrm(0b11, dst.0, src.0));
+}

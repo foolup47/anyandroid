@@ -204,5 +204,5 @@ b5k	case_rev32_b	SIMD permute
 b5k	case_rev64_8b	SIMD permute
 b5k	case_rev64_b	SIMD permute
 sp-sweep	case_45	other: cmp
-sp-sweep	case_48	integer data-processing
+sp-sweep	case_66	integer data-processing
 sp-sweep	case_proof	integer data-processing

@@ -10,9 +10,14 @@ What it does: runs the rows that measure, and prints one fenced `key value` bloc
 regenerates the block and compares it against the one committed in the newest entry, so a figure that moves in the tree and
 not in the entry is red in the gate rather than in a reader's head.
 
-What it does not do: it cannot generate a figure whose measurement is not a row. The object's own census is not in the tree
-(no CI host carries the object), so those rows skip there and this script reports which keys it could not compare instead of
-silently passing. A skipped key is a figure the entry states that this check did not verify.
+What it does not do: it cannot generate a figure whose measurement is not a row, and it cannot compare a figure whose row
+did not run in the log it reads. A job's log is a fragment - the probe-guard job runs its own rows into its own log - so a
+figure measured by a row that job did not run is reported as not compared rather than passing quietly, and a skipped key is
+a figure the entry states that this check did not verify. This is about the log, not about the host: the object's own
+census is measurable on CI, because the probe-guard job runs `scripts/row-arm64-object-drift.sh`
+(.github/workflows/native-loader.yml) and that row fetches the object through `scripts/arm64-object.sh`. An earlier version
+of this paragraph said no CI host carries the object, which the probe-guard job's own log contradicts (docs/DECISIONS.md
+entry 922).
 
 usage: entry-figures.py [--print | --check]
 """
@@ -161,7 +166,9 @@ def figures():
     disagree with the first (docs/DECISIONS.md entry 680).
 
     A key whose row printed a skip line, or whose row did not run in this log, is left out and reported by --check as a
-    figure this host did not compare - which is what the object-derived keys have always been on CI.
+    figure this log did not compare. That is a fact about the log and not about the host: the probe-guard job runs the
+    object drift row, which fetches the object, so an object-derived key is measurable on CI - it is this log that does not
+    carry it when the job that wrote the log did not run that row (docs/DECISIONS.md entry 922).
     """
     out = {}
     log = gate_log()

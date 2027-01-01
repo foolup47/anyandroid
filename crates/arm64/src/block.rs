@@ -218,6 +218,12 @@ pub const ARMS: &[&str] = &[
     "add_imm",
     "sub_imm",
     "add_reg",
+    "add_reg_w",
+    "sub_reg_w",
+    "adds_reg_w",
+    "subs_reg_w",
+    "madd",
+    "msub",
     "sub_reg",
     "and_reg",
     "orr_reg",
@@ -383,6 +389,14 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // the first APK that does rather than coverage here.
     ("sub_imm", 0x7f80_0000, 0x5100_0000, RD | RN | SP_SUPPORTED),
     ("add_reg", 0xff20_0000, 0x8b00_0000, RD | RN | RM | ZR_OK),
+    // The 32-bit half of the same family, and the two multiply-accumulate forms (docs/DECISIONS.md entry 922). The
+    // masks carry bit 31 so the two halves tile the encoding rather than overlap it.
+    ("add_reg_w", 0xff20_0000, 0x0b00_0000, RD | RN | RM | ZR_OK),
+    ("sub_reg_w", 0xff20_0000, 0x4b00_0000, RD | RN | RM | ZR_OK),
+    ("adds_reg_w", 0xff20_0000, 0x2b00_0000, RD | RN | RM | ZR_OK),
+    ("subs_reg_w", 0xff20_0000, 0x6b00_0000, RD | RN | RM | ZR_OK),
+    ("madd", 0xffe0_8000, 0x9b00_0000, 0),
+    ("msub", 0xffe0_8000, 0x9b00_8000, 0),
     ("sub_reg", 0xff20_0000, 0xcb00_0000, RD | RN | RM | ZR_OK),
     ("and_reg", 0xff20_0000, 0x8a00_0000, RD | RN | RM | ZR_OK),
     ("orr_reg", 0xff20_0000, 0xaa00_0000, RD | RN | RM | ZR_OK),
@@ -2078,6 +2092,71 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
                 emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
                 log_store(a, Reg::RAX, 8);
             }
+        }
+        return Ok(Flow::Next);
+    }
+
+    // The 32-bit half of the shifted-register add and subtract (docs/DECISIONS.md entry 922): sf = 0, which the mask
+    // carries so the 64-bit rows above keep their own words. `neg w` is `sub w, wzr, wm` with Rn = 31, which ld_x reads as
+    // zero, and the compare forms are the same arm with S set and Rd = 31: the flags are the result and nothing is stored,
+    // which is why the store comes before pack_flags, the same order subs_imm uses.
+    if word & 0x9f20_0000 == 0x0b00_0000 {
+        let sub = (word >> 30) & 1 == 1;
+        let sets = (word >> 29) & 1 == 1;
+        let shift = (word >> 22) & 3;
+        let amount = ((word >> 10) & 0x3f) as u8;
+        if shift != 0 {
+            return Err(unsupported);
+        }
+        a.name(match (sub, sets) {
+            (false, false) => "add_reg_w",
+            (true, false) => "sub_reg_w",
+            (false, true) => "adds_reg_w",
+            (true, true) => "subs_reg_w",
+        });
+        ld_x(a, Reg::RAX, rn);
+        ld_x(a, Reg::RCX, rm);
+        if amount != 0 {
+            emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+        }
+        // No narrowing before the operation: a 32-bit x86 add reads the low half of its operands and writes a result whose
+        // upper half is zero, so `add_reg32` and `sub_reg32` carry the operand size on their own. Narrowing first was
+        // written here and then measured: with it in place, mutating the helper to a 64-bit add left every case agreeing,
+        // because the narrowing had already zeroed the halves the 64-bit add would have read. Two edits that cancel is the
+        // state an instrument must not be in, so the redundant one is gone and the helper's width is the only thing that
+        // says how wide the operation is (docs/DECISIONS.md entry 922).
+        if sub {
+            emit::sub_reg32(&mut a.bytes, Reg::RAX, Reg::RCX);
+        } else {
+            emit::add_reg32(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        if sets {
+            if rd != 31 {
+                st_x(a, rd, Reg::RAX);
+            }
+            pack_flags(a, sub);
+        } else {
+            st_x(a, rd, Reg::RAX);
+        }
+        return Ok(Flow::Next);
+    }
+
+    // Multiply-add and multiply-subtract at 64 bits (docs/DECISIONS.md entry 922): Rd = Ra + Rn*Rm, or Ra - Rn*Rm. Neither
+    // form sets a flag, so there is no pack_flags call and the result is stored straight from the register it landed in.
+    if word & 0xffe0_8000 == 0x9b00_0000 || word & 0xffe0_8000 == 0x9b00_8000 {
+        let sub = word & 0xffe0_8000 == 0x9b00_8000;
+        a.name(if sub { "msub" } else { "madd" });
+        let ra = (word >> 10) & 0x1f;
+        ld_x(a, Reg::RAX, rn);
+        ld_x(a, Reg::RCX, rm);
+        emit::imul(&mut a.bytes, Reg::RAX, Reg::RCX);
+        ld_x(a, Reg::RCX, ra);
+        if sub {
+            emit::sub_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+            st_x(a, rd, Reg::RCX);
+        } else {
+            emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            st_x(a, rd, Reg::RAX);
         }
         return Ok(Flow::Next);
     }
