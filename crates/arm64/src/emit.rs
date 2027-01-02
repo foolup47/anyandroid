@@ -84,6 +84,46 @@ pub fn sub_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
     alu(out, 0x29, dst, src);
 }
 
+/// `adc dst64, src64` - REX.W 11 /r: dst = dst + src + CF. The carry flag comes from the guest's own C bit, loaded into CF
+/// immediately before the instruction, so the flags this leaves are the flags of the whole addition rather than of a chain
+/// that ends in a plain add (docs/DECISIONS.md entry 932).
+pub fn adc_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    alu(out, 0x11, dst, src);
+}
+
+/// `sbb dst64, src64` - REX.W 19 /r: dst = dst - src - CF. With CF set to the complement of the guest's C bit this is
+/// AArch64's SBC, `Rn + !Rm + C`, in one instruction whose flags are the flags of that whole computation.
+pub fn sbb_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    alu(out, 0x19, dst, src);
+}
+
+/// `adc dst32, src32` - 11 /r with no REX.W. The 32-bit form has to be its own instruction rather than the 64-bit one with
+/// the result truncated: the carry out of `0xffff_ffff + 0 + 1` is 1 at 32 bits and 0 at 64, so a truncating translation
+/// would report the wrong C for every w-form whose sum crosses the width (docs/DECISIONS.md entry 932).
+pub fn adc_reg32(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    let r = rex(false, src.0, dst.0);
+    if r != 0x40 {
+        out.push(r);
+    }
+    out.push(0x11);
+    out.push(modrm(0b11, src.0, dst.0));
+}
+
+/// `sbb dst32, src32` - 19 /r with no REX.W, for the same reason `adc_reg32` exists.
+pub fn sbb_reg32(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    let r = rex(false, src.0, dst.0);
+    if r != 0x40 {
+        out.push(r);
+    }
+    out.push(0x19);
+    out.push(modrm(0b11, src.0, dst.0));
+}
+
+/// `cmc` - toggle CF. The two shifts that load the guest's C bit into CF leave it holding C, and SBC needs !C.
+pub fn cmc(out: &mut Vec<u8>) {
+    out.push(0xf5);
+}
+
 pub fn and_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
     alu(out, 0x21, dst, src);
 }

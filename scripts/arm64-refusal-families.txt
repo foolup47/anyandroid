@@ -205,4 +205,4 @@ b5k	case_rev64_8b	SIMD permute
 b5k	case_rev64_b	SIMD permute
 sp-sweep	case_114	integer data-processing
 sp-sweep	case_proof	integer data-processing
-sp-sweep	case_165	integer data-processing
+sp-sweep	case_189	integer data-processing

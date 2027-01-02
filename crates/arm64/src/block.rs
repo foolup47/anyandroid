@@ -229,6 +229,15 @@ pub const ARMS: &[&str] = &[
     "adds_reg_ext_w",
     "sub_reg_ext_w",
     "subs_reg_ext_w",
+    // The add/sub with carry family, one arm per encoding (docs/DECISIONS.md entry 932).
+    "adc_reg",
+    "adcs_reg",
+    "sbc_reg",
+    "sbcs_reg",
+    "adc_reg_w",
+    "adcs_reg_w",
+    "sbc_reg_w",
+    "sbcs_reg_w",
     "add_reg_w",
     "sub_reg_w",
     "adds_reg_w",
@@ -515,6 +524,17 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
         0x6b20_0000,
         RD | RN | RM | RD | RN | RM | SP_SUPPORTED,
     ),
+    // The add/sub with carry family: sf op S 11010000 000 Rm Rn Rd, eight encodings and one row each, with sf, op and S
+    // pinned so the rows tile the family. Its figure is a partition measured by scripts/arm64-family-partition.py - 130
+    // occurrences over 65 distinct values in the Luanti object, no word in two encodings (docs/DECISIONS.md entry 932).
+    ("adc_reg", 0xffe0_0000, 0x9a00_0000, RD | RN | RM | ZR_OK),
+    ("adcs_reg", 0xffe0_0000, 0xba00_0000, RD | RN | RM | ZR_OK),
+    ("sbc_reg", 0xffe0_0000, 0xda00_0000, RD | RN | RM | ZR_OK),
+    ("sbcs_reg", 0xffe0_0000, 0xfa00_0000, RD | RN | RM | ZR_OK),
+    ("adc_reg_w", 0xffe0_0000, 0x1a00_0000, RD | RN | RM | ZR_OK),
+    ("adcs_reg_w", 0xffe0_0000, 0x3a00_0000, RD | RN | RM | ZR_OK),
+    ("sbc_reg_w", 0xffe0_0000, 0x5a00_0000, RD | RN | RM | ZR_OK),
+    ("sbcs_reg_w", 0xffe0_0000, 0x7a00_0000, RD | RN | RM | ZR_OK),
     ("add_reg_w", 0xff20_0000, 0x0b00_0000, RD | RN | RM | ZR_OK),
     ("sub_reg_w", 0xff20_0000, 0x4b00_0000, RD | RN | RM | ZR_OK),
     ("adds_reg_w", 0xff20_0000, 0x2b00_0000, RD | RN | RM | ZR_OK),
@@ -2244,6 +2264,61 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         }
         emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
         st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // add/sub with carry: sf op S 11010000 000 Rm Rn Rd, eight encodings over sf, op and S. Bit 22 is pinned to zero with
+    // the rest of the form: the one-source group (rbit, rev, clz) and the conditional-compare group both sit at bits 28-24
+    // = 11010 with bit 22 set, and a gate that left that bit free took `ccmp` and `cinc` for carries - the pair row redded
+    // on case_dpimm_ccmp and case_dpreg_cond the first time this arm ran (docs/DECISIONS.md entry 932). What separates it from the
+    // extended-register family next door is the operand: no extension, no shift, and a carry in that is a flag rather than a
+    // register. So the whole family turns on one bit of the guest's NZCV, and the w-forms need their own host instruction
+    // rather than a truncation of the x-form, because the carry out of 0xffff_ffff + 0 + 1 is 1 at 32 bits and 0 at 64
+    // (docs/DECISIONS.md entry 932).
+    if word & 0x1fe0_0000 == 0x1a00_0000 {
+        let sf = word >> 31 & 1 == 1;
+        let sub = word >> 30 & 1 == 1;
+        let sets = word >> 29 & 1 == 1;
+        a.name(match (sf, sub, sets) {
+            (true, false, false) => "adc_reg",
+            (true, false, true) => "adcs_reg",
+            (true, true, false) => "sbc_reg",
+            (true, true, true) => "sbcs_reg",
+            (false, false, false) => "adc_reg_w",
+            (false, false, true) => "adcs_reg_w",
+            (false, true, false) => "sbc_reg_w",
+            _ => "sbcs_reg_w",
+        });
+        // C is bit 1 of the packed NZCV word. Two single-bit shifts put it in CF - the first shifts V out and C into bit 0,
+        // the second shifts C out into the flag - and SBC wants its complement, which is what `cmc` toggles.
+        emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_NZCV);
+        emit::shr_imm(&mut a.bytes, Reg::RAX, 1);
+        emit::shr_imm(&mut a.bytes, Reg::RAX, 1);
+        if sub {
+            emit::cmc(&mut a.bytes);
+        }
+        // The loads are `mov`s, which leave CF alone, so the flag loaded above is still the one the addition sees.
+        ld_x(a, Reg::RAX, rn);
+        ld_x(a, Reg::RCX, rm);
+        if sf {
+            if sub {
+                emit::sbb_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            } else {
+                emit::adc_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            }
+        } else if sub {
+            emit::sbb_reg32(&mut a.bytes, Reg::RAX, Reg::RCX);
+        } else {
+            emit::adc_reg32(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        if sets {
+            if rd != 31 {
+                st_x(a, rd, Reg::RAX);
+            }
+            pack_flags(a, sub);
+        } else {
+            st_x(a, rd, Reg::RAX);
+        }
         return Ok(Flow::Next);
     }
 

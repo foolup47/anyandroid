@@ -413,6 +413,10 @@ step bash scripts/row-arm64-object-coverage.sh
 # The families behind the object's refused words, counted in that same pass and reconciled against its own coverage figure:
 # 574,271 refused words in 23 families, and a word forced into a neighbouring family is caught (docs/DECISIONS.md entry 718).
 step bash scripts/row-arm64-object-families.sh
+# A family figure is a sum over its encodings, and a sum is a count of words only when the encodings tile the family: this
+# row asserts sum against union in one named unit and refuses a mask that lets two encodings take the same word, which is the
+# defect behind both of this record's wrong family figures (docs/DECISIONS.md entry 932).
+step bash scripts/row-arm64-family-partition.sh
 # The rows that existed outside the gate until 677's audit found them: a row outside the gate is indistinguishable from a
 # row that was deleted, and each of these passes on a host with no network because the fetch rows run a server they own and
 # the guard-null pair reports its own skip (docs/DECISIONS.md entry 677).

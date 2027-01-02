@@ -1,12 +1,4 @@
-case_11 sp-sweep - - -
-case_14 sp-sweep - - -
-case_165 sp-sweep 30324 1895826400 StackPointer
-case_17 sp-sweep - - -
-case_20 sp-sweep - - -
-case_23 sp-sweep - - -
-case_26 sp-sweep - - -
-case_29 sp-sweep - - -
-case_32 sp-sweep - - -
+case_189 sp-sweep 34548 1895826400 StackPointer
 case_add_b b5b 52 1310819330 Unsupported
 case_add_s b5b 16 1319207938 Unsupported
 case_addp_2d b5h 332 1323416578 Unsupported

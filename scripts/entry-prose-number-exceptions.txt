@@ -280,3 +280,43 @@
 931	2985264	arithmetic: 2,978,825 + 6,439, the prediction stated before the arm existed
 931	94.132	arithmetic: 2,978,825 / 3,164,528, the coverage share at 930
 931	94.335	arithmetic: 2,985,264 / 3,164,528, the predicted share
+932	000	the encoding's three low bits in section 1, 11010000 000, read from the word itself
+932	1	bit 1 of the packed NZCV word, where the guest's C is stored (section 3)
+932	8	the eight encodings of the family, named in sections 1 and 3
+932	10	grep -m10, the line count the sweep row's diff printout now stops itself at (section 4)
+932	11010	bits 28-24 of the encoding, quoted in section 4 to say which groups share them
+932	11010000	the encoding's bits 28-21 as written in section 1
+932	128	the bit width the interpreter's arm takes its sum at, so the carry out is the whole sum's (section 4)
+932	130	the family's figure in occurrences, printed by the partition row and the coverage delta
+932	13658	931's first group figure, quoted in section 2 as the earlier instance of the same mistake
+932	1492	the extended-register family's sf=0 share of 931's 6,309, quoted in section 1
+932	1704	the accepts table's line count at 931, quoted for comparison
+932	1776	the accepts table's line count at this tree, printed by the probe row
+932	18	the cases that differed when the first gate mask took ccmp for a carry (section 4)
+932	2192	distinct values behind 931's 6,309, printed by the partition row
+932	22	bit 22, the bit the first gate mask left free (section 4)
+932	24	the sweep cases the new forms added, quoted in section 4
+932	241	the rows the accepts table described at 931
+932	249	the rows the table describes at this tree
+932	28	bits 28-24, the encoding field section 4 quotes
+932	2985134	931's coverage figure, printed by the coverage row at that tree and quoted for comparison
+932	31	register 31, the zero register in all three fields of this family (section 3)
+932	32	the width of the w forms, quoted in section 3
+932	45	the 0x9a000000 bucket of the family, printed by the partition row
+932	4817	the extended-register family's sf=1 share of 931's 6,309, quoted in section 1
+932	583	the sweep's case count at this tree, printed by the generator
+932	585	the sweep's case lines with the proof and fault cases, printed by the sweep row
+932	6309	931's family figure, printed by the partition row at this tree
+932	64	the 64-bit width whose carry out the w forms would report wrongly if they truncated (section 3)
+932	65	the distinct values behind this family's 130, printed by the partition row
+932	75	the 0xfa000000 bucket of the family, printed by the partition row
+932	94.331	931's coverage share, printed by the coverage row at that tree
+932	179264	the refused population at this tree, 3,164,528 - 2,985,264, printed by the coverage and families rows
+932	185703	the refused total the families row printed from its stale cache, quoted in section 7
+932	2978825	931's covered count, which the stale cache carried into this tree, quoted in section 7
+932	502	an entry whose fence quotes a job step's output, named in the closer
+932	503	an entry whose fence quotes a job step's output, named in the closer
+932	504	an entry whose fence quotes a job step's output, named in the closer
+932	915	an entry whose fence quotes a job step's output, named in the closer
+932	58	the families row's cost per run before the cache key fix, in seconds, quoted in section 7
+932	105	its cost after, in seconds, quoted in section 7

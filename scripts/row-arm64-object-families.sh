@@ -27,7 +27,10 @@ coverage_started=$(date +%s)
 # run. The result is cached under `target/`, keyed by a hash of the coverage row's own source and the object it measures, so
 # a changed input changes the key and the cache cannot go stale - and the line says which of the two happened, with the key
 # (docs/DECISIONS.md entry 777).
-coverage_key=$({ cat scripts/row-arm64-object-coverage.sh; bash scripts/arm64-object.sh 2>/dev/null | xargs -r sha256sum 2>/dev/null; } | sha256sum | cut -d' ' -f1)
+# The key carries `block.rs` as well as the coverage row and the object: the covered count is a function of the table, and a key
+# built from the row's source and the object alone let a cut that added eight rows reuse the previous tree's coverage line and
+# reconcile its families against it - green, on a population the tree no longer had (docs/DECISIONS.md entry 932).
+coverage_key=$({ cat scripts/row-arm64-object-coverage.sh crates/arm64/src/block.rs scripts/arm64-accepts-table.txt; bash scripts/arm64-object.sh 2>/dev/null | xargs -r sha256sum 2>/dev/null; } | sha256sum | cut -d' ' -f1)
 coverage_cache="target/coverage-${coverage_key}.txt"
 if [ -s "$coverage_cache" ]; then
   clean=$(cat "$coverage_cache")

@@ -45776,3 +45776,125 @@ pair_unnamed_departed 0
 pair_unnamed_joined 0
 translator_accepted 2980523
 <!-- /entry-figures -->
+
+## 932. Add and subtract with carry: 130 words, a partition asserted by a row, and the mask that took `ccmp` for a carry.
+
+**1. The family, stated before it was built.** Family B alone: add and subtract with carry, sf op S 11010000 000 Rm Rn Rd,
+eight encodings, mask 0xffe00000 against 0x1a000000 with sf, op and S pinned. Its figure is 130 occurrences over 65 distinct
+4-byte values, distributed 1 at 0x1a000000, 45 at 0x9a000000, 1 at 0xba000000, 8 at 0xda000000 and 75 at 0xfa000000, and the
+three remaining encodings admit no word in the object. The prediction stated before the first arm existed was 2,985,264 of
+3,164,528, 94.335%; the measured delta is 130, exactly the family's figure. The 32-bit extended-register halves 931's dispatch
+paired with this family are not here because 931 took them: its 6,309 is 1,492 at sf=0 plus 4,817 at sf=1, and the refused
+count under 0x1f200000 against 0x0b200000 at 931's tree is zero of 6,309.
+
+**2. 130 against 65 was my unit, and the assertion is now a row rather than a scratch script.** One pass said 130 and another
+said 65, and neither was the mask: the second collected each encoding's hits in a set, so it counted distinct values where the
+coverage figure counts occurrences. The object's two word-bearing sections do not overlap, and 65 of these values appear twice
+in it, so both numbers are right about different things and only one is the unit the delta is measured in. That is the same
+class of mistake as 931's 13,658, where the pinned bits were never in the mask, and this record has now paid for it twice by
+hand. So the partition is asserted by `scripts/arm64-family-partition.py` and a gate row, with the unit named in the output
+(`130 occurrence(s) over 65 distinct value(s), sum 130, union 130`), and the row refuses two mutated checkers: one whose union
+is counted as distinct values, which reds with `the encodings sum to 130 and cover 65`, and one whose matcher compares masked
+words against masked values with sf dropped from the mask, which reds with `65 word(s) sit in more than one encoding`. The
+checker also reproduces 931's 6,309 over 2,192 distinct values, so a figure a landed entry quotes is now checked by a row
+rather than remembered.
+
+**3. The rows and the arm.** Eight rows, one per encoding, with sf, op and S pinned; the family has no stack pointer form, so
+all three register fields read 31 as zero. The arm loads the guest's C from bit 1 of the packed NZCV word with two single-bit
+shifts and uses the host's own `adc` and `sbb` rather than a chain of adds, because the flags have to be the flags of the whole
+`Rn + Rm + C` and not of its last step; SBC wants the complement of C, which one `cmc` supplies. The w-forms are their own host
+instruction rather than the x-form with the result truncated: `0xffff_ffff + 0 + 1` carries at 32 bits and does not at 64. The
+accepts table was re-probed at this tree, so the new rows' free fields are measured from the arms: 1,776 lines over 249 rows,
+from 1,704 over 241.
+
+**4. The mask that took `ccmp` for a carry.** The arm's first gate was `word & 0x1f200000 ==
+0x1a000000`, which leaves bit 22 free, and the conditional-compare and one-source groups sit at bits 28-24 = 11010 with that
+bit set: the pair row redded with 18 cases differing, `case_dpimm_ccmp` and `case_dpreg_cond` among them, because `ccmp` was
+being translated as a carry. The gate is now `0x1fe00000`, and the entry names it because a mask one bit short is this family's
+characteristic failure.
+
+**5. The engine had no carry form at all.** This is the sweep's finding and it is about the interpreter, not the translator:
+the 24 cases the new rows added ran `unimplemented` in our own engine while the oracle produced values for them, so the cut
+wrote the interpreter's arm as well. The translation oracle could not have measured this family, and the pair row could not
+have seen it either, because the pair only compares the two engines on cases the interpreter can run at all. What found it was
+the sweep comparing our engine against Unicorn case by case: the fixture proved the engine missing an instruction, not the
+translator mistranslating one, and that is the second thing the sweep has caught in two cuts after 931's stack pointer. The
+arm sums at 128 bits so the carry out is the carry out of the whole `Rn + Rm + C` rather than of its last step.
+
+**6. Two defects in the row that runs the sweep.** The row died of SIGPIPE the first time its own diff named more than ten
+cases - `grep ... | head -10` under `pipefail` - so a disagreement between the engines was reported as a crash rather than as
+the list of cases; it is `grep -m10` now. And its assembler probe accepted `clang` on PATH whenever that binary answered
+`--version`, so a clang whose shared libraries were not on the loader path counted as an assembler and then failed at the
+assemble step: the row printed NOT RUN on a host that had a working AArch64 clang one directory away, and the bootstrap row
+redded on the write marker the assembler never reached. The probe now requires a candidate to list an AArch64 target, which is
+the property the row actually needs.
+
+**7. The families row went green on a population the tree no longer had.** The row caches the coverage line it reconciles
+its families against, under a key built from the coverage row's source and the object's hash. Both are constant across a cut
+that adds rows, so at 932's tree the row reused 931's covered count and printed "185,703 refused word(s) = 3,164,528 -
+2,978,825" while the coverage row at that same tree prints 2,985,264 and the refused population is 179,264. Every check in the
+row still passed: the families summed to the total it had cached, the partition held, the mutation was caught. A row that
+reconciles internally on a stale population is green for the wrong reason, and the key is what was wrong - it now carries
+`crates/arm64/src/block.rs` and `scripts/arm64-accepts-table.txt` as well, and the row computes rather than reuses at this tree,
+printing 179,264 = 3,164,528 - 2,985,264. The fix has a cost that belongs in the record: the row went from about 58 s a run to
+about 105 s, because it now computes the coverage line instead of reusing one, and a row of that length is what breaks a chunk
+boundary when a pass is taken in pieces - this cut's own log was ruined twice by a chunk killed at the call timeout, once by
+trimming a partial block through a marker line and once by a killed run leaving its summary glued to the next row's first line.
+
+The two corrections this cut owes the record, declared from 929 and 930 to this entry with the moving count left to the token
+and the rest of the line literal:
+
+```
+arm64 pair: unnamed refusals: 96 measured, 96 declared, 0 joined the count with no line, 0 declared and not measured
+arm64 pair: unnamed refusals: family "integer data-processing": 7
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 254 top10 3907 (94.600%)
+```
+
+**8. What it moved.** Measured at this tree: coverage 2,985,264 of 3,164,528, 94.335%, against 2,985,134 and 94.331% at 931 - a
+delta of 130, exactly the family's figure. The pair enumerates 880 cases, 778 agreed, 96 refused, 6 both faulted, 0 differed;
+the unnamed refusals 96 measured and 96 declared; the stops row 96 cases with 0 regressed and 0 new; the sweep fixture
+regenerated from the grown table at 254 forms and 583 cases, 585 case lines with the proof and fault cases, and it agrees with
+the oracle on all of them in both orders. The family table and the unnamed-refusal list moved with the sweep's refused case,
+which is `case_189` now because 24 cases were inserted ahead of it, and the stops baseline was rewritten for the same reason.
+
+**What this entry does not establish.** That a builder's gate log can judge every fence: a gate log holds the gate rows, so
+fences that quote a job step's output - entries 502, 503, 504 and 915 - cannot be judged against it at all, which is why the
+verifier rebuilds the log the way `ci-log.sh` does rather than reading the builder's. That the object's own 130 words do what the object expects: they are counted by the
+coverage row, not executed by a case, because no fixture in this tree runs the Luanti object itself, and what the sweep proves
+is that the two engines agree on cases the generator wrote. That the carry input is right when the preceding instruction set
+it: the sweep's cases enter with nzcv=0, so every case here takes C=0 and the arms' C=1 path is exercised only by the pair's
+own enumeration and by the interpreter's arm, which is the same code shape but not the same evidence.
+
+**9. The diff, as files and line counts.** The diff is taken against 7b7c02dfa0416738c45a46a3023ab42bcac83124, which is 931 on main and the commit this cut sits on: `.github/workflows/native-loader.yml` 2 added, 0 deleted; `crates/arm64/src/block.rs` 75 added, 0 deleted; `crates/arm64/src/emit.rs` 40 added, 0 deleted; `crates/arm64/src/lib.rs` 27 added, 0 deleted; `docs/DECISIONS.md` 122 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 2228 added, 1052 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 593 added, 569 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 292 added, 268 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-accepts-table.txt` 73 added, 1 deleted; `scripts/arm64-family-partition.py` 114 added, 0 deleted; `scripts/arm64-refusal-families.txt` 1 added, 1 deleted; `scripts/arm64-refusal-unnamed.txt` 1 added, 1 deleted; `scripts/arm64-stops-baseline.txt` 1 added, 9 deleted; `scripts/entry-block-supersessions.txt` 6 added, 3 deleted; `scripts/entry-fence-coverage.py` 3 added, 1 deleted; `scripts/entry-prose-number-exceptions.txt` 40 added, 0 deleted; `scripts/gate.sh` 4 added, 0 deleted; `scripts/row-arm64-family-partition.sh` 115 added, 0 deleted; `scripts/row-arm64-object-families.sh` 4 added, 1 deleted; `scripts/row-arm64-sp-sweep.sh` 19 added, 8 deleted. That is all 22 file(s).
+
+Executable tree: `8efd84d6b2677d34` over 1259 files, by the recipe at this commit.
+
+Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report; locally the code gate ran its whole row list with one failure, `scripts/row-thunk-throw.sh`, whose C++ throw probe dies on a segmentation fault on this host and does the same at 23fcf988, so that row is this host's and not this cut's.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 254
+b5c_cases 66
+crate_tests_linux 69
+drift_covered 2975221
+drift_net -5432
+drift_over 6573
+drift_under 12005
+form_covered 254
+form_forms 34
+object_covered 2985264
+object_percent 94.335
+object_rows 254
+object_words 3164528
+pair_agreed 778
+pair_differed 0
+pair_enumerated 880
+pair_faulted 6
+pair_floor 4
+pair_refused 96
+pair_unnamed 96
+pair_unnamed_declared 96
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2980653
+<!-- /entry-figures -->
+

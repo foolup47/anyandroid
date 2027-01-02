@@ -216,6 +216,11 @@ fi
 cc=
 cc_ld=
 searched=()
+# A candidate counts only if it can list an AArch64 target, which is the property this row needs and the one a `--version`
+# does not show. The first version accepted `clang` on PATH whenever it answered `--version`, and a clang whose shared
+# libraries were not on the loader path failed later at the assemble step, so the row printed NOT RUN for a host that had a
+# working AArch64 assembler one directory away - and the bootstrap wrapper then redded on the write marker the assembler
+# never reached (docs/DECISIONS.md entry 932).
 for cand in "clang|" "$HOME/llvm/usr/bin/clang|$HOME/llvm/usr/lib/x86_64-linux-gnu" "clang-14|" "clang-15|" "clang-16|" "clang-17|"; do
   bin=${cand%%|*}
   lib=${cand#*|}
@@ -225,13 +230,16 @@ for cand in "clang|" "$HOME/llvm/usr/bin/clang|$HOME/llvm/usr/lib/x86_64-linux-g
     */*) [ -x "$bin" ] || continue ;;
     *) command -v "$bin" > /dev/null 2>&1 || continue ;;
   esac
-  # A candidate that cannot load its own libraries is not an assembler this row can use, and counting it would move the
-  # NOT RUN one line down instead of removing it.
-  if [ -n "$lib" ] && ! LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$bin" --version > /dev/null 2>&1; then
-    continue
-  fi
-  cc=$bin
-  cc_ld=$lib
+  for try in "$lib" "$HOME/llvm/usr/lib/x86_64-linux-gnu" ""; do
+    # The target list is read into a variable rather than piped into `grep -q`: a reader that exits at the first match can
+    # kill the writer with SIGPIPE, which is the shape the pipe-closure row refuses and the shape this row itself died of.
+    if targets=$(LD_LIBRARY_PATH="$try${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$bin" --print-targets 2>/dev/null) &&
+       grep -qi aarch64 <<< "$targets"; then
+      cc=$bin
+      cc_ld=$try
+      break
+    fi
+  done
 done
 [ -n "$cc" ] && [ -n "$cc_ld" ] && export LD_LIBRARY_PATH="$cc_ld${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 [ -n "$cc" ] && echo "sp sweep: assembler $cc${cc_ld:+ with libraries in $cc_ld}"
@@ -304,7 +312,10 @@ if [ -s "$work/oracle.txt" ]; then
     ok "the interpreter and the oracle agree on all $cases case(s), the proof case and the fault case among them"
   else
     fail "the interpreter and the oracle disagree, so a form is not read the same way by both:"
-    grep '^[+-]case_' "$work/diff.txt" | head -10
+    # `grep ... | head -10` dies of SIGPIPE under `pipefail` once the diff names more than ten cases, and the ERR trap then
+    # reports the row as a crash rather than as the disagreement it printed. `-m10` stops grep itself, so nothing closes a
+    # pipe under it (docs/DECISIONS.md entry 932).
+    grep -m10 '^[+-]case_' "$work/diff.txt"
   fi
   # The fault path is proved rather than described: `case_fault` reads an address neither runner maps, so both have to
   # record a fault. A run where both engines happened to succeed would otherwise pass the comparison above without the

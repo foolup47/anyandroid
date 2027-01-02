@@ -369,7 +369,9 @@ def block_supersessions(entries: dict, log_path: str):
     try:
         log_lines = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
     except OSError:
-        return {}, 0
+        # Three values, like the path below: both callers unpack three, so returning two here made a bare run die with a
+        # ValueError instead of saying it has no log - a row that dies is not a row that refuses (docs/DECISIONS.md entry 932).
+        return {}, 0, {}
     found = {number: quoted_lines(text) for number, text in entries.items()}
     union_path = _union_path()
     # A list, because read_supersessions reads every path it is given: the path on its own iterates its characters, which

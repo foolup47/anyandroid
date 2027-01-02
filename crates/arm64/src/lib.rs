@@ -1741,6 +1741,33 @@ impl Machine {
                 }
             }
 
+            // Add/subtract with carry: sf op S 11010000 000 Rm Rn Rd
+            _ if insn & 0x1fe0_0000 == 0x1a00_0000 => {
+                let op = insn >> 30 & 1 == 1;
+                let s = insn >> 29 & 1 == 1;
+                let rm = (insn >> 16) & 0x1f;
+                let rn = (insn >> 5) & 0x1f;
+                let rd = insn & 0x1f;
+                // Register 31 is the zero register on all three fields here: this family has no stack pointer form, which is
+                // the difference from the extended-register family next door (docs/DECISIONS.md entry 932).
+                let a = self.r(rn) & mask;
+                let b = self.r(rm) & mask;
+                let carry_in = self.nzcv & 0b0010 != 0;
+                // The sum is taken at 128 bits so the carry out is the carry out of the whole computation rather than of a
+                // chain whose last step is a plain add: `a + b + c` can carry where `a + b` did not, and a w-form carries
+                // where the x-form of the same operands does not.
+                let addend = if op { (!b) & mask } else { b };
+                let wide = a as u128 + addend as u128 + carry_in as u128;
+                let res = (wide as u64) & mask;
+                let carry = (wide >> width) & 1 == 1;
+                let ovf = (((a ^ res) & (addend ^ res)) >> (width - 1)) & 1 == 1;
+                self.w(rd, res);
+                if s {
+                    let sign = (res >> (width - 1)) & 1 == 1;
+                    self.set_nzcv(sign, res == 0, carry, ovf);
+                }
+            }
+
             // Conditional compare: sf op S 11010010 imm5/Rm cond 0 o2 Rn nzcv
             _ if insn & 0x1fe0_0000 == 0x1a40_0000 => {
                 let op = insn >> 30 & 1 == 1;
