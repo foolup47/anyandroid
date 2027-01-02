@@ -95,6 +95,21 @@ EXCLUSIONS = [
         "9xx is this record's numbering, and '924 on main' names an entry rather than a measurement",
     ),
     (
+        "the encoding's own bits, opcode values, register numbers and widths",
+        r"(?i)\b(?:bits?\s+\d+(?:\s*-\s*\d+)?(?:\s*=\s*[01x]+)?|opc\s+[01]+(?:\s*(?:,|and|or)\s*[01]+)*"
+        r"|(?:Rn|Rm|Rd|Rs|Ra)\s*=\s*\d+|\d+\s*bits?|\d+-bit|\d+-digit|\d+\s*hex\s+digits"
+        r"|size field is [01x]+|bits above \d+|register at \d+)\b",
+        "an entry that describes an encoding has to state the bits it branches on, the opcode values, the register numbers "
+        "and the widths it moves, and a figures block carries what the rows printed rather than the encoding "
+        "(docs/DECISIONS.md entry 939)",
+    ),
+    (
+        "the record's own section numbers",
+        r"(?i)\bsections?\s+\d+\b",
+        "a sentence that says 'section 6 is about the Q forms' is pointing at this document's own numbering, not stating a "
+        "figure about the tree (docs/DECISIONS.md entry 939)",
+    ),
+    (
         "the entry numbers a sentence names",
         r"\bentry \d+\b",
         "a sentence that says 'entry 677 fixed it' is citing the record, not stating a figure about the tree",
