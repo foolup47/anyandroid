@@ -46054,3 +46054,146 @@ pair_unnamed_joined 0
 translator_accepted 3027134
 <!-- /entry-figures -->
 
+## 934. The post-indexed and pre-indexed modes, a guard that was the only thing refusing a form, and a class filter that was not the encoding's own bits.
+
+**1. The group, stated before the rows existed.** The load/store register group's immediate addressing modes, plus one defect
+in the add/sub immediate arm: post-indexed 12,348 occurrences, pre-indexed 8,129, the add_imm shifted form 1,424, and the
+group's arithmetic is 21,901 words over 3,164,528. The prediction was 3,031,745 -> 3,053,646 = 96.496%; the measured delta is
+21,706, which is 195 short of the sum, and the 195 are the shifted add words the accepts predicate still refuses for a reason
+this cut did not chase - the entry names the gap rather than rounding it away.
+
+**2. Two of my own numbers were wrong and the examples are the evidence.** The first class filter was `bits 29-27 = 111`,
+which is not the load/store register group: it also catches the data-processing register group, and 0x7a4b01a0 (`ands` shifted
+register) was being counted as a load. With bits 25:24 = 00 added the class is 243,950 words and 37,700 of them were refused.
+The four sub-classes, named by disassembling an example of each rather than by reading the mask: unscaled 2,688 (`0x3c500165`
+is `ldur b5, [x11, #-256]`), post-indexed 12,348 (`0xb800867f` is `str wzr, [x19], #8`), register offset 14,535 (`0x38356adf`
+is `strb wzr, [x22, x21]`) and pre-indexed 8,129 (`0x3c808e60` is `str q0, [x19, #8]!`). A label I had used, "unprivileged",
+was a mislabel of post-index. That is the fifth mask-shaped error in this run of cuts and they all read the same way: a
+description of an encoding that is not the encoding's own bits, whether it is a mask, a filter or a name.
+
+**3. The add_imm guard was the only thing refusing a form the emitter already handled.** The arm's guard excluded bit 22, the
+sh flag, and its own body computed `imm12 << 12` for sh = 1; the emitter writes a sign-extended imm32 that holds 0xFFF000, and
+sub_imm, the same encoding with bit 30 set, takes the shifted form with no guard at all. So `add x, x, #imm, lsl #12` was
+refused where `sub x, x, #imm, lsl #12` translated: 1,424 words. The guard is gone and a case compares the two. This is the
+same shape as 933's 33 rows that claimed a form and covered nothing - a row and its arm disagreeing about what the row
+claims, with the crate's field test as the only thing that can see it.
+
+**4. The writeback, and the alias that catches it.** The new base has to be computed before the access and kept in a register
+that survives it, because `guest_address` writes rax, rcx and rdx: computing it afterwards by re-reading the base slot is
+wrong whenever Rn is also the destination, since the access has written that slot by then. The first version did exactly that
+and the pair row named ten cases; the fix keeps the sum in R8, a register nothing the translator emits holds a guest value
+in. The case that catches it is Rd = Rn, and it is its own case for every immediate form rather than something the sweep's
+register-31 cases happen to reach: that is the pair arm's Rt == Rn from 933 one encoding family over, and two cuts running
+have now met the same alias.
+
+**5. The sign-extending unscaled forms are not in this cut.** 2,212 of the 2,688 unscaled words are the sign-extending forms,
+and I first added one of them under the wrong name: 0x38800000 is opc 10 with size 00, which is `ldursb x`, and I called it
+`ldur_sw` and gave it a four-byte width. The crate's field test caught it inside a minute - the builder zero-extended where the
+interpreter sign-extends - and that is the argument for the test existing rather than for care in the mask. Those rows take
+their width and opc from the fields the encoding names, which is the next cut's first item.
+
+**6. What is left in this class, stated rather than discovered.** Register offset, 14,535 words, needs its own option and
+extend decode (UXTW, SXTW, LSL, SXTX with the S scale bit) and is 935. Atomics and exclusives are a different encoding and are
+not in this class's refused set at all; they need the monitor and the ordering variants need a memory model this tree does not
+have, so they are the cut after that, stated here so a reader does not find them by surprise.
+
+**7. The rows and what they moved.** 28 rows for the post-indexed and pre-indexed modes across seven widths and both
+directions, one row for each of the 42 immediate forms the generator now treats as having no register in bits 20:12, and the
+add_imm guard's removal. The accepts table re-probed at this tree, the arm reconciliation green at 319 arms, the sweep fixture
+regenerated to 319 forms and 782 cases, and the unnamed-refusal list moved twice as the corpus grew. The 2,387 words that
+looked like instrument slack between my partition and the coverage row were my own second counting path - a predicate that
+used mask and value where the coverage row uses the accepts table - and that is the fourth time tonight a second path has
+produced a second answer.
+
+The two lines this tree moves, declared from the entries that quote the old ones, both as rewrites with their counts left to
+the token:
+
+```
+arm64 pair: unnamed refusals: 90 measured, 90 declared, 0 joined the count with no line, 0 declared and not measured
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 319 top10 3907 (94.600%)
+```
+
+**8. Two words the unsupported list still called unsupported.** `fixtures/arm64/refusals/unsupported.s` carries the words
+the B3 census found refused that no list here named, so a mask widened over one of them shows up as a word that stops being
+refused. Adding the pre-indexed mode implements two of them, `0x3c820ec0` and `0x3c858ea0`, both SIMD stores the census
+printed as `str`. The pre-bundle refusals check caught it, in the words it was written to use: a word written as unsupported
+executed, so the decoder claims a family nobody tested. Both lines are off the list, and the comment's family sentence no
+longer names the SIMD stores, because they are implemented now. The census prints 8789 words executing and 0 refused outside
+every list here.
+
+**9. The cache path, and two digests that looked identical.** 933's Windows gate came back with 30 failures, 24 of them one
+defect with two ends. `ANYANDROID_FETCH_CACHE` was the runner's workspace with `.apk-cache` appended, and on Windows the workspace
+is `D:\a\anyandroid\anyandroid`, so the cached file's name carried backslashes. GNU sha256sum escapes a name that needs it and
+marks the escaping with a leading backslash on its own output line, so `cut -d' ' -f1` returned `\6244e68e...` where the pin
+is `6244e68e...`: the row reported two digests that look identical and differ by one invisible character. Both ends are
+fixed. The workflows name the cache `.apk-cache`, relative, which the fetch resolves against the checkout and actions/cache
+resolves against the workspace, so no separator appears in any name on any host. `scripts/fetch.sh` gains `sha256_of`, which
+reads the line's first field and strips a leading escape marker, so the comparison holds whatever a name does, and the four
+scripts that compare a fetched file's digest to a pin use it. `row-fetch-cache-path.sh` reds on the tilde, on a path that
+carries a backslash, and on the runner's workspace read inside an expression, and it proves the escaping rather than asserting
+it: on a file whose name carries a backslash the raw field keeps the marker and `sha256_of` returns the pin.
+
+**10. Flags chosen by the compiler's name, on a host they were never exercised on.** 933's probe fix selects a compiler by
+whether it can compile a file that includes the guests' headers, and on Windows that compiler is clang, which was then handed
+`-fPIC` for the MSVC target: `unsupported option '-fPIC' for target 'x86_64-pc-windows-msvc'`. Four rows fell to it. The
+probe was right and the flag beside it had only ever been exercised on Linux, so `scripts/build-elf-guest.sh` now decides the
+position-independent flag from the triple the compile will actually use: a triple naming Windows, MSVC or Apple takes
+nothing, and an ELF triple takes `-fPIC`. This host's triple is `x86_64-linux-gnu`, so the flag is still passed here, and the
+guest rows that build through this script pass: transition, reverse, cfi and windows-guest.
+
+**11. A workflow that cannot parse.** My first cut of this fix set the cache from the runner's workspace through a call the
+expression language does not have, and that call is not a function in it: both workflow files failed to parse, and GitHub
+created runs with no jobs and no failure message anyone reads, which is the worst shape of green because the run page looks
+like it ran. Nothing in this tree read the two files, so nothing could have caught it before a push.
+`scripts/row-workflow-parse.sh` does now, and pre-bundle runs it: every expression in both files is scanned for a call and the
+called name has to be one the language has, and both files are parsed as YAML when a parser is on the host, the parse saying
+it did not run rather than passing quietly when none is. Both halves are proved able to fail on a copy: a call to `replace`
+reds the expression half, and a file that is not YAML reds the parse.
+
+The same class reached past its entry a second time tonight, and record-edit-guard is why it did not land: a
+substitution with a zero count rewrote the tree line of every landed entry at once, and the guard refused the change as a
+deletion of more than five hundred lines of landed entries. The record is restored from the base and the entry appended,
+never edited in place.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 319
+b5c_cases 66
+crate_tests_linux 70
+drift_covered 3041984
+drift_net -6856
+drift_over 5149
+drift_under 12005
+form_covered 319
+form_forms 34
+object_covered 3053451
+object_percent 96.490
+object_rows 319
+object_words 3164528
+pair_agreed 945
+pair_differed 0
+pair_enumerated 1079
+pair_faulted 44
+pair_floor 4
+pair_refused 90
+pair_unnamed 90
+pair_unnamed_declared 90
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+sp_sweep_cases 782
+sp_sweep_forms 319
+translator_accepted 3048840
+<!-- /entry-figures -->
+
+**What this entry does not establish.** That the object's own words in these modes do what the object expects: they are
+counted by the coverage row, not executed. That a fault inside a writeback leaves the base as the architecture says: the sweep's
+cases enter at a mapped address and no case faults in the middle of one. That the alias case covers every alias: it covers
+Rd = Rn for the immediate modes, and the register-offset forms have their own alias hazard that 935 inherits. That a builder's
+gate log can judge every fence: a gate log holds the gate rows only, so the fences quoting a job step's output - entries 502,
+503, 504 and 915 - are the verifier's to rebuild.
+
+**12. The diff, as files and line counts.** The diff is taken against 8dba2b7baf301a2bcbd40992f4b7d39bfe90eb61, which is 933 on main and the commit this cut sits on: `.github/workflows/ci.yml` 2 added, 2 deleted; `.github/workflows/native-loader.yml` 4 added, 4 deleted; `crates/arm64/src/block.rs` 168 added, 25 deleted; `crates/arm64/src/emit.rs` 5 added, 0 deleted; `crates/arm64/src/lib.rs` 27 added, 6 deleted; `docs/DECISIONS.md` 143 added, 0 deleted; `fixtures/arm64/refusals/unsupported.s` 1 added, 3 deleted; `fixtures/arm64/sp-sweep/cases.s` 4508 added, 392 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 792 added, 708 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 195 added, 111 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/a5-apk.sh` 1 added, 1 deleted; `scripts/arm64-accepts-table.txt` 227 added, 3 deleted; `scripts/arm64-object.sh` 3 added, 2 deleted; `scripts/arm64-refusal-unnamed.txt` 2 added, 3 deleted; `scripts/arm64-sp-sweep-gen.py` 53 added, 0 deleted; `scripts/build-elf-guest.sh` 25 added, 4 deleted; `scripts/entry-block-supersessions.txt` 4 added, 2 deleted; `scripts/entry-figures.py` 6 added, 3 deleted; `scripts/entry-prose-number-exceptions.txt` 40 added, 1 deleted; `scripts/fetch-fonts.sh` 2 added, 1 deleted; `scripts/fetch-r8.sh` 1 added, 1 deleted; `scripts/fetch.sh` 12 added, 3 deleted; `scripts/pre-bundle.sh` 3 added, 0 deleted; `scripts/row-arm64-sp-sweep.sh` 4 added, 1 deleted; `scripts/row-fetch-cache-path.sh` 67 added, 7 deleted; `scripts/row-workflow-parse.sh` 102 added, 0 deleted. That is all 28 file(s).
+
+Executable tree: `867fd71ec5701c94` over 1260 files, by the recipe at this commit.
+
+Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report.
+

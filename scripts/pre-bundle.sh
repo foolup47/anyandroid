@@ -33,6 +33,9 @@ for d in fixtures/arm64/*/prebuilt; do
   run "pins $d" bash -c "cd '$d' && sha256sum -c pins.txt >/dev/null"
 done
 run "the unsupported list" bash scripts/row-arm64-refusals.sh
+# A workflow that cannot parse produces runs with no jobs and no failure anyone reads, which is the worst shape of green
+# (docs/DECISIONS.md entry 934).
+run "the workflow files" bash scripts/row-workflow-parse.sh
 run "pipe closure" python3 scripts/pipe-closure.py --strict
 run "citations" bash scripts/row-entry-citations.sh
 run "the record change is an append" python3 scripts/record-edit-guard.py --base "$(git rev-parse HEAD^)"

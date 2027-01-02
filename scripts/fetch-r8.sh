@@ -30,7 +30,7 @@ if [ ! -f "$R8_JAR" ]; then
   fi
 fi
 if ! echo "$R8_SHA256  $R8_JAR" | sha256sum -c - >/dev/null 2>&1; then
-  echo "fetch-r8: $R8_JAR is not the pinned jar (expected sha256 $R8_SHA256, found $(sha256sum "$R8_JAR" | cut -d' ' -f1))" >&2
+  echo "fetch-r8: $R8_JAR is not the pinned jar (expected sha256 $R8_SHA256, found $(sha256_of "$R8_JAR"))" >&2
   exit 1
 fi
 echo "$R8_JAR"

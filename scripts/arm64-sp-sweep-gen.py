@@ -63,6 +63,52 @@ SKIP |= {"tbz", "tbnz"}
 # Where the field is not a register at all. `adrp` has no register in bits 20:16 or 4:0 (its immediate is split across
 # both), and the load and store immediates carry their offset at 20:16.
 NOT_A_REGISTER = {
+    # The immediate addressing modes of the load/store register group (docs/DECISIONS.md entry 934): bits 20:12 are the
+    # imm9, so a case that set them to 31 would move the offset rather than a register, and the two engines then disagreed
+    # about the address and about the writeback. Every post-indexed, pre-indexed and unscaled form is here by name because
+    # the row declares only RD and RN and the generator cannot tell an immediate from a register by the declaration alone.
+    "ldr_b_post": {RM},
+    "ldr_b_pre": {RM},
+    "str_b_post": {RM},
+    "str_b_pre": {RM},
+    "ldr_h_post": {RM},
+    "ldr_h_pre": {RM},
+    "str_h_post": {RM},
+    "str_h_pre": {RM},
+    "ldr_w_post": {RM},
+    "ldr_w_pre": {RM},
+    "str_w_post": {RM},
+    "str_w_pre": {RM},
+    "ldr_x_post": {RM},
+    "ldr_x_pre": {RM},
+    "str_x_post": {RM},
+    "str_x_pre": {RM},
+    "ldr_v_s_post": {RM},
+    "ldr_v_s_pre": {RM},
+    "str_v_s_post": {RM},
+    "str_v_s_pre": {RM},
+    "ldr_v_d_post": {RM},
+    "ldr_v_d_pre": {RM},
+    "str_v_d_post": {RM},
+    "str_v_d_pre": {RM},
+    "ldr_v_q_post": {RM},
+    "ldr_v_q_pre": {RM},
+    "str_v_q_post": {RM},
+    "str_v_q_pre": {RM},
+    "ldur_b": {RM},
+    "stur_b": {RM},
+    "ldur_h": {RM},
+    "stur_h": {RM},
+    "ldur_w": {RM},
+    "stur_w": {RM},
+    "ldur_x": {RM},
+    "stur_x": {RM},
+    "ldur_s": {RM},
+    "stur_s": {RM},
+    "ldur_d": {RM},
+    "stur_d": {RM},
+    "ldur_q": {RM},
+    "stur_q": {RM},
     # The system-register transfers (docs/DECISIONS.md entry 673) name their register in bits 4:0 only: bits 9:5 are the
     # system register's own encoding (op0/op1/CRn/CRm/op2), so a case that set them to 31 would build a different system
     # register rather than move a register. Rt is the field these forms have, and the sweep still pokes that.
@@ -264,6 +310,13 @@ def main(argv):
                 print("sp-sweep: %s with %s = 31 does not read 31 in those bits (0x%08x)" % (name, LABEL[bit], word), file=sys.stderr)
                 return 1
             cases.append((name, LABEL[bit], word, bool(declared & bit)))
+        # One alias case per form: Rd = Rn. It is the condition under which a writeback computed after the access reads the
+        # value the access wrote, so it is the case that catches a re-load instead of a saved copy - the same hazard as the
+        # pair arm's Rt == Rn at 933 (docs/DECISIONS.md entry 934). Only for the immediate addressing modes, where a
+        # writeback exists at all; the rest of the table has no base to write back.
+        if name in NOT_A_REGISTER and (name.endswith("_post") or name.endswith("_pre")):
+            alias = (value & ~0x1F) | ((value >> 5) & 0x1F)
+            cases.append((name, "Rd=Rn", alias, True))
     if pairs:
         for name, field, _word, _declared in cases:
             print("%s %s" % (name, field))

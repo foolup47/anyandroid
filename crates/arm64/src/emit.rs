@@ -23,6 +23,11 @@ impl Reg {
     pub const RDX: Reg = Reg(2);
     pub const RBX: Reg = Reg(3);
     pub const RSI: Reg = Reg(6);
+    /// A scratch register the generated code may keep a value in across a memory access. R8 is caller-saved and nothing
+    /// the translator emits holds a guest value in it, so a writeback can be computed before an access and stored after
+    /// one without the access clobbering it - which rax, rcx and rdx cannot be relied on for, since `guest_address` writes
+    /// all three (docs/DECISIONS.md entry 934).
+    pub const R8: Reg = Reg(8);
     pub const RDI: Reg = Reg(7);
 }
 

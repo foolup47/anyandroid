@@ -186,7 +186,10 @@ fi
 if [ ! -f "$work/gen.s" ] || ! cmp -s "$work/gen.s" "$fixture/cases.s"; then
   echo "sp sweep: the case set's coverage is not checked here, because the generator's output does not match the committed source above"
 elif python3 scripts/arm64-sp-sweep-gen.py --pairs crates/arm64/src/block.rs > "$work/expected.txt" 2> "$work/pairs.err"; then
-  grep -o '// [a-z_0-9]* with [A-Za-z]* = 31' "$fixture/cases.s" | sed 's|^// ||; s| with | |; s| = 31$||' | sort > "$work/present.txt"
+  # The label may be `Rd=Rn` as well as a field name: entry 934 adds one alias case per immediate form, where the
+  # destination and the base are the same register, and its comment says so. The comparison asks only that every pair the
+  # table implies is present, so an extra label is not a gap (docs/DECISIONS.md entry 934).
+  grep -oE '// [a-z_0-9]* with [A-Za-z=]+ = 31' "$fixture/cases.s" | sed 's|^// ||; s| with | |; s| = 31$||' | sort > "$work/present.txt"
   # CR stripped on both sides as well as the generator writing LF: the comparison is between two text files, and a host
   # that rewrote either one would make every line differ for one byte rather than one pair being absent (entry 641).
   missing=$(comm -23 <(tr -d '\r' < "$work/expected.txt" | sort) <(tr -d '\r' < "$work/present.txt" | sort))

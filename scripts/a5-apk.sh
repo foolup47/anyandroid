@@ -31,7 +31,7 @@ apk=$cache/net.minetest.minetest_5180001.apk
 check() {
   local file=$1
   local got_sha got_size
-  got_sha=$(sha256sum "$file" | cut -d' ' -f1)
+  got_sha=$(sha256_of "$file")
   got_size=$(wc -c < "$file" | tr -d ' ')
   if [ "$got_sha" = "$sha" ] && [ "$got_size" = "$size" ]; then
     return 0

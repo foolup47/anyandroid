@@ -60,7 +60,7 @@ jobs:
       # docs/DECISIONS.md against it (docs/DECISIONS.md entry 98).
       GATE_LOG: ${{ github.workspace }}/native-loader-fixture.log
       # The pinned APKs come from the cache this job restores below, keyed on their digests (docs/DECISIONS.md entry 674).
-      ANYANDROID_FETCH_CACHE: ${{ github.workspace }}/.apk-cache
+      ANYANDROID_FETCH_CACHE: .apk-cache
     steps:
       # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
       # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
@@ -78,7 +78,7 @@ jobs:
       - name: Restore the pinned APK cache
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/.apk-cache
+          path: .apk-cache
           key: pinned-apks-6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698-6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac-343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9
       # The crate is compiled for Windows here as well, so a Windows-only build error fails this job rather
       # than waiting for the Windows job (docs/DECISIONS.md entry 98: entry 97 shipped exactly that error).
@@ -816,7 +816,7 @@ jobs:
       # The pinned APKs the TLS census reads, restored from the same cache the fixture job writes below. Without this the
       # Windows job fetched them from f-droid on every run and the census failed when f-droid answered 502 and then 404
       # (docs/DECISIONS.md entry 933).
-      ANYANDROID_FETCH_CACHE: ${{ github.workspace }}/.apk-cache
+      ANYANDROID_FETCH_CACHE: .apk-cache
       # The harness links write a symbol map beside each image, so a fault record's `luanti_value.exe + 0x...` and
       # `p0_control.exe + 0x...` can be read by function on a host that cannot build the image, instead of staying
       # offsets nobody can place (docs/DECISIONS.md entry 832). It is job-level because the rows run the builds, not
@@ -852,7 +852,7 @@ jobs:
       - name: Restore the pinned APK cache
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/.apk-cache
+          path: .apk-cache
           key: pinned-apks-6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698-6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac-343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9
       - name: The Rust toolchain the gate builds with
         uses: dtolnay/rust-toolchain@stable

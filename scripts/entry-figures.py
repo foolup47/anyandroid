@@ -206,11 +206,14 @@ def figures():
     measure(out, r'unnamed refusals: (\d+) measured, (\d+) declared, (\d+) joined the count with no line, (\d+) declared and not measured',
             ('pair_unnamed', 'pair_unnamed_declared', 'pair_unnamed_joined', 'pair_unnamed_departed'),
             'the pair row\'s unnamed-refusal list', log, 'row-arm64-pair.sh')
-    m = re.search(r'sp-sweep \S+ \S+ cases=(\d+) agreed=(\d+) refused=(\d+) differed=(\d+)', log)
-    for key in ('sp_sweep_cases', 'sp_sweep_agreed', 'sp_sweep_refused', 'sp_sweep_differed'):
+    # The sweep row prints its case set as generated, not as a table of verdicts: 934 replaced the one-line tally with a
+    # per-case run in three orders, so the figure the entry can quote is the case count and the form count it was generated
+    # from, and both are printed by the row that made them (docs/DECISIONS.md entry 934).
+    m = re.search(r'sp-sweep: generated (\d+) case\(s\) from (\d+) form\(s\)', log)
+    for key in ('sp_sweep_cases', 'sp_sweep_forms'):
         ROWS[key] = 'row-arm64-sp-sweep.sh'
     if m:
-        out.update(zip(('sp_sweep_cases', 'sp_sweep_agreed', 'sp_sweep_refused', 'sp_sweep_differed'), m.groups()))
+        out.update(zip(('sp_sweep_cases', 'sp_sweep_forms'), m.groups()))
     # Anchored on the row's own name: "case columns:" is printed by every fixture row, and an unanchored pattern read the
     # b1a row's 81 as the b5c count (docs/DECISIONS.md entry 680).
     measure(out, r'arm64 b5c: case columns: (\d+) cases', ('b5c_cases',), 'the b5c row', log, 'row-arm64-b5c.sh')

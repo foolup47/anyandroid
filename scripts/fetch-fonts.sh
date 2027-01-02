@@ -12,6 +12,7 @@
 # Emoji (monochrome) are the fallbacks, and Roboto Mono is for android:typeface="monospace" (docs/DECISIONS.md entry 73).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/fetch.sh
 failures=0
 check() { # file sha256 bytes
   local file=assets/fonts/$1 want=$2 size=$3 got_size got_sha
@@ -21,7 +22,7 @@ check() { # file sha256 bytes
     return
   fi
   got_size=$(wc -c <"$file" | tr -d ' ')
-  got_sha=$(sha256sum "$file" | cut -d' ' -f1)
+  got_sha=$(sha256_of "$file")
   if [ "$got_size" != "$size" ] || [ "$got_sha" != "$want" ]; then
     echo "fonts: FAILED: $file is $got_size byte(s) sha256 $got_sha, and the pin is $size byte(s) sha256 $want" >&2
     failures=$((failures + 1))

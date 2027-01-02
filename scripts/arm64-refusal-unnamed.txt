@@ -11,7 +11,7 @@
 # proving cases, so both directions are shown to red rather than assumed to.
 b1a	case_branch_call	0x26fc	0xd65f0120
 b1a	case_dp1src_rev	0x306c	0xdac00c22
-b1a	case_dpimm_addsub	0x590	0x917ffc64
+b1a	case_dpimm_addsub	0x594	0xb1000425
 b1a	case_dpimm_ccmp	0x2888	0xfa420000
 b1a	case_dpreg_arith	0x6a4	0x8a2200c7
 b1a	case_dpreg_longmul	0x71c	0x9ba20023
@@ -23,7 +23,6 @@ b1a	case_fp_round_fcvt_int_fbits	0x219c	0x9e58f028
 b1a	case_fp_round_frint	0x2268	0x1e664020
 b1a	case_fp_round_scvtf_fbits	0x200c	0x9e42e120
 b1a	case_fp_round_ucvtf	0x1d70	0x9e630120
-b1a	case_ldstimm_index	0x2730	0xf8008d20
 b1a	case_simd_ext	0x2414	0x4e183c81
 b1a	case_simd_permute	0xed4	0x4e023823
 b1a	case_simd_permute2	0xf74	0x4ec23823
@@ -99,4 +98,4 @@ b5j	case_mul_8b	0x8c	0x0e219c02
 b5j	case_mul_b	0x14	0x4e219c02
 b5j	case_mul_h	0x3c	0x4e619c02
 b5j	case_mul_s	0x64	0x4ea19c02
-sp-sweep	case_189	0x88c0	0x710003e0
+sp-sweep	case_189	0x8a10	0x710003e0

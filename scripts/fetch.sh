@@ -20,6 +20,15 @@
 #     wrong, keys the partial by the pin so a later run resumes it, and prints every attempt's bytes, rate and elapsed.
 # A caller that cannot fetch must fail rather than skip: a timeout is not a statement that the row does not apply.
 
+# The digest of a file, whatever its name does to sha256sum's line (docs/DECISIONS.md entry 934).
+#
+# GNU sha256sum escapes a name that carries a backslash and marks the escaping with a leading backslash on its output line,
+# so `cut -d' ' -f1` over a path like D:\a\anyandroid\anyandroid\.apk-cache\<digest> returns "\6244e68e..." - the pin it just
+# matched, with one invisible character in front of it. 24 rows fell to that on the Windows gate, every one of them printing
+# two digests that look identical. The digest is the line's first field with any leading escape marker removed, so no name
+# can turn a good file into a bad one.
+sha256_of() { sha256sum "$1" | cut -d' ' -f1 | sed 's/^\\//'; }
+
 fetch_cache_dir() {
   echo "${ANYANDROID_FETCH_CACHE:-${TMPDIR:-/tmp}/anyandroid-fetch-cache}"
 }
@@ -64,7 +73,7 @@ fetch_pinned() {
   part=$cached.part
   mkdir -p "$(dirname "$cached")"
   if [ -f "$cached" ]; then
-    got=$(sha256sum "$cached" | cut -d' ' -f1)
+    got=$(sha256_of "$cached")
     if [ "$got" != "$want" ]; then
       echo "$label: the cache holds $cached with sha256 $got, not the pinned $want; refusing to use it (remove it to fetch again)" >&2
       return 1
@@ -76,7 +85,7 @@ fetch_pinned() {
   # A partial that already hashes to the pin is the finished file under the wrong name; anything else is resumed, and the
   # digest decides which, never the size and never the exit status.
   if [ -f "$part" ]; then
-    got=$(sha256sum "$part" | cut -d' ' -f1)
+    got=$(sha256_of "$part")
     if [ "$got" = "$want" ]; then
       mv "$part" "$cached"
       cp "$cached" "$out"
@@ -128,7 +137,7 @@ fetch_pinned() {
     echo "$label: attempt $attempt from $loop_url: curl exit $rc, $added byte(s) added, $after on disk, ${elapsed}s, ${rate} B/s, curl said: $(printf '%s' "$curl_why" | sed 's/  */ /g' | sed 's/ $//')" >&2
     rm -f "$err"
     if [ "$rc" = 0 ]; then
-      got=$(sha256sum "$part" | cut -d' ' -f1)
+      got=$(sha256_of "$part")
       if [ "$got" = "$want" ]; then
         mv "$part" "$cached"
         cp "$cached" "$out"

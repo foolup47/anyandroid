@@ -48,10 +48,8 @@
 // (docs/DECISIONS.md entry 239). They are written as words because several have no source form in this
 // assembler, and the mnemonic beside each is what the census printed, kept for a reader and not read by the row.
 // Each of these is a family this layer does not implement: the SIMD ORR/MOV aliases, the SIMD bitwise forms,
-// the bitfield aliases, HINT, the SIMD stores, MSR/MRS forms and LD2.
+// the bitfield aliases, HINT, MSR/MRS forms and LD2.
     .inst 0x1e649000   // fmov
-    .inst 0x3c820ec0   // str
-    .inst 0x3c858ea0   // str
     .inst 0x138b056b   // ror
     .inst 0x5e030401   // mov
     .inst 0x5e010402   // mov

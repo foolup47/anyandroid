@@ -17,11 +17,12 @@ dest=$3
 # and on this host clang has none while cc has them. So each candidate is asked to compile a file that includes the guests'
 # headers, with the flags it will actually be given, and the first one that can is chosen (docs/DECISIONS.md entry 933).
 probe_compiler() { # compiler
-  local cc=$1 flags
+  local cc=$1 flags pic
   flags=$(target_flags "$cc")
+  pic=$(pic_flags "$(effective_triple "$cc" "$flags")")
   # shellcheck disable=SC2086
   printf '#include <stdio.h>\n#include <stdarg.h>\nint main(void){return 0;}\n' |
-    "$cc" $flags -x c -fsyntax-only - >/dev/null 2>&1
+    "$cc" $flags $pic -x c -fsyntax-only - >/dev/null 2>&1
 }
 
 pick_compiler() {
@@ -54,10 +55,30 @@ target_flags() {
   fi
 }
 
+# The flags a compile gets are the target's, not the compiler's name (docs/DECISIONS.md entry 934). clang is chosen by the
+# probe above on Windows too, and then asked for -fPIC, which the MSVC target rejects outright: "unsupported option '-fPIC'
+# for target 'x86_64-pc-windows-msvc'". The probe was right and the flag beside it was only ever exercised on Linux, so the
+# position-independent flag is decided by the triple the compile will actually use: a triple that names Windows, MSVC or
+# Apple does not take it, because the object there is not ELF and the flag is not a thing.
+effective_triple() { # compiler, target flags
+  local cc=$1 tflags=$2 t
+  t=$(printf '%s' "$tflags" | sed -n 's/^--target=//p')
+  if [ -n "$t" ]; then printf '%s' "$t"; return 0; fi
+  "$cc" -dumpmachine 2>/dev/null || true
+}
+
+pic_flags() { # triple
+  case ${1:-} in
+    *windows*|*msvc*|*apple*|*darwin*) ;;
+    *) printf '%s' '-fPIC' ;;
+  esac
+}
+
 cc=$(pick_compiler) || { echo "build-elf-guest: no compiler on this host: neither clang nor cc is on PATH" >&2; exit 1; }
 tflags=$(target_flags "$cc")
-if ! msg=$("$cc" $tflags -nostdlib -fPIC -c -o "$obj" "$src" 2>&1); then
-  echo "build-elf-guest: $cc ${tflags:-(native target)} could not compile $src:" >&2
+pic=$(pic_flags "$(effective_triple "$cc" "$tflags")")
+if ! msg=$("$cc" $tflags $pic -nostdlib -c -o "$obj" "$src" 2>&1); then
+  echo "build-elf-guest: $cc ${tflags:-(native target)} ${pic:-} could not compile $src:" >&2
   printf '%s\n' "$msg" >&2
   exit 1
 fi

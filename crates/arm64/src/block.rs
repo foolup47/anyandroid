@@ -460,6 +460,34 @@ pub const ARMS: &[&str] = &[
     "stur_w",
     "ldur_s",
     "stur_s",
+    "ldr_b_post",
+    "ldr_b_pre",
+    "str_b_post",
+    "str_b_pre",
+    "ldr_h_post",
+    "ldr_h_pre",
+    "str_h_post",
+    "str_h_pre",
+    "ldr_w_post",
+    "ldr_w_pre",
+    "str_w_post",
+    "str_w_pre",
+    "ldr_x_post",
+    "ldr_x_pre",
+    "str_x_post",
+    "str_x_pre",
+    "ldr_v_s_post",
+    "ldr_v_s_pre",
+    "str_v_s_post",
+    "str_v_s_pre",
+    "ldr_v_d_post",
+    "ldr_v_d_pre",
+    "str_v_d_post",
+    "str_v_d_pre",
+    "ldr_v_q_post",
+    "ldr_v_q_pre",
+    "str_v_q_post",
+    "str_v_q_pre",
     "ldur_d",
     "rev64_b",
     "rev64_8b",
@@ -893,6 +921,38 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("stur_w", 0xffe0_0c00, 0xb800_0000, RD | RN | ZR_OK),
     ("ldur_s", 0xffe0_0c00, 0xbc40_0000, RD | RN | ZR_OK),
     ("stur_s", 0xffe0_0c00, 0xbc00_0000, RD | RN | ZR_OK),
+    // The post-indexed and pre-indexed forms of the same arm (docs/DECISIONS.md entry 934): the mask pins the width and
+    // the direction, and bits 11:10 in the value carry the mode, so a word is one row's and no two rows admit the same
+    // word. Their figures, measured before the rows existed, are 12,348 post-indexed and 8,129 pre-indexed occurrences in
+    // the pinned object.
+    ("ldr_b_post", 0xffe0_0c00, 0x38400400, RD | RN | ZR_OK),
+    ("ldr_b_pre", 0xffe0_0c00, 0x38400c00, RD | RN | ZR_OK),
+    ("str_b_post", 0xffe0_0c00, 0x38000400, RD | RN | ZR_OK),
+    ("str_b_pre", 0xffe0_0c00, 0x38000c00, RD | RN | ZR_OK),
+    ("ldr_h_post", 0xffe0_0c00, 0x78400400, RD | RN | ZR_OK),
+    ("ldr_h_pre", 0xffe0_0c00, 0x78400c00, RD | RN | ZR_OK),
+    ("str_h_post", 0xffe0_0c00, 0x78000400, RD | RN | ZR_OK),
+    ("str_h_pre", 0xffe0_0c00, 0x78000c00, RD | RN | ZR_OK),
+    ("ldr_w_post", 0xffe0_0c00, 0xb8400400, RD | RN | ZR_OK),
+    ("ldr_w_pre", 0xffe0_0c00, 0xb8400c00, RD | RN | ZR_OK),
+    ("str_w_post", 0xffe0_0c00, 0xb8000400, RD | RN | ZR_OK),
+    ("str_w_pre", 0xffe0_0c00, 0xb8000c00, RD | RN | ZR_OK),
+    ("ldr_x_post", 0xffe0_0c00, 0xf8400400, RD | RN | ZR_OK),
+    ("ldr_x_pre", 0xffe0_0c00, 0xf8400c00, RD | RN | ZR_OK),
+    ("str_x_post", 0xffe0_0c00, 0xf8000400, RD | RN | ZR_OK),
+    ("str_x_pre", 0xffe0_0c00, 0xf8000c00, RD | RN | ZR_OK),
+    ("ldr_v_s_post", 0xffe0_0c00, 0xbc400400, RD | RN | ZR_OK),
+    ("ldr_v_s_pre", 0xffe0_0c00, 0xbc400c00, RD | RN | ZR_OK),
+    ("str_v_s_post", 0xffe0_0c00, 0xbc000400, RD | RN | ZR_OK),
+    ("str_v_s_pre", 0xffe0_0c00, 0xbc000c00, RD | RN | ZR_OK),
+    ("ldr_v_d_post", 0xffe0_0c00, 0xfc400400, RD | RN | ZR_OK),
+    ("ldr_v_d_pre", 0xffe0_0c00, 0xfc400c00, RD | RN | ZR_OK),
+    ("str_v_d_post", 0xffe0_0c00, 0xfc000400, RD | RN | ZR_OK),
+    ("str_v_d_pre", 0xffe0_0c00, 0xfc000c00, RD | RN | ZR_OK),
+    ("ldr_v_q_post", 0xffe0_0c00, 0x3cc00400, RD | RN | ZR_OK),
+    ("ldr_v_q_pre", 0xffe0_0c00, 0x3cc00c00, RD | RN | ZR_OK),
+    ("str_v_q_post", 0xffe0_0c00, 0x3c800400, RD | RN | ZR_OK),
+    ("str_v_q_pre", 0xffe0_0c00, 0x3c800c00, RD | RN | ZR_OK),
     ("ldur_d", 0xffe0_0c00, 0xfc40_0000, RD | RN | ZR_OK),
     // The signed greater-or-equal compare (docs/DECISIONS.md entry 889): `cmge Vd.T, Vn.T, Vm.T`. The size field at
     // 23:22 is pinned per row, because 4s and 16b are different widths and one row whose mask freed the size would sweep
@@ -2221,8 +2281,11 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     }
 
     // add/sub immediate, 64-bit, S = 0. Register 31 is the stack pointer in this group and `stack_pointer_refusal` has
-    // already refused a word that names it, so this arm decodes only general registers.
-    if word & 0x7f80_0000 == 0x1100_0000 && (word >> 22) & 0x1 == 0 {
+    // already refused a word that names it, so this arm decodes only general registers. The guard used to exclude bit 22,
+    // which is the sh flag, and its own body already computed `imm12 << 12` for sh = 1: the emitter writes a sign-extended
+    // imm32 that holds 0xFFF000, sub_imm below takes the shifted form with no guard at all, and the guard was the only thing
+    // refusing `add x, x, #imm, lsl #12` - 1,424 words of the pinned object (docs/DECISIONS.md entry 934).
+    if word & 0x7f80_0000 == 0x1100_0000 {
         a.name("add_imm");
         let sub = (word >> 30) & 0x1 == 1;
         let imm12 = ((word >> 10) & 0xfff) as i64;
@@ -3230,13 +3293,19 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // family at 112,090 `ldur` words and 45,078 `stur`, plus 8,797 vector stores. The offset is imm9 at 20:12, signed and
     // unscaled, which is the only difference from the unsigned-offset forms below. One row per register class and
     // direction covers every width, because the size field is outside the mask and the arm reads it.
-    let unscaled = word & 0x3fe0_0c00;
-    if unscaled == 0x3800_0000
-        || unscaled == 0x3840_0000
-        || unscaled == 0x3c00_0000
-        || unscaled == 0x3c40_0000
-        || unscaled == 0x3c80_0000
-        || unscaled == 0x3cc0_0000
+    // The same arm carries the three immediate addressing modes (docs/DECISIONS.md entry 934): unscaled (bits 11:10 = 00),
+    // post-indexed (01) and pre-indexed (11), which differ only in where the access happens and whether the base is written
+    // back. Register offset is bits 11:10 = 10 and is the next cut's. The mask here leaves bits 11:10 free and the kind is
+    // read below, so a row per width covers all three modes rather than three rows per width.
+    let unscaled = word & 0x3fe0_0000;
+    let kind = (word >> 10) & 0x3;
+    if kind != 0b10
+        && (unscaled == 0x3800_0000
+            || unscaled == 0x3840_0000
+            || unscaled == 0x3c00_0000
+            || unscaled == 0x3c40_0000
+            || unscaled == 0x3c80_0000
+            || unscaled == 0x3cc0_0000)
     {
         let load = unscaled == 0x3840_0000 || unscaled == 0x3c40_0000 || unscaled == 0x3cc0_0000;
         // The vector class spells its width two ways: opc 01 with size 10 or 11 is `s` or `d`, and opc 11 is `q` with
@@ -3265,29 +3334,100 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         } else {
             1usize << size
         };
-        a.name(if vector {
+        // The name carries the addressing mode, because the three modes are three rows and a post-indexed load named
+        // `ldur_x` would be a row claiming an encoding it does not have (docs/DECISIONS.md entry 934).
+        let width_name = if vector {
             match (load, bytes) {
-                (true, 16) => "ldur_q",
-                (false, 16) => "stur_q",
-                (true, 8) => "ldur_d",
-                (false, 8) => "stur_d",
-                (true, 4) => "ldur_s",
-                _ => "stur_s",
+                (true, 16) => "q",
+                (false, 16) => "q",
+                (true, 8) => "d",
+                (false, 8) => "d",
+                (true, 4) => "s",
+                _ => "s",
             }
         } else {
             match (load, bytes) {
-                (true, 1) => "ldur_b",
-                (false, 1) => "stur_b",
-                (true, 2) => "ldur_h",
-                (false, 2) => "stur_h",
-                (true, 4) => "ldur_w",
-                (false, 4) => "stur_w",
-                (true, 8) => "ldur_x",
-                _ => "stur_x",
+                (true, 1) => "b",
+                (false, 1) => "b",
+                (true, 2) => "h",
+                (false, 2) => "h",
+                (true, 4) => "w",
+                (false, 4) => "w",
+                (true, 8) => "x",
+                _ => "x",
             }
+        };
+        let stem = if load { "ld" } else { "st" };
+        // The sign-extending unscaled forms (opc 10 and 11) are not this arm's yet: they need the sign extension the
+        // interpreter does and their own rows, and this cut takes the three addressing modes first
+        // (docs/DECISIONS.md entry 934).
+        let class = if vector { "v_" } else { "" };
+        a.name(match kind {
+            0b01 => match (stem, class, width_name) {
+                ("ld", "v_", "q") => "ldr_v_q_post",
+                ("st", "v_", "q") => "str_v_q_post",
+                ("ld", "v_", "d") => "ldr_v_d_post",
+                ("st", "v_", "d") => "str_v_d_post",
+                ("ld", "v_", _) => "ldr_v_s_post",
+                ("st", "v_", _) => "str_v_s_post",
+                ("ld", _, "b") => "ldr_b_post",
+                ("st", _, "b") => "str_b_post",
+                ("ld", _, "h") => "ldr_h_post",
+                ("st", _, "h") => "str_h_post",
+                ("ld", _, "w") => "ldr_w_post",
+                ("st", _, "w") => "str_w_post",
+                ("ld", _, _) => "ldr_x_post",
+                _ => "str_x_post",
+            },
+            0b11 => match (stem, class, width_name) {
+                ("ld", "v_", "q") => "ldr_v_q_pre",
+                ("st", "v_", "q") => "str_v_q_pre",
+                ("ld", "v_", "d") => "ldr_v_d_pre",
+                ("st", "v_", "d") => "str_v_d_pre",
+                ("ld", "v_", _) => "ldr_v_s_pre",
+                ("st", "v_", _) => "str_v_s_pre",
+                ("ld", _, "b") => "ldr_b_pre",
+                ("st", _, "b") => "str_b_pre",
+                ("ld", _, "h") => "ldr_h_pre",
+                ("st", _, "h") => "str_h_pre",
+                ("ld", _, "w") => "ldr_w_pre",
+                ("st", _, "w") => "str_w_pre",
+                ("ld", _, _) => "ldr_x_pre",
+                _ => "str_x_pre",
+            },
+            _ => match (load, vector, width_name) {
+                (true, true, "q") => "ldur_q",
+                (false, true, "q") => "stur_q",
+                (true, true, "d") => "ldur_d",
+                (false, true, "d") => "stur_d",
+                (true, true, _) => "ldur_s",
+                (false, true, _) => "stur_s",
+                (true, false, "b") => "ldur_b",
+                (false, false, "b") => "stur_b",
+                (true, false, "h") => "ldur_h",
+                (false, false, "h") => "stur_h",
+                (true, false, "w") => "ldur_w",
+                (false, false, "w") => "stur_w",
+                (true, false, _) => "ldur_x",
+                _ => "stur_x",
+            },
         });
         load_base(a, rn);
-        if imm != 0 {
+        // Post-indexed accesses at the old base and writes the new one back after; pre-indexed and unscaled access at
+        // base + imm, and pre-indexed writes the same sum back. The sum is kept in RDX because the access uses rax and
+        // rcx, and `guest_address` may clobber rcx (docs/DECISIONS.md entry 934).
+        let writeback = kind == 0b01 || kind == 0b11;
+        // The new base is computed here, before the access, into R8: computing it afterwards by re-reading the base slot is
+        // wrong whenever Rn is also the destination, because the access has written that slot by then - the same alias as
+        // the pair arm's Rt == Rn at 933, one encoding family over. R8 survives `guest_address`, which writes rax, rcx and
+        // rdx (docs/DECISIONS.md entry 934).
+        if writeback {
+            emit::mov_reg(&mut a.bytes, Reg::R8, Reg::RAX);
+            if imm != 0 {
+                emit::add_imm32(&mut a.bytes, Reg::R8, imm);
+            }
+        }
+        if imm != 0 && kind != 0b01 {
             emit::add_imm32(&mut a.bytes, Reg::RAX, imm);
         }
         guest_address(a, pc, bytes as u64);
@@ -3358,6 +3498,9 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
                 _ => emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
             }
             log_store(a, Reg::RAX, bytes);
+        }
+        if writeback {
+            store_base(a, rn, Reg::R8);
         }
         return Ok(Flow::Next);
     }

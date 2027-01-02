@@ -61,7 +61,6 @@
 925	38	the offsets the rewritten stops baseline advances, from the baseline's own diff
 925	64	924's crate-test count at 072eb256, quoted for comparison with this tree's 65
 925	24	the figures block's line count at this tree, printed by entry-figures.py beside the block it generates
-
 #
 # 926
 926	1	the value of op, S and op2 in the encoding, named by the field they select in section 1
@@ -362,3 +361,43 @@
 933	6	the block count entry 742's frontier line names, quoted as the statement that changed
 933	7	the block count this tree's start-up code returns after, quoted as the statement that changed
 933	742	the entry whose frontier line this cut replaces
+934	24	the Windows-gate failure lines the cache path and the escaped digest account for, counted in 933's gate log
+934	30	the failure lines 933's Windows gate reported, counted in that log
+934	195	the shortfall between the group sum 21,901 and the measured delta 21,706, which is 21,901 - 21,706
+934	96.496	the percent the prediction states, 3,053,646 of 3,164,528
+934	1424	the add_imm shifted-form words the accepts predicate refused, from the class filter at this tree
+934	12348	the post-indexed immediate words, one arm of the group
+934	8129	the pre-indexed immediate words, one arm of the group
+934	2688	the unscaled immediate words, one arm of the group
+934	2212	the sign-extending share of the 2,688 unscaled words
+934	2387	the unnamed-refusal words the corpus grew to, from the pair row's unnamed list
+934	14535	the register-offset words this cut leaves to entry 935
+934	243950	the class size before the cut, from the class filter at this tree
+934	37700	the class words the translator refused before the cut
+934	21901	the group sum, 1,424 + 12,348 + 8,129
+934	21706	the measured delta, 3,053,451 - 3,031,745
+934	3031745	933's coverage words on main, the base this cut's delta is measured against
+934	3053646	the coverage the prediction stated, 3,031,745 + 21,901
+934	8789	the census's executing words, printed by the refusals row at this tree
+934	933	the entry this cut sits on
+934	934	this entry's own number
+934	935	the entry this cut names as the next one
+934	00	a field value, size 00 in bits 25:24 of the class mask, not a count
+934	8	an offset in a disassembled example (str wzr, [x19], #8), not a count
+934	10	a field value, opc 10, not a count
+934	111	a mask value, bits 29-27 = 111, not a count
+934	12	a bit position, bits 20:12, not a count
+934	20	a bit position, bits 20:12, not a count
+934	22	a bit position, the sh flag at bit 22, not a count
+934	25	a bit position, bits 25:24, not a count
+934	27	a bit position, bits 29-27, not a count
+934	29	a bit position, bits 29-27, not a count
+934	31	a register number, register 31, not a count
+934	256	an offset in a disassembled example (ldur b5, [x11, #-256]), not a count
+934	28	the row count for the post-indexed and pre-indexed modes, printed by the pair row
+934	33	933's row count that claimed a form and covered nothing, quoted from that entry
+934	42	the immediate forms the generator now treats as having no register in bits 20:12, one row each
+934	502	an entry number in the sentence naming entries 502, 503, 504 and 915, whose fences quote a job step's output
+934	503	an entry number in the sentence naming entries 502, 503, 504 and 915, whose fences quote a job step's output
+934	504	an entry number in the sentence naming entries 502, 503, 504 and 915, whose fences quote a job step's output
+934	1	the sh field's value in the add_imm encoding (sh = 1), a field value and not a count

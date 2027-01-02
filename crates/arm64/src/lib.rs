@@ -2933,21 +2933,39 @@ impl Machine {
             // an imm9 that may be negative and is not scaled, which is what makes an unaligned access expressible.
             // The q width is included here because the unwinder's own prologue uses `stur q0, [x8, #59]`
             // (docs/DECISIONS.md entry 212).
-            _ if matches!(
-                insn & 0xffe0_0c00,
-                0x3c80_0000 | 0x3cc0_0000 | 0xfc00_0000 | 0xfc40_0000 | 0xbc00_0000 | 0xbc40_0000
-            ) =>
+            // The same arm carries the post-indexed and pre-indexed forms of the SIMD class (docs/DECISIONS.md entry 934):
+            // bits 11:10 pick the mode, exactly as they do for the integer class, and the arm had only the unscaled mode,
+            // so `ldr s31, [x0], #4` trapped here while the translator had an arm for it. Register offset (10) is not this
+            // arm's and falls through.
+            _ if (insn >> 10) & 3 != 0b10
+                && matches!(
+                    insn & 0xffe0_0000,
+                    0x3c80_0000
+                        | 0x3cc0_0000
+                        | 0xfc00_0000
+                        | 0xfc40_0000
+                        | 0xbc00_0000
+                        | 0xbc40_0000
+                ) =>
             {
-                let width: u32 = match insn & 0xffe0_0c00 {
+                let width: u32 = match insn & 0xffe0_0000 {
                     0x3c80_0000 | 0x3cc0_0000 => 16,
                     0xfc00_0000 | 0xfc40_0000 => 8,
                     _ => 4,
                 };
+                let mode = (insn >> 10) & 3;
                 let load = insn >> 22 & 1 == 1;
                 let imm9 = Self::sx(((insn >> 12) & 0x1ff) as u64, 9);
                 let rn = (insn >> 5) & 0x1f;
                 let rt = (insn & 0x1f) as usize;
-                let addr = self.base(rn).wrapping_add(imm9 as u64);
+                // Post-indexed accesses at the old base and writes the new one back after; pre-indexed and unscaled access
+                // at base + imm9, and pre-indexed writes that sum back (docs/DECISIONS.md entry 934).
+                let base = self.base(rn);
+                let addr = if mode == 0b01 {
+                    base
+                } else {
+                    base.wrapping_add(imm9 as u64)
+                };
                 // One access of the whole width, so the fault names the width the guest asked for rather than the half
                 // that moved first: the translator faults with sixteen bytes for the q forms and this arm faulted with
                 // eight, and the pair row read that as two engines disagreeing about one instruction
@@ -2978,6 +2996,9 @@ impl Machine {
                         let word = (lane >> (i * 64)) as u64;
                         self.store(addr.wrapping_add((i * 8) as u64), 8, word, pc)?;
                     }
+                }
+                if mode == 0b01 || mode == 0b11 {
+                    self.set_base(rn, base.wrapping_add(imm9 as u64));
                 }
             }
 

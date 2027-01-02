@@ -18,6 +18,7 @@
 set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
+. scripts/fetch.sh
 cache=${A5_CACHE:-$HOME/.cache/a5}
 want=468a51d769a2943e3b83a28defb3d0f26857a10c91a3f74c3bed65151dd58aa1
 # The size is a second check, because two different failures have happened here: bytes that were not the pinned object, and
@@ -25,7 +26,7 @@ want=468a51d769a2943e3b83a28defb3d0f26857a10c91a3f74c3bed65151dd58aa1
 # they have is the same file even before hashing it (docs/DECISIONS.md entry 734).
 want_size=19544336
 out=$cache/libluanti-arm64-$want.so
-if [ -f "$out" ] && [ "$(sha256sum "$out" | cut -d' ' -f1)" = "$want" ] && [ "$(stat -c %s "$out")" = "$want_size" ]; then
+if [ -f "$out" ] && [ "$(sha256_of "$out")" = "$want" ] && [ "$(stat -c %s "$out")" = "$want_size" ]; then
   echo "arm64 object: $out sha256 $want, $want_size bytes, from the cache" >&2
   echo "$out"
   exit 0
@@ -57,7 +58,7 @@ with zipfile.ZipFile(apk) as z:
     data = z.read('lib/arm64-v8a/libluanti.so')
 open(out, 'wb').write(data)
 PYEXTRACT
-  got=$(sha256sum "$out" | cut -d' ' -f1)
+  got=$(sha256_of "$out")
   if [ "$got" != "$want" ]; then
     reason="the APK's lib/arm64-v8a/libluanti.so is sha256 $got, and the figures in the entries are counted over $want, so nothing is measured over these bytes"
     return 1
