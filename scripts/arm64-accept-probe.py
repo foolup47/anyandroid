@@ -97,10 +97,39 @@ def patterns(free, width):
     return out
 
 
+def runs_of(mask, limit=8):
+    """The contiguous free runs of a row's mask, as (name, shift, width).
+
+    Why runs and not the field pieces: a field the encoding branches on can be split across two pieces, and a restriction
+    that holds only for a combination of them is invisible to a probe that varies one piece at a time. `movi` is the case
+    that found it - its cmode is bits 15-12, the field cut splits it at 13, and the arm refuses cmode 12 only when bit 15
+    and bits 14-13 are set together, so every piece probed alone came back `all` while the arm refused two of the eight
+    words the pair can build (docs/DECISIONS.md entry 940). A run is varied as a unit, so a joint restriction is measured.
+
+    A run wider than `limit` is cut into `limit`-wide pieces, narrowest last, because a run of twenty bits is a million
+    words and the probe is a program call per word. That cut is a limit of this instrument and not a claim about the arm.
+    """
+    out = []
+    b = 0
+    while b < 32:
+        if (mask >> b) & 1:
+            b += 1
+            continue
+        start = b
+        while b < 32 and not ((mask >> b) & 1):
+            b += 1
+        lo = start
+        while lo < b:
+            hi = min(lo + limit, b)
+            out.append(('b%d_%d' % (hi - 1, lo), lo, hi - lo))
+            lo = hi
+    return out
+
+
 def probe_plan(rows):
     words, index = [], []
     for name, mask, value, _fields in rows:
-        for field, shift, width in PIECES:
+        for field, shift, width in runs_of(mask):
             free = free_of(mask, shift, width)
             if free == 0:
                 continue
@@ -162,7 +191,7 @@ def measure():
     # The check that makes the table a measurement rather than a sample: every free field of every row is in it.
     seen = {(name, field) for name, field, _, _, _, _ in lines}
     for name, mask, _value, _fields in rows:
-        for field, shift, width in PIECES:
+        for field, shift, width in runs_of(mask):
             if free_of(mask, shift, width) and (name, field) not in seen:
                 raise SystemExit('arm64 accept probe: row %s leaves %s free and the table has no line for it, so a word '
                                  'this row admits on that field would be counted by a rule nothing measured' % (name, field))

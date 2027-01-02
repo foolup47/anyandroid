@@ -42,3 +42,21 @@ while IFS= read -r cmd; do
   tail -1 /tmp/presend-row-$n.log | sed 's/^/  /'
 done < <(grep -E '^step_linux .*--example' scripts/gate.sh | sed -E 's/^step_linux "[^"]*" //')
 echo "presend: $n of $rows example row(s) passed"
+
+# The refusals list, asked of the arms. Three cuts today went out carrying a word that list still called unsupported after
+# the cut made it execute, and the gate found each one after the bundle had gone: a list that has to move with the code is
+# exactly what a pre-flight is for (docs/DECISIONS.md entry 940). The row is read out of scripts/gate.sh like the example
+# rows above, so a gate that renames it fails here rather than being skipped.
+refusal=$(grep -E '^step .*row-arm64-refusals\.sh' scripts/gate.sh | head -1 | sed -E 's/^step //')
+if [ -z "$refusal" ]; then
+  echo "presend: FAILED: scripts/gate.sh carries no row-arm64-refusals step, so the list was not asked here"
+  exit 1
+fi
+echo "presend: the refusals list, asked of the arms: $refusal"
+bash -c "$refusal" > /tmp/presend-refusals.log 2>&1 || {
+  echo "presend: the refusals list FAILED, last 8 lines:"
+  tail -8 /tmp/presend-refusals.log | sed 's/^/  /'
+  exit 1
+}
+tail -1 /tmp/presend-refusals.log | sed 's/^/  /'
+echo "presend: the refusals list is asked of the arms and every word in it is refused"

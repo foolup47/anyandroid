@@ -2985,6 +2985,59 @@ impl Machine {
                 }
             }
 
+            // The lane moves (docs/DECISIONS.md entry 940): UMOV and its MOV alias read a lane into a general register,
+            // SMOV reads it sign-extended, INS writes a general register into a lane, and INS between two vector
+            // registers copies a lane. imm5 at bits 20-16 carries the width in its lowest set bit and the index above it,
+            // so imm5 = 0 is unallocated and refused rather than guessed at.
+            _ if matches!(
+                insn & 0xbf20_fc00,
+                0x0e00_3c00 | 0x0e00_2c00 | 0x0e00_1c00 | 0x2e00_0400
+            ) =>
+            {
+                let key = insn & 0xbf20_fc00;
+                let imm5 = (insn >> 16) & 0x1f;
+                if imm5 == 0 {
+                    return Err(Trap::Unimplemented { pc, word: insn });
+                }
+                let low = imm5.trailing_zeros();
+                let esize = 1u32 << low;
+                let index = imm5 >> (low + 1);
+                let rd = insn & 0x1f;
+                let rn = (insn >> 5) & 0x1f;
+                let shift = index * esize * 8;
+                let lane_mask: u128 = if esize >= 8 {
+                    u64::MAX as u128
+                } else {
+                    (1u128 << (esize * 8)) - 1
+                };
+                match key {
+                    0x0e00_3c00 => {
+                        let lane = (self.v[rn as usize] >> shift) as u64;
+                        self.w(rd, lane & lane_mask as u64);
+                    }
+                    0x0e00_2c00 => {
+                        let lane = (self.v[rn as usize] >> shift) as u64;
+                        let bits = esize * 8;
+                        let value = if bits < 64 {
+                            ((lane << (64 - bits)) as i64 >> (64 - bits)) as u64
+                        } else {
+                            lane
+                        };
+                        self.w(rd, value);
+                    }
+                    0x0e00_1c00 => {
+                        let value = self.r(rn) as u128;
+                        self.v[rd as usize] = (self.v[rd as usize] & !(lane_mask << shift))
+                            | ((value & lane_mask) << shift);
+                    }
+                    _ => {
+                        let lane = (self.v[rn as usize] >> shift) & lane_mask;
+                        self.v[rd as usize] =
+                            (self.v[rd as usize] & !(lane_mask << shift)) | (lane << shift);
+                    }
+                }
+            }
+
             // LDUR/STUR (SIMD&FP), the unscaled form: bits 29-21 identify the width and direction, the offset is
             // an imm9 that may be negative and is not scaled, which is what makes an unaligned access expressible.
             // The q width is included here because the unwinder's own prologue uses `stur q0, [x8, #59]`
