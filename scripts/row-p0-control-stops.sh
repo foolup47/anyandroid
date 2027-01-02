@@ -123,7 +123,7 @@ trace_rc=0
 # The relocation trace is turned on here, where the load is, and captured rather than left to interleave: an instrument
 # nothing sets ships dead, and 761's did exactly that - the variable was read in the loader and set nowhere, so the Windows
 # run would have printed the same 4-of-6 with no relocation line anywhere (docs/DECISIONS.md entry 762).
-trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_TRACE_RELOC=1 ANYANDROID_FAULT_LOG="$work/fault.log" ANYANDROID_TRACE_CALLS=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
+trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_TRACE_RELOC=1 ANYANDROID_FAULT_LOG="$work/fault.log" ANYANDROID_TRACE_CALLS=1 ANYANDROID_TRACE_CALL_ARGS=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
 # DIAGNOSTIC, never merged (branch diag/calltrace-pe): print what the export-call trace said, including when it said nothing.
 call_trace_lines=$(printf '%s\n' "$trace" | grep '^call trace: ' || true)
 if [ -n "$call_trace_lines" ]; then
@@ -392,7 +392,7 @@ fi
 
 # 3. After the load and the symbol, before the call: the marker, exit 0, and no iteration line.
 rc=0
-out=$(ANYANDROID_TRACE_CALLS=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || rc=$?
+out=$(ANYANDROID_TRACE_CALLS=1 ANYANDROID_TRACE_CALL_ARGS=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then
   fail "the loaded stop exited $rc rather than 0: $out"
 elif ! grep -q 'stopped after the load and the symbol, before the call' <<<"$out"; then
@@ -455,7 +455,7 @@ PATCH
     fail "the two malformed objects were not written, so the refusal and the empty-array sentence were not driven"
   else
     rc=0
-    out=$(ANYANDROID_TRACE_RELOC=1 ANYANDROID_TRACE_CALLS=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$work/array-overflow.so" "$symbol" 1 2>&1) || rc=$?
+    out=$(ANYANDROID_TRACE_RELOC=1 ANYANDROID_TRACE_CALLS=1 ANYANDROID_TRACE_CALL_ARGS=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$work/array-overflow.so" "$symbol" 1 2>&1) || rc=$?
     if [ "$rc" -eq 0 ]; then
       fail "an array whose d_ptr is near the top of the address space loaded, so the range arithmetic wrapped instead of refusing: $out"
     elif ! grep -q 'loader arrays: refusing before the read: .* is not an address this usize can hold' <<<"$out"; then
@@ -466,7 +466,7 @@ PATCH
       echo "p0 control stops: an array whose d_ptr cannot be an address is refused rather than wrapped, and the refusal is reached rather than a panic"
     fi
     rc=0
-    out=$(ANYANDROID_TRACE_RELOC=1 ANYANDROID_TRACE_CALLS=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$work/array-empty.so" "$symbol" 1 2>&1) || rc=$?
+    out=$(ANYANDROID_TRACE_RELOC=1 ANYANDROID_TRACE_CALLS=1 ANYANDROID_TRACE_CALL_ARGS=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$work/array-empty.so" "$symbol" 1 2>&1) || rc=$?
     if ! grep -q 'loader arrays: DT_INIT_ARRAY holds no elements' <<<"$out"; then
       fail "an array whose size is zero did not print that it holds no elements: $(printf '%s' "$out" | tail -3)"
     elif grep -q 'the last index being 18446744073709551615' <<<"$out"; then
