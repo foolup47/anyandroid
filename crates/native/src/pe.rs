@@ -393,6 +393,40 @@ pub fn load(path: &str) -> Result<PeModule, String> {
             address: address as usize,
         });
     }
+    // The export-call trace, when `ANYANDROID_TRACE_CALLS` is set. The trace's thunks are installed on `shim::table()`, and
+    // a guest call on this host never passes through that table: this function answers each name from the image's export
+    // directory with `GetProcAddress`, so the address the guest jumps to is the export itself. A Windows run with the switch
+    // on therefore printed nothing at all while the guest was calling `pthread_mutex_lock` through the shim - the instrument
+    // was on and blind at once. Wrapping here is what puts something of ours between the guest and the export on the path the
+    // guest actually takes, and it is gated on the same switch, so a run with the switch off resolves exactly what it did
+    // before this existed.
+    //
+    // A name that cannot be wrapped is named on stderr and left unthunked rather than dropped: a silent fallback is how a
+    // trace that printed nothing came to look like a runtime that was fine.
+    if crate::call_trace::enabled() {
+        match crate::call_trace::Thunks::new(exports.len()) {
+            Ok(mut thunks) => {
+                let mut refused: Vec<String> = Vec::new();
+                for export in exports.iter_mut() {
+                    match thunks.add(&export.name, export.address) {
+                        Ok(at) => export.address = at,
+                        Err(e) => refused.push(format!("{}: {e}", export.name)),
+                    }
+                }
+                if !refused.is_empty() {
+                    eprintln!(
+                        "call trace: {} of {} export(s) in {path} are answered unthunked and their calls will not be traced: {}",
+                        refused.len(),
+                        exports.len(),
+                        refused.join("; ")
+                    );
+                }
+            }
+            Err(e) => eprintln!(
+                "call trace: no page for the thunks, so no call into {path} is traced: {e}"
+            ),
+        }
+    }
     let file_name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
     Ok(PeModule {
         id: 0,
