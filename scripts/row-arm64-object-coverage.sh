@@ -149,6 +149,11 @@ family_words = {}
 family_forms = {}
 family_top = {}
 refused_forms = set()
+# The words neither reading decides: a mask claims them and the table refuses them. That set is either a valid encoding
+# the per-field table could not express or a mask that over-claims, and only the arm knows which, so they are asked in one
+# batch at the end of this pass and the counts move by the answer (docs/DECISIONS.md entry 942).
+disputed = {}
+disputed_family = {}
 for w in words:
     hit = False
     for k, (n, mask, val) in enumerate(rows):
@@ -169,6 +174,34 @@ for w in words:
         family_top.setdefault(key, {})
         family_top[key][w] = family_top[key].get(w, 0) + 1
         refused_forms.add(w)
+        if any(w & mask == val & mask for (_n, mask, val) in rows):
+            disputed[w] = disputed.get(w, 0) + 1
+            disputed_family[w] = key
+# The disputed words go to the arms themselves. A word the arm accepts is covered and belongs to the rows whose masks
+# claim it; a word it refuses is a mask over-claim and stays refused. The two classes are counted separately below rather
+# than netted off, because one is a table that is too narrow and the other a mask that is too wide.
+import importlib.util as _importlib
+_spec = _importlib.spec_from_file_location('arm_verdicts', os.path.join('scripts', 'arm64-arm-verdicts.py'))
+_arm = _importlib.module_from_spec(_spec)
+_spec.loader.exec_module(_arm)
+ARM = _arm.verdicts(disputed)
+moved = 0
+for w, c in disputed.items():
+    if ARM[w]:
+        moved += c
+        covered += c
+        for k, (_n, mask, val) in enumerate(rows):
+            if w & mask == val & mask:
+                per_row[k] += c
+        key = disputed_family[w]
+        family_words[key] -= c
+        family_forms[key].discard(w)
+        family_top[key].pop(w, None)
+        refused_forms.discard(w)
+print("object coverage: %d distinct word(s) disputed between a mask and the table, %d accepted by the arm (%d word(s), "
+      "counted as covered) and %d refused by it (%d word(s), counted as a mask over-claim)"
+      % (len(ARM), sum(1 for v in ARM.values() if v), moved,
+         sum(1 for v in ARM.values() if not v), sum(disputed[w] for w in disputed if not ARM[w])))
 total = len(words)
 print("object coverage: %d word(s) of %d covered, %.3f%%, counted with each row's own arm predicates (%d row(s)) over the executable sections %s"
       % (covered, total, 100.0 * covered / total, len(rows),

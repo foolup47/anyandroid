@@ -229,6 +229,10 @@ def figures():
              'simd_size_d', 'simd_lsl_s0', 'simd_lsl_s1', 'simd_uxtw_s0', 'simd_uxtw_s1', 'simd_sxtw_s0', 'simd_sxtw_s1',
              'simd_q'),
             'the SIMD register-offset partition row', log, 'row-arm64-simd-offset-partition.sh')
+    # The scalar floating-point group's partition by mnemonic, and the two counts that say every mnemonic is paired with
+    # its own word (docs/DECISIONS.md entry 942).
+    measure(out, r'scalar-fp figures: (\d+) (\d+)', ('scalar_fp_words', 'scalar_fp_forms'),
+            'the scalar floating-point partition row', log, 'row-arm64-scalar-fp-partition.sh')
     measure(out, r'object coverage: (\d+) word\(s\) of (\d+) covered, ([\d.]+)%, counted .*?(\d+) row\(s\)',
             ('object_covered', 'object_words', 'object_percent', 'object_rows'), 'the object-coverage row', log, 'row-arm64-object-coverage.sh')
     measure(out, r'(\d+) word\(s\) covered by the table, (\d+) accepted by the translator, (\d+) over-claimed, '

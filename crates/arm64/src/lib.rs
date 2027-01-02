@@ -2865,6 +2865,44 @@ impl Machine {
                 }
             }
 
+            // FMOV (scalar, immediate): the eight bits are not the value - VFPExpandImm builds it, the same builder the
+            // vector form uses (docs/DECISIONS.md entry 677), and bits 23-22 carry the width rather than bit 30.
+            _ if insn & 0xffe0_1fe0 == 0x1e20_1000 || insn & 0xffe0_1fe0 == 0x1e60_1000 => {
+                let double = insn >> 22 & 1 == 1;
+                let rd = (insn & 0x1f) as usize;
+                let imm8 = ((insn >> 13) & 0xff) as u8;
+                let bits = Self::vfp_expand_imm(imm8, if double { 64 } else { 32 });
+                self.v[rd] = if double {
+                    bits as u128
+                } else {
+                    bits as u32 as u128
+                };
+            }
+
+            // FMADD and FMSUB (scalar): `fmadd s(d), s(n), s(m), s(a)`. Bit 22 is the width and bit 21 says whether the
+            // product is subtracted; both widths are here because the encoding differs only in that bit.
+            _ if insn & 0x5f20_0c00 == 0x1f00_0c00 => {
+                let double = insn >> 22 & 1 == 1;
+                let subtract = insn >> 21 & 1 == 1;
+                let rd = (insn & 0x1f) as usize;
+                let rn = ((insn >> 5) & 0x1f) as usize;
+                let ra = ((insn >> 10) & 0x1f) as usize;
+                let rm = ((insn >> 16) & 0x1f) as usize;
+                if double {
+                    let a = f64::from_bits(self.v[rn] as u64);
+                    let b = f64::from_bits(self.v[rm] as u64);
+                    let c = f64::from_bits(self.v[ra] as u64);
+                    let r = if subtract { c - a * b } else { a * b + c };
+                    self.v[rd] = r.to_bits() as u128;
+                } else {
+                    let a = f32::from_bits(self.v[rn] as u32);
+                    let b = f32::from_bits(self.v[rm] as u32);
+                    let c = f32::from_bits(self.v[ra] as u32);
+                    let r = if subtract { c - a * b } else { a * b + c };
+                    self.v[rd] = r.to_bits() as u128;
+                }
+            }
+
             // FCSEL: a conditional select between two FP registers on the integer condition flags.
             _ if insn & 0x5f20_0c00 == 0x1e20_0c00 => {
                 let double = insn >> 22 & 1 == 1;

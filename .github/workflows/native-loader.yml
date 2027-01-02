@@ -255,6 +255,10 @@ jobs:
       # counts each reconciled against the whole, and a mutation that moves the size column (docs/DECISIONS.md entry 939).
       - name: The ARM64 register-offset class, partitioned by its own fields
         run: bash scripts/ci-log.sh bash scripts/row-arm64-simd-offset-partition.sh
+      # The scalar floating-point group partitioned by mnemonic, with the line count and the word count reconciled so a
+      # mnemonic cannot be paired with the wrong word (docs/DECISIONS.md entry 942).
+      - name: The ARM64 scalar floating-point group, partitioned by mnemonic
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-scalar-fp-partition.sh
       # Scalar floating point, both widths (docs/DECISIONS.md entry 169), bit for bit against the oracle.
       - name: The ARM64 rung B4 scalar floating point, against the oracle
         run: bash scripts/ci-log.sh bash scripts/row-arm64-b4.sh

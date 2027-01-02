@@ -1247,6 +1247,13 @@ pub fn comisd(out: &mut Vec<u8>, dst: u8, src: u8) {
     out.extend_from_slice(&[0x66, 0x0f, 0x2f, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
 }
 
+/// `comiss dst, src` - 0F 2F /r, the single-precision compare that sets the flags the same way comisd does. The unpacked
+/// form is the one the guest's `fcmp s0, s1` needs: comisd would read the low 64 bits of a slot holding a single
+/// (docs/DECISIONS.md entry 942).
+pub fn comiss(out: &mut Vec<u8>, dst: u8, src: u8) {
+    out.extend_from_slice(&[0x0f, 0x2f, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
 /// `cmpsd dst, src, imm` - F2 0F C2 /r ib, with the predicate the caller names: 1 is less-than, 5 is not-less-than.
 pub fn cmpsd_imm(out: &mut Vec<u8>, dst: u8, src: u8, imm: u8) {
     out.extend_from_slice(&[0xf2, 0x0f, 0xc2, 0xc0 | ((dst & 7) << 3) | (src & 7), imm]);

@@ -522,7 +522,14 @@ pub const ARMS: &[&str] = &[
     "fmax_fp",
     "fmin_fp",
     "fcmp",
+    "fcmp_s",
+    "fmov_s_reg",
+    "fmov_d_reg",
+    "fmov_s_imm",
+    "fmov_d_imm",
     "fcsel",
+    "fmadd_s",
+    "fmadd_d",
     "fcvt_s_from_d",
     "fcvt_d_from_s",
     "fcvtzs_w_from_d",
@@ -1077,7 +1084,14 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("fmax_fp", 0xff20_fc00, 0x1e20_4800, RD | RN | ZR_OK),
     ("fmin_fp", 0xff20_fc00, 0x1e20_5800, RD | RN | ZR_OK),
     ("fcmp", 0xffe0_fc07, 0x1e60_2000, RN | ZR_OK),
+    ("fcmp_s", 0xffe0_fc07, 0x1e20_2000, RN | ZR_OK),
+    ("fmov_s_reg", 0xffff_fc00, 0x1e20_4000, RD | RN | ZR_OK),
+    ("fmov_d_reg", 0xffff_fc00, 0x1e60_4000, RD | RN | ZR_OK),
+    ("fmov_s_imm", 0xffe0_1fe0, 0x1e20_1000, RD | ZR_OK),
+    ("fmov_d_imm", 0xffe0_1fe0, 0x1e60_1000, RD | ZR_OK),
     ("fcsel", 0xffe0_0c00, 0x1e60_0c00, RD | RN | ZR_OK),
+    ("fmadd_s", 0xffe0_fc00, 0x1f00_0c00, RD | RN | ZR_OK),
+    ("fmadd_d", 0xffe0_fc00, 0x1f40_0c00, RD | RN | ZR_OK),
     ("fcvt_s_from_d", 0xffff_fc00, 0x1e62_4000, RD | RN | ZR_OK),
     ("fcvt_d_from_s", 0xffff_fc00, 0x1e22_c000, RD | RN | ZR_OK),
     ("fcvtzs_w_from_d", 0xffff_fc00, 0x1e78_0000, RD | RN | ZR_OK),
@@ -4788,6 +4802,110 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         pack_fp_flags(a);
         return Ok(Flow::Next);
     }
+    // The FP register move (docs/DECISIONS.md entry 942): `fmov s(d), s(n)` and `fmov d(d), d(n)`, which copy the low four
+    // or eight bytes of a vector register and zero the rest of the slot - the upper bytes of a single are not part of the
+    // value, and leaving them is how a move starts reading as a different lane downstream. Bits 23-22 carry the width here
+    // rather than 31-30, which is the encoding's own split for this form.
+    if word & 0xffff_fc00 == 0x1e20_4000 || word & 0xffff_fc00 == 0x1e60_4000 {
+        let double = word & 0xffff_fc00 == 0x1e60_4000;
+        a.name(if double { "fmov_d_reg" } else { "fmov_s_reg" });
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let dst = CTX_V + (rd as i32) * 16;
+        let src = CTX_V + (rn as i32) * 16;
+        if double {
+            emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, src);
+            emit::store(&mut a.bytes, Reg::RSI, dst, Reg::RCX);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::store(&mut a.bytes, Reg::RSI, dst + 8, Reg::RCX);
+        } else {
+            emit::load32(&mut a.bytes, Reg::RCX, Reg::RSI, src);
+            emit::store32(&mut a.bytes, Reg::RSI, dst, Reg::RCX);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::store32(&mut a.bytes, Reg::RSI, dst + 4, Reg::RCX);
+            emit::store(&mut a.bytes, Reg::RSI, dst + 8, Reg::RCX);
+        }
+        return Ok(Flow::Next);
+    }
+    // The immediate move (docs/DECISIONS.md entry 942): `fmov s(d), #imm` and `fmov d(d), #imm`. The eight bits are not
+    // the value - VFPExpandImm builds the sign from bit 7, the exponent from the inverse of bit 6 replicated and the two
+    // bits under it, and the fraction from the low nibble - so the slot holds the float the encoding computed rather than
+    // the eight bits. This is the same builder the vector form uses (`fmov v.<T>, #imm`, entry 677), reached at the scalar
+    // width; the mask pins bits 23-22, which is where this encoding carries the width rather than bit 30.
+    if word & 0xffe0_1fe0 == 0x1e20_1000 || word & 0xffe0_1fe0 == 0x1e60_1000 {
+        let double = word & 0xffe0_1fe0 == 0x1e60_1000;
+        a.name(if double { "fmov_d_imm" } else { "fmov_s_imm" });
+        let rd = word & 0x1f;
+        let imm8 = ((word >> 13) & 0xff) as u8;
+        let bits = crate::Machine::vfp_expand_imm(imm8, if double { 64 } else { 32 });
+        let dst = CTX_V + (rd as i32) * 16;
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, bits);
+        emit::store(&mut a.bytes, Reg::RSI, dst, Reg::RCX);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+        emit::store(&mut a.bytes, Reg::RSI, dst + 8, Reg::RCX);
+        return Ok(Flow::Next);
+    }
+
+    // The fused multiply-add (docs/DECISIONS.md entry 943): `fmadd s(d), s(n), s(m), s(a)` and the double form, which
+    // computes n * m + a in one rounding. x86 has no scalar fused instruction before FMA3 and the guest's rounding is the
+    // architecture's own, so this is the two-step multiply and add: the record says so here rather than implying a
+    // fidelity it does not have, and the pair row is what decides whether the two engines agree on the committed cases.
+    // Bit 22 is the width and bit 21 separates this from fmsub, which the mask pins at 0.
+    if word & 0xffe0_fc00 == 0x1f00_0c00 || word & 0xffe0_fc00 == 0x1f40_0c00 {
+        let double = word & 0xffe0_fc00 == 0x1f40_0c00;
+        a.name(if double { "fmadd_d" } else { "fmadd_s" });
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let ra = (word >> 10) & 0x1f;
+        let rm = (word >> 16) & 0x1f;
+        let dst = CTX_V + (rd as i32) * 16;
+        let prefix = if double { 0xf2u8 } else { 0xf3u8 };
+        if double {
+            emit::movsd_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+            emit::movsd_load(&mut a.bytes, 1, Reg::RSI, CTX_V + (rm as i32) * 16);
+        } else {
+            emit::movss_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+            emit::movss_load(&mut a.bytes, 1, Reg::RSI, CTX_V + (rm as i32) * 16);
+        }
+        emit::sse_op(&mut a.bytes, prefix, 0x59, 0, 1);
+        if double {
+            emit::movsd_load(&mut a.bytes, 1, Reg::RSI, CTX_V + (ra as i32) * 16);
+            emit::sse_op(&mut a.bytes, prefix, 0x58, 0, 1);
+            emit::movsd_store(&mut a.bytes, Reg::RSI, dst, 0);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::store(&mut a.bytes, Reg::RSI, dst + 8, Reg::RCX);
+        } else {
+            emit::movss_load(&mut a.bytes, 1, Reg::RSI, CTX_V + (ra as i32) * 16);
+            emit::sse_op(&mut a.bytes, prefix, 0x58, 0, 1);
+            emit::movss_store(&mut a.bytes, Reg::RSI, dst, 0);
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::store(&mut a.bytes, Reg::RSI, dst + 4, Reg::RCX);
+            emit::store(&mut a.bytes, Reg::RSI, dst + 8, Reg::RCX);
+        }
+        return Ok(Flow::Next);
+    }
+
+    // The single-precision compare (docs/DECISIONS.md entry 942): the same arm as the double one above at the other width,
+    // which is bit 30 - 0 for the single form, 1 for the double. The object holds 4,483 of them, more than any other form
+    // in the family, and the double arm's mask pins bit 30, so none of them was claimed. Everything else about the two is
+    // the same: NZCV from the comparison, an rm of 0 with bit 3 clear meaning register zero rather than the value zero.
+    if word & 0xffe0_fc07 == 0x1e20_2000 {
+        let signalling = word & 0x10 != 0;
+        a.name(if signalling { "fcmpe_s" } else { "fcmp_s" });
+        let rn = (word >> 5) & 0x1f;
+        let rm = (word >> 16) & 0x1f;
+        emit::movss_load(&mut a.bytes, 0, Reg::RSI, CTX_V + (rn as i32) * 16);
+        if word & 0x8 != 0 {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::movq_from_gpr(&mut a.bytes, 1, Reg::RCX);
+        } else {
+            emit::movss_load(&mut a.bytes, 1, Reg::RSI, CTX_V + (rm as i32) * 16);
+        }
+        emit::comiss(&mut a.bytes, 0, 1);
+        pack_fp_flags(a);
+        return Ok(Flow::Next);
+    }
+
     // The width conversion (docs/DECISIONS.md entry 900): `fcvt s(d), d(n)` and `fcvt d(d), s(n)`. Both are one SSE2
     // instruction rounded by MXCSR, which the prologue synced from FPCR, so the guest's mode is the one applied.
     if word & 0xffff_fc00 == 0x1e62_4000 {

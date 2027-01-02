@@ -54,6 +54,18 @@ if [ "$n" = "--git" ] || [ "${2-}" = "--git" ]; then
   echo "bundle: $manifest, $(awk 'END { print NR }' "$manifest") row(s) from the commit's own tree"
   # The other files, written here rather than by hand: three shipments in a row were missing one of the five, and the one that
   # went missing was always the one somebody had to remember (docs/DECISIONS.md entry 731).
+  # The pre-flight, at the tree this bundle carries. The refusals row was added to scripts/presend.sh so a word that starts
+  # executing is caught before a push; the first cut after that went out carrying one, because the script was never run for
+  # it. A check nobody is required to run does not fire, so the cut refuses here instead (docs/DECISIONS.md entry 942).
+  tree_now=$(python3 scripts/entry-tree-recipe.py HEAD | cut -d' ' -f1)
+  if [ ! -f target/presend.log ]; then
+    echo "bundle: refusing: target/presend.log is missing, so scripts/presend.sh was not run for this cut; run it and cut again"
+    exit 1
+  fi
+  if ! grep -q "^presend: tree $tree_now " target/presend.log; then
+    echo "bundle: refusing: target/presend.log names another tree ($(grep -m1 '^presend: tree ' target/presend.log || echo 'no tree line')), and this bundle carries $tree_now; run scripts/presend.sh and cut again"
+    exit 1
+  fi
   entry="/downloads/entry-$n.txt"
   python3 scripts/entry-extract.py "$n" "$entry" || exit 1
   git cat-file -p HEAD > "/downloads/commit-$n.txt"

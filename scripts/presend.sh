@@ -15,6 +15,12 @@
 set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
+# The log this script writes is what scripts/bundle.sh reads before it cuts: a pre-flight nobody is required to run is a
+# pre-flight that does not fire, and the first cut after the refusals row was added here went out carrying a word that row
+# would have caught, because this script was never run for it (docs/DECISIONS.md entry 942).
+mkdir -p target
+: > target/presend.log
+exec > >(tee -a target/presend.log) 2>&1
 
 echo "presend: fmt"
 cargo fmt --all -- --check
@@ -60,3 +66,5 @@ bash -c "$refusal" > /tmp/presend-refusals.log 2>&1 || {
 }
 tail -1 /tmp/presend-refusals.log | sed 's/^/  /'
 echo "presend: the refusals list is asked of the arms and every word in it is refused"
+# The tree this run measured, so a bundle cut from a different tree refuses rather than trusting a log about another one.
+echo "presend: tree $(python3 scripts/entry-tree-recipe.py HEAD | tr ' ' ' ')"
