@@ -46487,3 +46487,60 @@ Executable tree: `65625b4f1ae6f524` over 1261 files, by the recipe at this commi
 **What this entry does not establish.** That a green pre-flight means the gate is green: it runs the compiler checks and the example rows, and the gate's other rows - the object census, the sweep, the pair count, the family partitions - are not in it. A cut can pass here and still fail a gate row, and the gate log remains the only thing that says otherwise.
 
 Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report.
+
+## 939. The SIMD half of the register-offset class, the interpreter that refused every width but sixteen bytes, and the offset register it narrowed on the way in.
+
+**1. The class, and the line in 935 that pointed at another cut.** 935's section 1 ends "This cut takes the integer half and 936 takes the SIMD half". 936 took the guest build probe instead, so that sentence names a cut that never carried this work, and this entry declares the supersession rather than editing 935's text: 939 is the cut that takes the SIMD half. The class is the words matching bits 29-27 = 111, bits 25-24 = 00, bit 21 = 1 and bits 11-10 = 10 with bit 26 set, which is the bit the encoding uses to choose the register file. At the tree this cut starts from that was 1,969 words, unclaimed by any row at both the mask level and the predicate level; at the tree this entry describes it is 0 at both, and no row's mask catches a word its own body refuses.
+
+ The partition below is printed by `scripts/row-arm64-simd-offset-partition.sh`, which counts the class's words by the encoding's own fields and reconciles every part against the whole, so the numbers are a row's rather than a hand count: the first version of them was measured in a terminal and typed into this entry, which is the defect this record has spent the day catching.
+
+**2. The partition, at predicate level, with the mask-level count beside it.** The two levels agree word for word here, so each cell below is the same number whichever way it is counted. By form, the size field against the opc field: STR B 2, LDR B 9, STR Q 332, LDR Q 304, LDR H 8, STR S 231, LDR S 824, STR D 83, LDR D 176. The halfword store does not occur in this object at all, which is a statement about the object rather than about the encoding, and it is named as absent rather than listed as covered. By size alone: B 647, H 8, S 1,055, D 259. By the offset option and the scale bit: LSL unscaled 855 and scaled 887, UXTW 43 and 96, SXTW 10 and 78, with SXTX and the four unallocated option values absent from the object as they were for the integer half. The Q forms are 636 of the 1,969, and they are the ones section 6 is about.
+
+**3. The decode: the width comes from the encoding, and the option decides the register before the scale moves it.** opc 00 stores the byte, halfword, single or double that size names, opc 01 loads it, and opc 10 and 11 are the sixteen-byte store and load with size 00. The offset register is read the way the integer arm reads it - LSL takes it as it stands, UXTW reads its low half, SXTW sign-extends it - and only then does S shift it, by the log of the element width: size for the byte to double forms, and four for the Q forms, whose size field is 00 while their width is sixteen bytes. Rn = 31 is the stack pointer here and Rm = 31 in an offset position is the zero register, the reading in entry 676 settled. No word of this half in this object has either register at 31, so those two readings are exercised by the arms' construction rather than by a case, and the entry says so rather than implying a case covered them.
+
+**4. The interpreter refused every width but sixteen bytes.** The interpreter already had this class, for the pair the unwinder's own prologue uses - `str q0, [x10, w27, uxtw #4]` - and it refused the rest by name: `if size != 0 || (opc != 0b10 && opc != 0b11)`. The translator had no arm at all, so the class was unclaimed; once the arms existed the new cases ran and the pair row came back with `TRAP unimplemented` on this side against real results on the oracle's, for case_376 onward. That is the shape the pair row exists to produce: not a wrong value, a form one engine reads and the other will not. The interpreter now decodes the same width table as the translator, zeroes the rest of the register on a load narrower than sixteen bytes, and stores the low bytes on a narrow store.
+
+**5. The offset register the interpreter narrowed, and the forms that hid it.** The interpreter's LSL option read `self.r(rm) & 0xffff_ffff`, the low half of the offset register, where the architecture takes the register as it stands; the translator took it as it stands. The Q forms that already ran never showed it because their cases carry small offsets, and a narrowed offset only moves the address when the register has bits above 32 set. Both sides read it as it stands now, and the sweep agrees with the oracle. It is a defect this cut found in code it did not set out to change, and it was live for the forms the unwinder uses.
+
+**6. How a Q form is compared: over the whole 128 bits.** The engine's register file carries `v: [u128; 32]`, so a Q store's source and a Q load's destination are whole 128-bit values in guest state rather than a lane, and the oracle side reads the same width: `scripts/arm64-oracle.py` zeroes all 32 vector registers and prints each as 32 hex digits in its wide state line, beside the 16-digit general registers. A Q case therefore compares 128 bits against 128 bits. A case that compared the low 64 bits would pass a store that dropped its upper half, which is why the Q forms are not compared with the instrument the D forms use.
+
+**The refusal list had a word this cut made execute.** `fixtures/arm64/refusals/unsupported.s` carried `0xfc626900`, an LDR the list expected to be refused; the SIMD register-offset arms translate it now, so the list called a word unsupported that runs. The row named it, and the whole file was then asked rather than that one line - forty-four words through the accept probe, one accepting, and it is the one the row named. The line is removed. A list of forms this layer does not implement is a claim about the arms, and an arm that grows turns one of its lines into a false statement.
+
+**7. The rows, and the case set that moved.** The sweep regenerated to 803 cases from 327 forms, both orders, with the fixture rebuilt by the write path and a second generation producing the same bytes, the same golden and the same pins. The arm-row reconciliation reports every one of the 326 declared arms observed with a row of its own; the accept probe reports the table describes the arms at this tree with both ways it can be wrong shown red. The unnamed-refusal list moved with the tree: `case_fp_regoffset` left it because that word now translates, and the sweep's `case_189` moved its pc from 0x8a40 to 0x8a64 as the fixture grew, which is the row deriving what a hand-kept list would have got wrong.
+
+**8. The diff, as files and line counts.** The diff is taken against 384199d250965fbdaa01539ee6b04d8aeacae7fd, the commit this cut sits on: `.github/workflows/native-loader.yml` 4 added, 0 deleted; `crates/arm64/src/block.rs` 85 added, 0 deleted; `crates/arm64/src/lib.rs` 34 added, 11 deleted; `docs/DECISIONS.md` 57 added, 0 deleted; `fixtures/arm64/refusals/unsupported.s` 0 added, 1 deleted; `fixtures/arm64/sp-sweep/cases.s` 1279 added, 838 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 813 added, 804 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary, which git reports as bytes rather than lines; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 212 added, 203 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-accepts-table.txt` 28 added, 1 deleted; `scripts/arm64-refusal-unnamed.txt` 1 added, 2 deleted; `scripts/arm64-simd-offset-partition.py` 91 added, 0 deleted; `scripts/entry-block-supersessions.txt` 2 added, 0 deleted; `scripts/entry-figures.py` 8 added, 0 deleted; `scripts/gate.sh` 1 added, 0 deleted; `scripts/row-arm64-simd-offset-partition.sh` 50 added, 0 deleted; `scripts/row-entry-prose-numbers.py` 15 added, 0 deleted. That is all 18 file(s).
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 326
+b5c_cases 66
+crate_tests_linux 70
+drift_covered 3056519
+drift_net -6856
+drift_over 5149
+drift_under 12005
+form_covered 327
+form_forms 34
+object_covered 3067986
+object_percent 96.949
+object_rows 327
+object_words 3164528
+pair_agreed 967
+pair_differed 0
+pair_enumerated 1100
+pair_faulted 44
+pair_floor 4
+pair_refused 89
+pair_unnamed 89
+pair_unnamed_declared 89
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+sp_sweep_cases 803
+sp_sweep_forms 327
+translator_accepted 3063375
+<!-- /entry-figures -->
+
+Executable tree: `3e87f3aae6ec1d27` over 1263 files, by the recipe at this commit.
+
+**What this entry does not establish.** That every word of this half translates to the same result the hardware produces: the sweep compares the translated path against the oracle over the cases the generator writes, and the cases are the forms with each register field they could have, not every word in the object. It also does not establish the halfword store, which this object does not contain, and it says nothing about a base or an offset register at 31 beyond the reading the arms implement.
+
+Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report.

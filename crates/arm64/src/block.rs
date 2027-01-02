@@ -338,6 +338,9 @@ pub const ARMS: &[&str] = &[
     "ldst_reg_int_lsl",
     "ldst_reg_int_uxtw",
     "ldst_reg_int_sxtw",
+    "ldst_reg_v_lsl",
+    "ldst_reg_v_uxtw",
+    "ldst_reg_v_sxtw",
     "ldr_reg_lsl",
     "ldr_reg_lsl_s",
     "ldr_reg_uxtw",
@@ -787,6 +790,9 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
         0x3820_c800,
         RD | RN | ZR_OK,
     ),
+    ("ldst_reg_v_lsl", 0x3f20_ec00, 0x3c20_6800, RD | RN | ZR_OK),
+    ("ldst_reg_v_uxtw", 0x3f20_ec00, 0x3c20_4800, RD | RN | ZR_OK),
+    ("ldst_reg_v_sxtw", 0x3f20_ec00, 0x3c20_c800, RD | RN | ZR_OK),
     (
         "str_reg_x_uxtw_s",
         0xffe0_fc00,
@@ -3204,6 +3210,85 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
                     }
                 }
                 st_x(a, rt, Reg::RCX);
+            }
+        }
+        return Ok(Flow::Next);
+    }
+
+    // The SIMD half of the same class (docs/DECISIONS.md entry 939). The mask is 935's with bit 26 set, and bit 26 is the
+    // bit the encoding uses to choose the register file, so these words and the integer arms are disjoint by the field the
+    // encoding branches on rather than by a value that happens to differ. opc 00 and 01 are the byte, halfword, single and
+    // double forms and take their width from size; opc 10 and 11 are the 128-bit Q forms and take it from the opc itself,
+    // with size 00. S scales the offset by the width of the element the form names.
+    if word & 0x3f20_0c00 == 0x3c20_0800 {
+        let size = ((word >> 30) & 3) as u8;
+        let opc = (word >> 22) & 3;
+        let option = (word >> 13) & 0x7;
+        let scaled = (word >> 12) & 1 == 1;
+        let rm = (word >> 16) & 0x1f;
+        let rt = word & 0x1f;
+        let (bytes, load) = match opc {
+            0b00 => (1u64 << size, false),
+            0b01 => (1u64 << size, true),
+            0b10 if size == 0 => (16u64, false),
+            0b11 if size == 0 => (16u64, true),
+            _ => return Err(unsupported),
+        };
+        let extend = match option {
+            0b011 => 0u8,
+            0b010 => 1u8,
+            0b110 => 2u8,
+            _ => return Err(unsupported),
+        };
+        a.name(match option {
+            0b011 => "ldst_reg_v_lsl",
+            0b010 => "ldst_reg_v_uxtw",
+            _ => "ldst_reg_v_sxtw",
+        });
+        // The base is a base and the offset register is read the way the integer arm reads it: Rn = 31 is the stack
+        // pointer, Rm = 31 in an offset position is XZR (docs/DECISIONS.md entry 676).
+        load_base(a, rn);
+        ld_x(a, Reg::RCX, rm);
+        match extend {
+            1 => emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX),
+            2 => emit::movsxd(&mut a.bytes, Reg::RCX, Reg::RCX),
+            _ => {}
+        }
+        // S shifts the offset by log2 of the element width: size for the byte to double forms, and four for the Q forms,
+        // whose size field is 00 while their width is sixteen bytes.
+        if scaled {
+            emit::shl_imm(&mut a.bytes, Reg::RCX, if bytes == 16 { 4 } else { size });
+        }
+        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        guest_address(a, pc, bytes);
+        // The vector register file sits at CTX_V, sixteen bytes a register, and a narrower load zeroes the rest of the
+        // register: the guest sees a 128-bit register whose upper bytes are zero after LDR B, H, S or D.
+        let slot = CTX_V + (rt as i32) * 16;
+        if load {
+            match bytes {
+                1 => emit::load8(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                2 => emit::load16(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                4 => emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                _ => emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+            }
+            emit::store(&mut a.bytes, Reg::RSI, slot, Reg::RCX);
+            if bytes > 8 {
+                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 8);
+            } else {
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            }
+            emit::store(&mut a.bytes, Reg::RSI, slot + 8, Reg::RCX);
+        } else {
+            emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, slot);
+            match bytes {
+                1 => emit::store8(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                2 => emit::store16(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                4 => emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                _ => emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+            }
+            if bytes > 8 {
+                emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, slot + 8);
+                emit::store(&mut a.bytes, Reg::RAX, 8, Reg::RCX);
             }
         }
         return Ok(Flow::Next);

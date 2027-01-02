@@ -86,7 +86,6 @@
     .inst 0xd50320ff   // hint, unallocated
     .inst 0xd503211f   // hint, unallocated
     .inst 0xd50322ff   // hint, unallocated
-    .inst 0xfc626900   // ldr
     .inst 0xd53bd0b0   // mrs
     .inst 0xe1206200   // <unknown>
     .inst 0x04305830   // <unknown>
