@@ -220,6 +220,15 @@ pub const ARMS: &[&str] = &[
     "add_reg",
     "adds_reg",
     "subs_reg_rd",
+    // The extended-register family, one arm per encoding (docs/DECISIONS.md entry 931).
+    "add_reg_ext",
+    "adds_reg_ext",
+    "sub_reg_ext",
+    "subs_reg_ext",
+    "add_reg_ext_w",
+    "adds_reg_ext_w",
+    "sub_reg_ext_w",
+    "subs_reg_ext_w",
     "add_reg_w",
     "sub_reg_w",
     "adds_reg_w",
@@ -455,6 +464,57 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("add_reg", 0xff20_0000, 0x8b00_0000, RD | RN | RM | ZR_OK),
     // The 32-bit half of the same family, and the two multiply-accumulate forms (docs/DECISIONS.md entry 922). The
     // masks carry bit 31 so the two halves tile the encoding rather than overlap it.
+    // The extended-register family: sf op S 01011 001 Rm option imm3 Rn Rd, eight encodings and one row each, with sf, op
+    // and S pinned so the rows tile the family instead of overlapping it. The family's words partition exactly across these
+    // eight - 6,309 in the Luanti object, no word in two of them (docs/DECISIONS.md entry 931).
+    (
+        "add_reg_ext",
+        0xff20_0000,
+        0x8b20_0000,
+        RD | RN | RM | RD | RN | RM | SP_SUPPORTED,
+    ),
+    (
+        "adds_reg_ext",
+        0xff20_0000,
+        0xab20_0000,
+        RD | RN | RM | RD | RN | RM | SP_SUPPORTED,
+    ),
+    (
+        "sub_reg_ext",
+        0xff20_0000,
+        0xcb20_0000,
+        RD | RN | RM | RD | RN | RM | SP_SUPPORTED,
+    ),
+    (
+        "subs_reg_ext",
+        0xff20_0000,
+        0xeb20_0000,
+        RD | RN | RM | RD | RN | RM | SP_SUPPORTED,
+    ),
+    (
+        "add_reg_ext_w",
+        0xff20_0000,
+        0x0b20_0000,
+        RD | RN | RM | RD | RN | RM | SP_SUPPORTED,
+    ),
+    (
+        "adds_reg_ext_w",
+        0xff20_0000,
+        0x2b20_0000,
+        RD | RN | RM | RD | RN | RM | SP_SUPPORTED,
+    ),
+    (
+        "sub_reg_ext_w",
+        0xff20_0000,
+        0x4b20_0000,
+        RD | RN | RM | RD | RN | RM | SP_SUPPORTED,
+    ),
+    (
+        "subs_reg_ext_w",
+        0xff20_0000,
+        0x6b20_0000,
+        RD | RN | RM | RD | RN | RM | SP_SUPPORTED,
+    ),
     ("add_reg_w", 0xff20_0000, 0x0b00_0000, RD | RN | RM | ZR_OK),
     ("sub_reg_w", 0xff20_0000, 0x4b00_0000, RD | RN | RM | ZR_OK),
     ("adds_reg_w", 0xff20_0000, 0x2b00_0000, RD | RN | RM | ZR_OK),
@@ -2184,6 +2244,105 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         }
         emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
         st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // add/sub extended register: sf op S 01011 001 Rm option imm3 Rn Rd. The operand is Rm extended by `option` and then
+    // shifted left by imm3, which is 0 to 4; the extension is what makes this its own decode rather than a variant of the
+    // shifted form, and it is the reason the family has eight rows rather than two. option 3 (UXTX) and option 7 (SXTX)
+    // have no 32-bit form and are refused there rather than translated as something else (docs/DECISIONS.md entry 931).
+    if word & 0x1f20_0000 == 0x0b20_0000 {
+        let sf = word >> 31 & 1 == 1;
+        let sub = word >> 30 & 1 == 1;
+        let sets = word >> 29 & 1 == 1;
+        let option = (word >> 13) & 7;
+        let amount = ((word >> 10) & 7) as u8;
+        a.name(match (sf, sub, sets) {
+            (true, false, false) => "add_reg_ext",
+            (true, false, true) => "adds_reg_ext",
+            (true, true, false) => "sub_reg_ext",
+            (true, true, true) => "subs_reg_ext",
+            (false, false, false) => "add_reg_ext_w",
+            (false, false, true) => "adds_reg_ext_w",
+            (false, true, false) => "sub_reg_ext_w",
+            _ => "subs_reg_ext_w",
+        });
+        if !sf && (option == 3 || option == 7) {
+            return Err(unsupported);
+        }
+        // Rn is the stack pointer when it names 31 - this family reads 31 as SP where the shifted form reads XZR - and Rm
+        // is a value, so 31 there is zero. Rd is SP when 31 and the instruction does not set the flags, and XZR when it
+        // does, which is the same split `add_imm` makes with `load_base` and `store_base` (docs/DECISIONS.md entry 931).
+        load_base(a, rn);
+        if rm == 31 {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+        } else {
+            ld_x(a, Reg::RCX, rm);
+        }
+        // The extension of Rm, before the shift: a zero-extended byte, halfword, word or the whole register, or the
+        // sign-extended four. At 32 bits the halfword and the byte are extended within the width, because the result of a
+        // w-form is 32 bits and a 64-bit extension would leave the bits above it set.
+        match option {
+            0 => emit::movzx_byte(&mut a.bytes, Reg::RCX, Reg::RCX),
+            1 => {
+                if sf {
+                    emit::shl_imm(&mut a.bytes, Reg::RCX, 48);
+                    emit::shr_imm(&mut a.bytes, Reg::RCX, 48);
+                } else {
+                    emit::shl_imm32(&mut a.bytes, Reg::RCX, 16);
+                    emit::shr_imm32(&mut a.bytes, Reg::RCX, 16);
+                }
+            }
+            2 => emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX),
+            3 => {}
+            4 => {
+                if sf {
+                    emit::shl_imm(&mut a.bytes, Reg::RCX, 56);
+                    emit::sar_imm(&mut a.bytes, Reg::RCX, 56);
+                } else {
+                    emit::shl_imm32(&mut a.bytes, Reg::RCX, 24);
+                    emit::sar_imm32(&mut a.bytes, Reg::RCX, 24);
+                }
+            }
+            5 => {
+                if sf {
+                    emit::shl_imm(&mut a.bytes, Reg::RCX, 48);
+                    emit::sar_imm(&mut a.bytes, Reg::RCX, 48);
+                } else {
+                    emit::shl_imm32(&mut a.bytes, Reg::RCX, 16);
+                    emit::sar_imm32(&mut a.bytes, Reg::RCX, 16);
+                }
+            }
+            6 if sf => emit::movsxd(&mut a.bytes, Reg::RCX, Reg::RCX),
+            _ => {}
+        }
+        if !sf {
+            emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        }
+        if amount != 0 {
+            if sf {
+                emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+            } else {
+                emit::shl_imm32(&mut a.bytes, Reg::RCX, amount);
+                emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX);
+            }
+        }
+        if sub {
+            emit::sub_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        } else {
+            emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        if !sf {
+            emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        }
+        if sets {
+            if rd != 31 {
+                st_x(a, rd, Reg::RAX);
+            }
+            pack_flags(a, sub);
+        } else {
+            store_base(a, rd, Reg::RAX);
+        }
         return Ok(Flow::Next);
     }
 

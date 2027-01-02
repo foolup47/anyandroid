@@ -45690,3 +45690,89 @@ pair_unnamed_departed 0
 pair_unnamed_joined 0
 translator_accepted 2974214
 <!-- /entry-figures -->
+
+## 931. The extended-register family, a group measured as a partition, and the stack pointer that this family reads where its neighbour does not.
+
+**1. The group, stated before it was built.** The first batched cut: a group of families chosen by exact sum rather than one
+family at a time. Family A is add and subtract, extended register, eight encodings, exact mask 0x1f200000 against 0x0b200000;
+its sum is 6,309 words. Family B is add and subtract with carry, eight encodings, mask 0x1fe00000 against 0x1a000000; its sum
+is 130. The group's total is 6,439. The prediction stated before any arm existed was 2,985,264 of 3,164,528, 94.335%, and
+what this cut built is Family A: the measured delta is 6,309, exactly A's sum, and the whole difference from the prediction
+is B's 130. The line between the families is drawn here rather than discovered later, and Family B is the next cut's.
+
+**2. My first group figure was wrong, and the assertion that caught it is now part of the measurement.** I first reported the
+group as 13,658 words. The masks were built by ORing the pinned bits into 0x1f200000, which does not carry bit 31, so the
+pinned bits were never in the mask: `add` and `adds` were the same query and each returned the whole population, and all eight
+carry encodings returned the same 130. A second script of mine then shadowed its own refused-word list with a table field's
+name, so one run printed 191 where another printed 382. Both were mine, not the object's. The rule that settles it is the one
+the families row already enforces, applied to a family: the sum over a family's encodings must equal the union of those
+encodings under the family mask, and no word may appear in two encodings. Under masks that pin sf, op and S, Family A
+partitions into 382, 10, 33, 1,067, 4,240, 4, 181 and 392, which sum to 6,309 and are disjoint, and Family B into 1, 45, 1, 8
+and 75, which sum to 130. The two families share no word. A figure that is a sum of per-combination counts is a figure that
+has already cost this record a reconciliation, and it would have cost this cut one.
+
+**3. The rows and the arm.** Eight rows, one per encoding, with sf, op and S pinned so the rows tile the family rather than
+overlap it. The arm reads the option field and the imm3 shift and applies the extension to Rm before shifting: UXTB, UXTH,
+UXTW, UXTX, SXTB, SXTH, SXTW and SXTX, with option 3 and option 7 refused at 32 bits where they have no form. The accepts table
+was re-probed at this tree, so the new rows' free fields - Rd, Rn, Rm, option and imm3 - are measured from the arms rather
+than assumed: 1,704 lines over 241 rows, from 1,616 over 233.
+
+**4. The finding: this family reads the stack pointer where the shifted form reads zero.** The pair row redded with 8 cases
+differing between the engines, one per new encoding, all of them from the sweep's register-31 cases. In add and subtract,
+extended register, Rn names the stack pointer when it is 31, Rd names the stack pointer when it is 31 and the instruction does
+not set the flags, and Rd is XZR when it does; only Rm is always a value, where 31 is zero. The shifted form next door reads 31
+as XZR in every position, and its neighbour is where that reading is right and this one is not. My arm had copied the shifted form's reads, so it translated a legal instruction into the wrong one -
+which is the failure mode entry 658 wrote `load_gpr` for, in the other direction. The arm now uses `load_base` for Rn and
+`store_base` for Rd, reads zero for Rm = 31, and the rows declare SP_SUPPORTED so the stack-pointer refusal admits the words
+instead of refusing them. The pair's 8 differed is 0, and the sweep agrees on 559 of its cases against 551 before the fix. What found this was not a
+reader of the manual: the sweep sets every register field a row declares to 31 and compares the two engines, so the one
+instruction whose three register positions mean three different things was covered by cases nobody wrote for it. That is
+the argument for the sweep in one line, and it is the reason this arm shipped wrong for an hour rather than for a week.
+
+**5. What it moved.** Measured at this tree: coverage 2,985,134 of 3,164,528, 94.331%, against 2,978,825 and 94.132% at 930 -
+a delta of 6,309, exactly Family A's sum. The pair enumerates 856 cases, 754 agreed, 96 refused, 6 both faulted, 0 differed;
+the unnamed refusals 96 measured and 96 declared; the stops row 96 cases with 0 regressed; the sweep fixture regenerated from
+the grown table at 246 forms and 559 cases, written by `--bootstrap` because the table moved, and idempotent. The family table
+and the unnamed-refusal list moved with the sweep's refused case, which is `case_165` now, and the b1a extend case that was
+refused is translated, so one line left the list.
+
+**What this entry does not establish.** That Family B will move what it claims: its 130 words are measured but not built,
+and the carry input is a different shape from anything in these eight arms. That the extension is right for every option at
+both widths: the sweep and the b1a corpus exercise what the object contains, and the object has no SXTW or UXTX word in this
+family, so those two options are covered by the arm's own decode and the table's probe rather than by a case. And that the group's other half is
+next: Family B is 130 words and eight encodings, measured but not built, and the 25,236 I first attributed to this family's
+32-bit halves was the same un-pinned mask that made the group figure wrong - the 32-bit halves are 1,492 of this family's
+6,309 and they are built here, because the eight encodings cover both widths and the measured delta is the whole family.
+
+**6. The diff, as files and line counts.** The diff is taken against 4450ad85011c7c65bdd7eaf6d2b30d2eb0704641, which is 930 on main and the commit this cut sits on: `crates/arm64/src/block.rs` 159 added, 0 deleted; `docs/DECISIONS.md` 86 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 2229 added, 1053 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 569 added, 545 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 283 added, 259 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-accepts-table.txt` 90 added, 2 deleted; `scripts/entry-prose-number-exceptions.txt` 34 added, 0 deleted; `scripts/arm64-refusal-families.txt` 1 added, 1 deleted; `scripts/arm64-refusal-unnamed.txt` 1 added, 2 deleted; `scripts/arm64-stops-baseline.txt` 9 added, 2 deleted. That is all 12 file(s).
+
+Executable tree: `c162c825a785efa5` over 1257 files, by the recipe at this commit.
+
+Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report; locally the code gate ran its whole row list with one failure, `scripts/row-thunk-throw.sh`, whose C++ throw probe dies on a segmentation fault on this host and does the same at 23fcf988, so that row is this host's and not this cut's.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 246
+b5c_cases 66
+crate_tests_linux 69
+drift_covered 2975091
+drift_net -5432
+drift_over 6573
+drift_under 12005
+form_covered 246
+form_forms 34
+object_covered 2985134
+object_percent 94.331
+object_rows 246
+object_words 3164528
+pair_agreed 754
+pair_differed 0
+pair_enumerated 856
+pair_faulted 6
+pair_floor 4
+pair_refused 96
+pair_unnamed 96
+pair_unnamed_declared 96
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2980523
+<!-- /entry-figures -->

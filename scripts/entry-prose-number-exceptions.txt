@@ -246,3 +246,37 @@
 930	185703	arithmetic: 3,164,528 - 2,978,825, the gap on the arm measure
 930	13678	the probe words this table was measured with, printed by the probe row
 930	19	the forms executed count the p0 histogram line carries, quoted in the fence section 3 adds for entry 923's successor declaration
+#
+# 931
+931	6309	the exact sum of Family A over this object, measured with the mask that pins sf, op and S
+931	130	the exact sum of Family B over this object, measured the same way
+931	6439	arithmetic: 6,309 + 130, the group's total
+931	13658	the first, wrong group figure this entry states and corrects: the sum of per-combination counts
+931	25236	the figure the entry corrects: the un-pinned mask's count for this family, which is not its 32-bit halves
+931	1492	the 32-bit halves of the extended-register family, from the pinned mask over this object
+931	382	Family A's first encoding, add at 64 bits with UXTX, in this object
+931	10	Family A's second encoding, adds at 64 bits
+931	33	Family A's third encoding, sub at 64 bits
+931	1067	Family A's fourth encoding, subs at 64 bits
+931	4240	Family A's fifth encoding, add at 32 bits
+931	181	Family A's seventh encoding, sub at 32 bits
+931	392	Family A's eighth encoding, subs at 32 bits
+931	1	Family B's first encoding, adc at 32 bits
+931	45	Family B's second encoding, adc at 64 bits
+931	75	Family B's fourth encoding, sbcs at 64 bits
+931	8	Family B's third encoding, sbc at 64 bits, and the number of cases the pair reported differing before the fix
+931	3	option 3, UXTX, which has no 32-bit form, and the count of encodings Family B has in this object
+931	7	option 7, SXTX, which has no 32-bit form, and the section the entry points at
+931	31	the register number this family reads as the stack pointer in Rn and Rd
+931	32	the width of the w forms, named in sections 3 and 6
+931	1704	the accepts table's line count at this tree, printed by the probe row
+931	1616	the accepts table's line count at 930, quoted for comparison
+931	241	the rows the table describes at this tree
+931	233	the rows the table described at 930
+931	191	a count one of my own measurement scripts printed while it shadowed its refused list, quoted in section 2
+931	551	the sweep's agreed cases before the stack-pointer fix, quoted in section 4
+931	559	the sweep's agreed cases after it
+931	2978825	930's coverage figure, printed by the coverage row at that tree and quoted for comparison
+931	2985264	arithmetic: 2,978,825 + 6,439, the prediction stated before the arm existed
+931	94.132	arithmetic: 2,978,825 / 3,164,528, the coverage share at 930
+931	94.335	arithmetic: 2,985,264 / 3,164,528, the predicted share

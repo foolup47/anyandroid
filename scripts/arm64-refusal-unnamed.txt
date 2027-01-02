@@ -14,7 +14,6 @@ b1a	case_dp1src_rev	0x306c	0xdac00c22
 b1a	case_dpimm_addsub	0x590	0x917ffc64
 b1a	case_dpimm_ccmp	0x2888	0xfa420000
 b1a	case_dpreg_arith	0x6a4	0x8a2200c7
-b1a	case_dpreg_extend	0x2870	0x8b220001
 b1a	case_dpreg_longmul	0x71c	0x9ba20023
 b1a	case_dpreg_muldiv	0x708	0x9ac20806
 b1a	case_fp32_round_scvtf_fbits	0x2140	0x1e02f120
@@ -105,4 +104,4 @@ b5j	case_mul_8b	0x8c	0x0e219c02
 b5j	case_mul_b	0x14	0x4e219c02
 b5j	case_mul_h	0x3c	0x4e619c02
 b5j	case_mul_s	0x64	0x4ea19c02
-sp-sweep	case_141	0x65f4	0x710003e0
+sp-sweep	case_165	0x7674	0x710003e0
