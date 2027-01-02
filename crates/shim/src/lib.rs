@@ -22,6 +22,10 @@ mod posixfile;
 mod pthread;
 mod sha256;
 mod stdio;
+// The DLL's export table aliases these functions, so a build that only sees this crate calls nothing and dead-code analysis
+// is not evidence about them - the same reason `posixfile` is marked (docs/DECISIONS.md entry 941).
+#[allow(dead_code)]
+mod trace_args;
 mod window;
 mod zstd_trace;
 

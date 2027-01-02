@@ -185,6 +185,16 @@ pub unsafe extern "sysv64" fn pthread_mutex_destroy(m: *mut c_void) -> i32 {
 
 /// `int pthread_mutex_lock(pthread_mutex_t *)`.
 pub unsafe extern "sysv64" fn pthread_mutex_lock(m: *mut c_void) -> i32 {
+    let rc = pthread_mutex_lock_inner(m);
+    crate::shim::trace_args::note(
+        "pthread_mutex_lock",
+        &format!("mutex {:#x} returned {rc}", m as usize),
+    );
+    rc
+}
+
+/// The body, so the export above can report what it returned without changing the lock itself.
+unsafe fn pthread_mutex_lock_inner(m: *mut c_void) -> i32 {
     if m.is_null() {
         return 22;
     }

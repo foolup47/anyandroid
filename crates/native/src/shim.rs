@@ -28,6 +28,7 @@ pub mod pthread;
 pub mod refuse;
 pub mod stdio;
 pub mod syscall;
+mod trace_args;
 pub mod trap;
 pub mod traps;
 pub mod variadic;

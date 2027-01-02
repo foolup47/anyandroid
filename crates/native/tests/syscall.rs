@@ -7,10 +7,10 @@ const CHILD: &str = "ANYANDROID_SYSCALL_REFUSAL_CHILD";
 
 #[test]
 fn gettid_answers_with_a_positive_id_that_is_stable_on_a_thread_and_differs_between_threads() {
-    let here = unsafe { syscall(SYS_GETTID) };
+    let here = unsafe { syscall(SYS_GETTID, 0, 0, 0) };
     assert!(here > 0, "the id for this thread was {here}");
-    assert_eq!(here, unsafe { syscall(SYS_GETTID) });
-    let there = std::thread::spawn(|| unsafe { syscall(SYS_GETTID) })
+    assert_eq!(here, unsafe { syscall(SYS_GETTID, 0, 0, 0) });
+    let there = std::thread::spawn(|| unsafe { syscall(SYS_GETTID, 0, 0, 0) })
         .join()
         .expect("the other thread");
     assert!(there > 0, "the id for the other thread was {there}");
@@ -22,7 +22,7 @@ fn gettid_answers_with_a_positive_id_that_is_stable_on_a_thread_and_differs_betw
 fn refused_number_child() {
     if let Ok(n) = std::env::var(CHILD) {
         let number: i64 = n.parse().expect("the number the parent chose");
-        let returned = unsafe { syscall(number) };
+        let returned = unsafe { syscall(number, 0, 0, 0) };
         // Reaching this line is the failure the parent looks for: a refusal that returned a value.
         println!("syscall({number}) returned {returned}");
         std::process::exit(0);

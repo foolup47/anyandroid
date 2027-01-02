@@ -41,7 +41,14 @@ fn host_thread_id() -> Option<i64> {
 /// `long syscall(long number, ...)`. The object calls it with the System V convention and passes the number in
 /// the first register; the arguments after it are ignored because 186 takes none.
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "sysv64" fn syscall(number: i64) -> i64 {
+pub unsafe extern "sysv64" fn syscall(number: i64, a: i64, b: i64, c: i64) -> i64 {
+    // The three arguments are read and printed even though the one number this shim answers takes none: the guest writes them
+    // in registers the convention already carries, so reading them changes nothing, and on the call that is not 186 they are
+    // the only thing that would name what the guest was asking the kernel for (docs/DECISIONS.md entry 941).
+    crate::shim::trace_args::note(
+        "syscall",
+        &format!("number {number} args {a:#x} {b:#x} {c:#x}"),
+    );
     if number == SYS_GETTID {
         if let Some(id) = host_thread_id() {
             return id;

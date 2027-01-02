@@ -485,7 +485,12 @@ fn describe_address(address: usize) -> Option<(String, usize, String, String)> {
 #[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
 pub unsafe extern "sysv64" fn pthread_mutex_lock(m: *mut Mutex) -> i32 {
-    pthread_mutex_lock_body(m)
+    let rc = pthread_mutex_lock_body(m);
+    crate::trace_args::note(
+        "pthread_mutex_lock",
+        &format!("mutex {:#x} returned {rc}", m as usize),
+    );
+    rc
 }
 
 /// `int pthread_mutex_lock(pthread_mutex_t *)`, the body the stub forwards to.
