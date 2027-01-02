@@ -247,6 +247,10 @@ jobs:
       # a time. A SIMD&FP word that executes instead of being refused fails this step.
       - name: The encoding space the ARM64 layer refuses, word by word
         run: bash scripts/ci-log.sh bash scripts/row-arm64-refusals.sh
+      # The SIMD half of the register-offset class, partitioned by the encoding's own fields: the form, size and option
+      # counts each reconciled against the whole, and a mutation that moves the size column (docs/DECISIONS.md entry 939).
+      - name: The ARM64 register-offset class, partitioned by its own fields
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-simd-offset-partition.sh
       # Scalar floating point, both widths (docs/DECISIONS.md entry 169), bit for bit against the oracle.
       - name: The ARM64 rung B4 scalar floating point, against the oracle
         run: bash scripts/ci-log.sh bash scripts/row-arm64-b4.sh

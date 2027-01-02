@@ -221,6 +221,14 @@ def figures():
     # was replaced, and the entry quotes both (docs/DECISIONS.md entry 747).
     measure(out, r'arm64 form census: (\d+) of (\d+) covered form\(s\) classified', ('form_forms', 'form_covered'), 'the form-census row', log, 'row-arm64-form-census.sh')
     measure(out, r'arm-row: (\d+) arm\(s\) observed', ('arm_arms',), 'the arm-row row', log, 'row-arm64-arm-row-reconciliation.sh')
+    # The SIMD half of the register-offset class, counted by the encoding's own fields: the class, the half, every form,
+    # every size, every option and the Q share, in the order the row prints them (docs/DECISIONS.md entry 939).
+    measure(out, r'simd-offset figures: ' + r' (\d+)' * 23,
+            ('simd_class', 'simd_total', 'simd_str_b', 'simd_ldr_b', 'simd_str_h', 'simd_ldr_h', 'simd_str_s', 'simd_ldr_s',
+             'simd_str_d', 'simd_ldr_d', 'simd_str_q', 'simd_ldr_q', 'simd_size_b', 'simd_size_h', 'simd_size_s',
+             'simd_size_d', 'simd_lsl_s0', 'simd_lsl_s1', 'simd_uxtw_s0', 'simd_uxtw_s1', 'simd_sxtw_s0', 'simd_sxtw_s1',
+             'simd_q'),
+            'the SIMD register-offset partition row', log, 'row-arm64-simd-offset-partition.sh')
     measure(out, r'object coverage: (\d+) word\(s\) of (\d+) covered, ([\d.]+)%, counted .*?(\d+) row\(s\)',
             ('object_covered', 'object_words', 'object_percent', 'object_rows'), 'the object-coverage row', log, 'row-arm64-object-coverage.sh')
     measure(out, r'(\d+) word\(s\) covered by the table, (\d+) accepted by the translator, (\d+) over-claimed, '

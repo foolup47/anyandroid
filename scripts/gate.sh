@@ -476,6 +476,7 @@ step bash scripts/row-arm64-b2.sh
 # the interpreter on its own, a SIMD&FP word that executes instead of being refused fails the row, and so does
 # a general-register pair that stops executing.
 step bash scripts/row-arm64-refusals.sh
+step bash scripts/row-arm64-simd-offset-partition.sh
 # Rung B4's first slice (docs/DECISIONS.md entry 169): scalar floating point in both widths, two sources at a
 # time, over a table of values a host's own arithmetic gets wrong, compared bit for bit against the oracle.
 step bash scripts/row-arm64-b4.sh
