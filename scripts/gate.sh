@@ -144,7 +144,10 @@ if [ "$count_only" != 1 ]; then
   # out, so a chunk can run under one version of the record and a bundle can carry another while every marker still names one
   # tree. A marker that names both is a marker a reader can check the record rows against (docs/DECISIONS.md entry 805).
   _record=$(sha256sum docs/DECISIONS.md 2>/dev/null | cut -c1-8)
-  printf 'pass: run %d starting chunk %s at tree %s record %s\n' "$_run" "${GATE_ROWS:-all}" "${_tree:-unknown}" "${_record:-unknown}" >> "$GATE_LOG"
+  _commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+  # The commit travels with the tree: a tree digest names the files, so two commits that differ only in the record share
+  # one, and the verifier ties a log to a bundle by sha rather than by tree alone (docs/DECISIONS.md entry 933).
+  printf 'pass: run %d starting chunk %s at tree %s commit %s record %s\n' "$_run" "${GATE_ROWS:-all}" "${_tree:-unknown}" "${_commit:-unknown}" "${_record:-unknown}" >> "$GATE_LOG"
 fi
 # Rows, not lines: the log now carries a marker line and every row header, so a line count moves whenever anything else
 # starts writing to it and a reader that reported it would be reporting the writer rather than the run (docs/DECISIONS.md

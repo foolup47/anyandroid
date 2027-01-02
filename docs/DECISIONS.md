@@ -45898,3 +45898,159 @@ pair_unnamed_joined 0
 translator_accepted 2980653
 <!-- /entry-figures -->
 
+## 933. The pair arm that ignored the index field, 46,481 words of load/store, and the third mask that counted a field the encoding uses.
+
+**1. The group, stated before it was built.** The load/store unsigned-offset class and the load/store pair class, taken
+together because the object's own code writes its frames through both. The unsigned-offset class is size in bits 31:30, V in
+bit 26, opc in bits 23:22 and imm12 at 21:10, mask 0xffc00000; the pair class is opc in 31:30, V in 26, the addressing mode
+in 24:23 and L in 22, the same mask. Measured over the words no row covered before this cut, the unsigned-offset class is
+18,446 occurrences over 7,338 distinct values and the pair class 28,035 over 5,888, and the two sets are disjoint: the group
+is 46,481 words. The prediction stated before the first arm existed was 2,985,264 -> 3,031,745 of 3,164,528, 95.804%; the
+measured delta is 46,481, exactly the group's figure, and the coverage row prints 3,031,745 and 95.804%. Counted as whole
+classes rather than as the uncovered remainder, the unsigned-offset class holds 764,428 occurrences over 83,017 distinct
+values and the pair class 156,922 over 19,007, each summing to its own union - the two figures
+`scripts/arm64-family-partition.py` now prints and the gate row holds.
+
+**2. The headline is an arm that has been on main since entry 672 and ignored the index field.** The pair arm translated
+`ldp`/`stp` with the offset added to the base and the base never written back, so every post-index and pre-index pair ran the
+access at the right address and left the base where it was: the guest's loop pointer never advanced and the pair wrote nothing
+back. Nothing caught it because no case asked: the fixture that judges this family carried unsigned-offset pairs only, and the
+pair row compares the two engines on the cases the corpus has. This cut's rows are one per addressing mode, 11 base names by
+post, off and pre, and the cases that ask now are `case_ldp_post` and `case_stp_pre` in b5c and `case_ldstpair` in b1a - the
+three that went from refused to translated in this cut's own log. The superseded arm is deleted rather than repaired, and the
+four rows it left behind that the new table shadows (`ldp_x`, `stp_x`, `ldp_q`, `stp_q`) are deleted with it.
+
+**3. Bit 24 is part of the index field, so my first pair figure was mask-limited.** The pair class's mode is bits 24:23, and
+the first mask I measured under was 0x3f000000, which pins bit 24 and leaves bit 23 free: it counted only the words whose bit
+24 was 1 and reported 10,450 where the class holds 28,035 in the encodings this cut repairs. That is the third time in three
+cuts a family figure was wrong for this reason - 931's 13,658 counted each word once per combination of sf, op and S, and
+932's 130 against 65 was a unit error of the same family - so the row now checks the thing that would have caught all four:
+`scripts/row-arm64-family-partition.sh` refuses a table in which any row claiming a word in either class does not carry the
+class's own mask, 0xffc00000. The pair rows themselves had the same defect in a second form: a row whose mask left the index free and whose value
+carried it admits no word under the literal comparison `word & mask == value`, so all 33 pair rows claimed a form and covered
+nothing. A row that admits no word passes every count while covering nothing, and only the crate tests saw it:
+`no_row_carries_a_bit_its_mask_leaves_free` and `every_row_sample_maps_to_its_own_row` redded on exactly those rows, and
+neither the coverage row nor the pair row nor the sweep could, because all three count what a row covers and none of them
+asks whether it covers anything. The repair pins the index in each row's mask and keeps the word its cases are built from
+in `PAIR_SAMPLES`, so a row's value is what its mask compares and its sample is what a case runs, with
+`every_pair_sample_matches_its_row` holding the two together and refusing a sample whose two destinations are the same
+register.
+
+**4. The interpreter was missing four instructions, and the sweep found all four.** LDPSW had no form in the engine at all;
+PRFM in an unsigned-offset encoding was refused; the whole SIMD&FP unsigned-offset arm did not exist; and inside the arm I
+wrote, the 128-bit form reverses opc, so `ldr q0, [sp]` (opc 11) was being stored and `str q0, [sp]` (opc 10) loaded. Each of
+these the sweep proved by running our engine against the oracle case by case: the pair row could not have seen any of them,
+because it only compares the two engines on cases the interpreter can run. That is the second cut in a row where the sweep's
+finding is about the interpreter rather than the translator - 932's carry form was the first - and the pair is worth naming as
+a pattern: the sweep is the only row that can see an instruction the engine refuses, and every cut that grows the table grows
+what it can see.
+
+**5. A fault names the width the guest asked for, and our runner did not map the last page.** Two cases disagreed only in the
+length of the fault they reported for the same instruction at the same address: the translated code faults with sixteen bytes
+for a 128-bit access and the interpreter with eight, because the interpreter moves a vector as two 8-byte halves. The
+interpreter now checks the whole access before either half moves and reports the width the encoding names. Underneath that was
+a second divergence: `scripts/arm64-oracle.py` maps the image rounded up to a page and the example runner mapped it exactly, so
+a case whose stack landed in the last page's tail - `str s0, [sp]` at 0xac120 in an image 0xac020 bytes long - stored in the
+oracle and faulted in ours. The runner pads to the page, which is what a real mapping does, and the comment says why the
+padding is in the runner rather than in `Machine`.
+
+**6. Sixteen rows this cut added duplicated rows the table already had.** The class was already partly covered by entries 925
+and 899, and I wrote a second row for each of those encodings under a `_uimm` name; a table read first-match then named one
+row for another's words. The sample test caught it and the duplicate rows are deleted, which took 44 duplicate cases out of the
+sweep fixture - cases for forms the corpus still carries once. The fixture is regenerated from the 291-row table at 291 forms
+and 698 cases, 700 case lines with the proof and fault cases, and it agrees with the oracle in both orders.
+
+**7. The rows and what they moved.** 291 rows and 291 arms, each of the 291 observed by the probe and named in `ARMS`; the form census counts 291 covered of 34 forms; the translator accepts 3,027,134 words and the drift row holds it to 3,021,702, a net of -5,432 with 6,573 over and 12,005 under; the crate tests on Linux are 70 and b5c carries 66 cases.  33 pair rows and 12 unsigned-offset rows over the 291-row table; the accepts table
+re-probed at this tree to 2,146 lines over 286 rows; the family partition carries the two new classes and the row-mask check;
+the pair row enumerates 995 cases, 888 agreed, 91 refused, 16 both faulted, 0 differed, and the unnamed-refusal list moved with
+the sweep's refused case, which is `case_189` at 0x88c0 because the corpus changed size. The interpreter gained LDPSW, PRFM as
+a no-op in this encoding, the SIMD&FP unsigned-offset arm and the whole-width fault.
+
+**9. Three rows the gate moved with the table.** `row-arm64-frontier.sh` redded because the object's start-up code now
+returns after seven blocks with no refusal: the load/store and pair forms this entry translated are what used to stop it, and
+the row only accepted a fault or a refusal line. It accepts a clean return with at least one block as a third shape, keeps the
+symbol-and-plus-offset requirement for the two stopping shapes, and still refuses a run of zero blocks, so a harness that
+reaches the end of the entry point is not read as a harness that failed. `row-arm64-p0-histogram.sh` named the word
+0xa9031d86 `stp_x` and the table now says `stp_x_off`, because the pair rows are one per addressing mode; the row names the
+mode. `row-arm64-arm-row-reconciliation.sh` found that my dedup deleted rows the builder still returned under their old names
+and that `ARMS` declared four pair names the arm no longer produces: `ARMS` now declares all 291 names, including PRFM, which
+the builder translated but returned from before naming itself, so the probe had never seen it.
+
+**9b. Two row defects the gate found, both in shared scripts.** `scripts/build-elf-guest.sh` probed a compiler by
+preprocessing an empty file, so a toolchain that accepted the flag without that target's libc headers passed the probe and
+then could not compile a guest that includes one - which is why three thunk rows were red here and green at 932. The probe now
+compiles a file including the headers the guests include, and the compiler is chosen by whether it can build the guest at all:
+`clang` on this host has no headers and `cc` does, so `cc` is chosen. The gate's own header named the tree but not the commit,
+and a tree digest names the files rather than the commit, so two commits differing only in the record share one; the header now
+prints the commit as well, so a log ties to a bundle by sha.
+
+**10. The Windows job now restores the APK cache.** `tls-census` reads the pinned APKs, and only the fixture job restored
+them: the Windows gate fetched them from f-droid on every run and failed at 932 when f-droid answered 502 and then 404, which
+is the sixth gate-windows failure at 932 and the only one that is neither the standing five nor the tree. The Windows job now
+carries the same job-level `ANYANDROID_FETCH_CACHE` and the same `actions/cache` step, under the same digest-derived key the
+fixture job writes, so the row's fetch is cached there too.
+
+The three lines this cut moves, declared from the entries that quote the old ones: the pair line and the histogram as
+rewrites with their counts left to the token, and the frontier as a replacement, because the row stopped printing one
+statement and prints another.
+
+```
+arm64 pair: unnamed refusals: 91 measured, 91 declared, 0 joined the count with no line, 0 declared and not measured
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 291 top10 3907 (94.600%)
+arm64 frontier: the start-up code returns with no refusal
+```
+
+**11. The ledger's third shape: a replacement.** The supersession file has carried two shapes - a count that moves
+(`@count`) and a rewrite that keeps its words - and neither can carry a line whose meaning changed. Entry 742's frontier line
+is that case: it says the run refused at 6 blocks, and this tree's run returns after 7 with no refusal. Word-smithing a
+stable sentence until it shares 40% of its tokens with the old one would dress a different statement up as a rewrite. So a
+declaration's new line may be written `replace:` and then the line, and the checker then asks of it everything a rewrite
+owes - the old line gone from the log, the new line in it, printed under the row the declaration names, and quoted by the
+successor entry - and asks nothing about shape. The mutation that proves the shape bites is a log where both lines are
+present: the declaration is refused as unnecessary, because a row printing both has replaced nothing. And a replacement
+that holds is applied, so the shape is not a way to refuse everything.
+
+**What this entry does not establish.** That the object's own words in these classes do what the object expects: they are
+counted by the coverage row, not executed, because no fixture in this tree runs the Luanti object itself. That a builder's gate
+log can judge every fence: a gate log holds the gate rows only, so the fences that quote a job step's output - entries 502,
+503, 504 and 915 - cannot be judged against it, which is why the verifier rebuilds the log the way `ci-log.sh` does. That the
+pair arm's write-back is right for the pre-index fault path: the sweep's cases enter at a mapped address, so a pre-index pair
+that faults mid-write is exercised by no case in this tree. That the page padding in the runner is the interpreter's model: it
+is the harness's, and `Machine` still refuses an address past the image, which is a difference between this tree and a real
+loader that no row measures.
+
+**8. The diff, as files and line counts.** The diff is taken against d59cf7225ed4c0c4ed43a16870d7d15de05ac2b8, which is 932 on main and the commit this cut sits on: `.github/workflows/native-loader.yml` 11 added, 0 deleted; `crates/arm64/examples/run.rs` 9 added, 1 deleted; `crates/arm64/src/block.rs` 475 added, 89 deleted; `crates/arm64/src/lib.rs` 93 added, 7 deleted; `docs/DECISIONS.md` 156 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 6070 added, 435 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 708 added, 593 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 235 added, 120 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-accepts-table.txt` 411 added, 41 deleted; `scripts/arm64-family-partition.py` 17 added, 0 deleted; `scripts/arm64-refusal-families.txt` 0 added, 5 deleted; `scripts/arm64-refusal-unnamed.txt` 1 added, 6 deleted; `scripts/arm64-sp-sweep-gen.py` 9 added, 0 deleted; `scripts/build-elf-guest.sh` 21 added, 2 deleted; `scripts/entry-block-supersessions.txt` 3 added, 0 deleted; `scripts/entry-blocks.py` 22 added, 0 deleted; `scripts/entry-prose-number-exceptions.txt` 42 added, 0 deleted; `scripts/gate.sh` 4 added, 1 deleted; `scripts/row-arm64-family-partition.sh` 43 added, 1 deleted; `scripts/row-arm64-frontier.sh` 19 added, 1 deleted; `scripts/row-arm64-p0-histogram.sh` 3 added, 3 deleted; `scripts/row-entry-block-supersessions.sh` 18 added, 0 deleted; `scripts/row-gate-markers.py` 4 added, 1 deleted. That is all 25 file(s).
+
+Executable tree: `dfa08471c6663e41` over 1259 files, by the recipe at this commit.
+
+Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report. Locally the code gate ran its whole row
+list at this tree in nine chunks: 247 rows, 5 skipped, 1 failed, and the failure is `row-thunk-throw.sh`, whose C++ throw
+probe dies on a segmentation fault on this host and does the same at 23fcf988, so it is this host's and not this cut's.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 291
+b5c_cases 66
+crate_tests_linux 70
+drift_covered 3021702
+drift_net -5432
+drift_over 6573
+drift_under 12005
+form_covered 291
+form_forms 34
+object_covered 3031745
+object_percent 95.804
+object_rows 291
+object_words 3164528
+pair_agreed 888
+pair_differed 0
+pair_enumerated 995
+pair_faulted 16
+pair_floor 4
+pair_refused 91
+pair_unnamed 91
+pair_unnamed_declared 91
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 3027134
+<!-- /entry-figures -->
+

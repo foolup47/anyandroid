@@ -402,15 +402,32 @@ impl Machine {
         out
     }
 
+    /// A 128-bit vector access is one access of sixteen bytes, and it is reported as one: the two 8-byte halves this
+    /// reads and writes are an implementation detail, and the translated code faults with the whole width, so a fault
+    /// that reported eight bytes made the two engines disagree about the length of the same access on the same
+    /// instruction (docs/DECISIONS.md entry 933). The bounds are therefore checked for sixteen before either half moves,
+    /// and a fault raised from the halves can no longer be reached for an access that starts in range.
     fn load_vector(&self, addr: u64, pc: u64) -> Result<u128, Trap> {
+        self.check_range(addr, 16, pc)?;
         let low = self.load(addr, 8, pc)?;
         let high = self.load(addr + 8, 8, pc)?;
         Ok((low as u128) | ((high as u128) << 64))
     }
 
     fn store_vector(&mut self, addr: u64, lane: u128, pc: u64) -> Result<(), Trap> {
+        self.check_range(addr, 16, pc)?;
         self.store(addr, 8, lane as u64, pc)?;
         self.store(addr + 8, 8, (lane >> 64) as u64, pc)
+    }
+
+    /// The bounds check a wide access makes once, so the fault it raises names the width the guest asked for rather
+    /// than the width of the half that happened to move first.
+    fn check_range(&self, addr: u64, len: usize, pc: u64) -> Result<(), Trap> {
+        let a = addr as usize;
+        if a.checked_add(len).is_none() || a + len > self.mem.borrow().len() {
+            return Err(Trap::Fault { pc, addr, len });
+        }
+        Ok(())
     }
 
     /// A double multiply, with underflow and inexact for a tiny result. The error of the product is exact from one
@@ -2084,6 +2101,55 @@ impl Machine {
                 self.load_store(size, opc, addr, rt, pc, insn)?;
             }
 
+            // Load/store, SIMD&FP, unsigned offset: size 111 V=1 01 opc imm12 Rn Rt. size picks b, h, s or d, and opc 11
+            // with size 00 is the 128-bit q form; opc 00 is a store and opc 01 a load, except that q reverses those two.
+            // The interpreter had no arm for this form at all, so every case the sweep generated for it trapped here while
+            // the oracle produced a line (docs/DECISIONS.md entry 933).
+            _ if insn & 0x3f00_0000 == 0x3d00_0000 => {
+                let size = insn >> 30 & 3;
+                let opc = insn >> 22 & 3;
+                let imm = ((insn >> 10) & 0xfff) as u64;
+                let rn = (insn >> 5) & 0x1f;
+                let rt = insn & 0x1f;
+                let (bytes, load): (u64, bool) = match (size, opc) {
+                    (0, 0) => (1, false),
+                    (1, 0) => (2, false),
+                    (2, 0) => (4, false),
+                    (3, 0) => (8, false),
+                    (0, 1) => (1, true),
+                    (1, 1) => (2, true),
+                    (2, 1) => (4, true),
+                    (3, 1) => (8, true),
+                    // The 128-bit form reverses the two: opc 11 is the load and opc 10 the store, which is the one place
+                    // in this arm where the opc bits do not carry the same meaning as they do at the narrower widths.
+                    (0, 3) => (16, true),
+                    (0, 2) => (16, false),
+                    _ => return Err(Trap::Unimplemented { pc, word: insn }),
+                };
+                let addr = self.base(rn).wrapping_add(imm.wrapping_mul(bytes));
+                // One access of the whole width: a fault on `str q0, [sp]` is a fault on sixteen bytes, which is what
+                // the translated code reports, and a byte-at-a-time loop would report one (docs/DECISIONS.md entry 933).
+                self.check_range(addr, bytes as usize, pc)?;
+                if load {
+                    let mut value: u128 = 0;
+                    for k in 0..bytes as usize {
+                        value |=
+                            (self.load(addr.wrapping_add(k as u64), 1, pc)? as u128) << (8 * k);
+                    }
+                    self.v[rt as usize] = value;
+                } else {
+                    let value = self.v[rt as usize];
+                    for k in 0..bytes as usize {
+                        self.store(
+                            addr.wrapping_add(k as u64),
+                            1,
+                            (value >> (8 * k)) as u64 & 0xff,
+                            pc,
+                        )?;
+                    }
+                }
+            }
+
             // Load/store, unscaled, pre-index and post-index: size 111 V=0 00 opc 0 imm9 kind Rn Rt
             _ if insn & 0x3f20_0000 == 0x3800_0000 => {
                 let size = insn >> 30 & 3;
@@ -2138,10 +2204,16 @@ impl Machine {
                 let rn = (insn >> 5) & 0x1f;
                 let rt = insn & 0x1f;
                 let size: u32 = match opc {
-                    0b00 => 2, // 32-bit
-                    0b10 => 3, // 64-bit
+                    0b00 => 2,         // 32-bit
+                    0b01 if load => 2, // LDPSW: two 32-bit words, each sign-extended into its register
+                    0b10 => 3,         // 64-bit
                     _ => return Err(Trap::Unimplemented { pc, word: insn }),
                 };
+                // LDPSW is the only pair form whose lanes are narrower than the registers they land in, and the sweep's
+                // first case for it trapped here: the interpreter had no form for it at all while the translator did, so
+                // the two engines disagreed and the pair row could not have seen it - the pair only compares cases the
+                // interpreter can run (docs/DECISIONS.md entry 933).
+                let signed = opc == 0b01;
                 let scale = 1u64 << size;
                 let offset = (imm7 as u64).wrapping_mul(scale);
                 let base = self.base(rn);
@@ -2153,8 +2225,13 @@ impl Machine {
                 if load {
                     let a = self.load(addr, scale as usize, pc)?;
                     let b = self.load(addr.wrapping_add(scale), scale as usize, pc)?;
-                    self.w(rt, a);
-                    self.w(rt2, b);
+                    if signed {
+                        self.w(rt, Self::sx(a, 32) as u64);
+                        self.w(rt2, Self::sx(b, 32) as u64);
+                    } else {
+                        self.w(rt, a);
+                        self.w(rt2, b);
+                    }
                 } else {
                     let a = self.r(rt);
                     let b = self.r(rt2);
@@ -2871,6 +2948,11 @@ impl Machine {
                 let rn = (insn >> 5) & 0x1f;
                 let rt = (insn & 0x1f) as usize;
                 let addr = self.base(rn).wrapping_add(imm9 as u64);
+                // One access of the whole width, so the fault names the width the guest asked for rather than the half
+                // that moved first: the translator faults with sixteen bytes for the q forms and this arm faulted with
+                // eight, and the pair row read that as two engines disagreeing about one instruction
+                // (docs/DECISIONS.md entry 933).
+                self.check_range(addr, width as usize, pc)?;
                 // The `s` width is 4 bytes and the loop below moves 8-byte words, so it ran zero times and this arm
                 // did nothing at all for `ldur s` and `stur s`: the load left the vector register as it was and the
                 // store wrote nothing, while the translator moved four bytes. It was invisible until a row existed for
@@ -3660,10 +3742,14 @@ impl Machine {
                 self.w(rt, v);
                 Ok(())
             }
+            0b10 if size == 3 => {
+                // PRFM in an unsigned-offset form: opc 10 with size 11 is a prefetch, which has no architectural result
+                // and does not fault, so nothing is read and nothing is written. The sweep's first case for the form
+                // trapped here while the oracle produced a line, the second instruction this cut found the interpreter
+                // missing rather than the translator mistranslating (docs/DECISIONS.md entry 933).
+                Ok(())
+            }
             0b10 => {
-                if size == 3 {
-                    return Err(Trap::Unimplemented { pc, word: insn });
-                }
                 let v = self.load(addr, len, pc)?;
                 self.w(rt, Self::sx(v, (len * 8) as u32) as u64);
                 Ok(())

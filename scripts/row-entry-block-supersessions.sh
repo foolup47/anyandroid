@@ -131,6 +131,24 @@ grep -q "the supersession is unnecessary" <<<"$out" \
   && echo "entry block supersessions: a supersession for a line the log prints is refused as unnecessary" \
   || fail "a supersession for a line the log prints was accepted: $out"
 
+# 3b. A replacement whose log still prints both lines is refused. This is the shape entry 933 added for a line whose
+# meaning changed rather than a line whose numbers moved: the row stopped printing one statement and prints another, so the
+# old line has to be gone. A declaration that marks a line as replaced while the log prints both has replaced nothing, and the
+# checker refuses it for the same reason it refuses a rewrite whose old line is still there (docs/DECISIONS.md entry 933).
+printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "$new_line" "replace:  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero" > "$work/replaced-present.txt"
+out=$(run "$work/replaced-present.txt" "$logic" 147) || true
+grep -q "the supersession is unnecessary" <<<"$out" \
+  && echo "entry block supersessions: a replacement whose old line is still in the log is refused as unnecessary" \
+  || fail "a replacement whose old line the log still prints was accepted: $out"
+
+# 3c. And a replacement that does hold is applied, so the shape is not a way to refuse everything: the old line is gone from
+# this log and the new one is under the row's own header, which is the same evidence a rewrite owes.
+printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "  | imports: 999, the shim provides 1, this row binds 0 to a trap each, 4 weak left at zero" "replace:$new_line" > "$work/replaced-ok.txt"
+out=$(run "$work/replaced-ok.txt" "$logic" 147) || true
+grep -q "are replacements" <<<"$out" \
+  && echo "entry block supersessions: a replacement whose old line is gone and whose new line the row prints is applied" \
+  || fail "a replacement that holds was refused: $out"
+
 # 4. A correction that is not in the log.
 printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "$old_line" "  | imports: 348, the shim provides 999, this row binds 0 to a trap each, 4 weak left at zero" > "$work/notinlog.txt"
 out=$(run "$work/notinlog.txt" "$logic" 147) || true

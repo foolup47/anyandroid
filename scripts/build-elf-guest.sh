@@ -13,9 +13,23 @@ src=$1
 obj=$2
 dest=$3
 
+# A compiler that answers --version is not a compiler that can build a guest: it has to reach the headers the guest includes,
+# and on this host clang has none while cc has them. So each candidate is asked to compile a file that includes the guests'
+# headers, with the flags it will actually be given, and the first one that can is chosen (docs/DECISIONS.md entry 933).
+probe_compiler() { # compiler
+  local cc=$1 flags
+  flags=$(target_flags "$cc")
+  # shellcheck disable=SC2086
+  printf '#include <stdio.h>\n#include <stdarg.h>\nint main(void){return 0;}\n' |
+    "$cc" $flags -x c -fsyntax-only - >/dev/null 2>&1
+}
+
 pick_compiler() {
   if [ -n "${ELF_GUEST_CC:-}" ]; then printf '%s' "$ELF_GUEST_CC"; return 0; fi
-  if command -v clang >/dev/null 2>&1; then printf 'clang'; return 0; fi
+  local candidate
+  for candidate in clang cc gcc; do
+    if command -v "$candidate" >/dev/null 2>&1 && probe_compiler "$candidate"; then printf '%s' "$candidate"; return 0; fi
+  done
   if command -v cc >/dev/null 2>&1; then printf 'cc'; return 0; fi
   return 1
 }
@@ -30,7 +44,12 @@ find_rust_lld() {
 }
 
 target_flags() {
-  if "$1" --target=x86_64-unknown-linux-gnu -E -x c /dev/null >/dev/null 2>&1; then
+  # The probe compiles a file that includes a header rather than preprocessing an empty one: a toolchain that accepts the
+  # flag without that target's libc headers passed the old probe and then could not compile anything that includes one,
+  # which is what made three thunk rows red on a host whose cross g++ has no headers. The headers it asks for are the ones
+  # the guests include, stdarg.h first among them (docs/DECISIONS.md entry 933).
+  if printf '#include <stdio.h>\n#include <stdarg.h>\nint main(void){return 0;}\n' |
+       "$1" --target=x86_64-unknown-linux-gnu -x c -fsyntax-only - >/dev/null 2>&1; then
     printf '%s' "--target=x86_64-unknown-linux-gnu"
   fi
 }

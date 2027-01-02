@@ -11,7 +11,10 @@ import os
 import re
 import sys
 
-MARKER = re.compile(r"^pass: run (\d+) starting chunk (\S+) at tree ([0-9a-f]{16}) record ([0-9a-f]{8})$")
+# The marker carries the commit as well as the tree since entry 933: a tree digest names the files, so two commits that
+# differ only in the record share one, and a log ties to a bundle by sha. A marker written before that change has no commit
+# field and is still read, so an older log is not rejected for being older.
+MARKER = re.compile(r"^pass: run (\d+) starting chunk (\S+) at tree ([0-9a-f]{16})(?: commit ([0-9a-f]{7,40}))? record ([0-9a-f]{8})$")
 SUMMARY = re.compile(r"^gate: chunk rows ")
 LOOSE = re.compile(r"^pass: run ")
 

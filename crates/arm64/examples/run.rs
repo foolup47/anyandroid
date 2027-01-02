@@ -85,9 +85,17 @@ fn main() -> ExitCode {
     /// unmapped memory. Without it the two disagreed - Unicorn at 0x2d88 and this runner at 0 - and no case noticed
     /// because none read SP (docs/DECISIONS.md entry 626).
     const STACK_POINTER: u64 = 0x1_0000_0000;
+    //// The image the cases run in, padded to a page like a real mapping. scripts/arm64-oracle.py maps
+    //// `(len(blob) + 0xFFF) & ~0xFFF` bytes, so an address in the last partial page is mapped there and was not here: the
+    //// sweep's `str s0, [sp]` case puts the stack at 0xac120 in an image 0xac020 bytes long, the oracle stored and this
+    //// runner faulted, and the two engines disagreed about a page rather than about the instruction (docs/DECISIONS.md
+    //// entry 933). Padding here rather than in `Machine` keeps the interpreter's own model exactly the image it is given.
+    let mut mapped = blob.clone();
+    mapped.resize((blob.len() + 0xFFF) & !0xFFF, 0);
+
     let mut failed = false;
     for (name, addr) in symbols.iter().filter(|(n, _)| n.starts_with("case_")) {
-        let mut m = Machine::new(blob.clone());
+        let mut m = Machine::new(mapped.clone());
         m.pc = *addr;
         m.x[..8].copy_from_slice(&inputs);
         m.x[30] = STOP;

@@ -213,9 +213,18 @@ def main(argv):
     if not forms:
         print("sp-sweep: the form table parsed to nothing", file=sys.stderr)
         return 1
+    # A pair row pins its index field in its mask, which leaves the register fields outside it; the word its cases are
+    # built from is the row's sample, kept apart from the value the mask compares (docs/DECISIONS.md entry 933).
+    samples = {}
+    if "pub const PAIR_SAMPLES" in source:
+        a = source.index("pub const PAIR_SAMPLES")
+        b = source.index("];", a)
+        samples = {n: int(w.replace("_", ""), 16) for n, w in
+                   re.findall(r'\("([a-z_0-9]+)",\s*(0x[0-9a-f_]+)\)', source[a:b])}
     cases = []
     for name, mask, value, fields in forms:
         mask, value = int(mask.replace("_", ""), 16), int(value.replace("_", ""), 16)
+        value = samples.get(name, value)
         declared = 0
         for bit, token in ((RD, "RD"), (RN, "RN"), (RM, "RM")):
             if token in [t.strip() for t in re.split(r"[|]", fields)]:

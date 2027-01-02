@@ -130,8 +130,8 @@ word_log="$work/word.log"
 if ! grep -q '^p0h word 0xa9031d86 interpreter executed$' "$word_log"; then
   fail "the interpreter does not execute 0xa9031d86, the word the pair's trap named; it says: $(grep 'interpreter' "$word_log" | head -1)"
 fi
-if ! grep -q '^p0h word 0xa9031d86 form stp_x$' "$word_log"; then
-  fail "0xa9031d86 is not named stp_x by the table; it says: $(grep ' form ' "$word_log" | head -1)"
+if ! grep -q '^p0h word 0xa9031d86 form stp_x_off$' "$word_log"; then
+  fail "0xa9031d86 is not named stp_x_off by the table; it says: $(grep ' form ' "$word_log" | head -1)"
 fi
 
 # The mnemonic beside every refused word, disassembled from the row's own words rather than transcribed. Entry 694's
@@ -173,7 +173,7 @@ refused_forms=$(sed -n 's/^p0h form [0-9]* \(.*\) refused$/\1/p' "$log" | tr '\n
 echo "arm64 p0 histogram: instructions $instructions translated $translated refused $refused blocks_run $block_executions distinct_blocks $distinct_blocks forms_executed $forms_executed of $forms_table top10 $top10 ($top10_percent%)"
 echo "arm64 p0 histogram: the translated path runs $path_translated instruction(s) inside a block and $path_fell_back as fallback(s)"
 echo "arm64 p0 histogram: refused forms in the executed stream: ${refused_forms:-none}; translated forms: ${executed_forms:-none}"
-echo "arm64 p0 histogram: the reference executes 0xa9031d86 as stp_x, which the translator translates, so the trap that named it is not the interpreter refusing the instruction"
+echo "arm64 p0 histogram: the reference executes 0xa9031d86 as stp_x_off, which the translator translates, so the trap that named it is not the interpreter refusing the instruction"
 
 if [ "$failures" -ne 0 ]; then
   echo "arm64 p0 histogram: verdict - $failures check(s) failed"

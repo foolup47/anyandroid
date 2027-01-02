@@ -47,7 +47,7 @@ else
   cat "$work/partition.txt"
   fail "a family in the table does not tile the object's words, so its figure is not a count"
 fi
-for family in extended_register carry; do
+for family in extended_register carry load_store_unsigned pair; do
   line=$(grep -E "^$family: mask " "$work/partition.txt" || true)
   if [ -z "$line" ]; then
     fail "$family printed no line, so its partition was not measured"
@@ -60,6 +60,48 @@ done
 # carries, which is the drift this row is for.
 if ! grep -qE '^extended_register: mask ff200000, 8 encoding\(s\), 6309 occurrence' "$work/partition.txt"; then
   fail "the extended-register family no longer reads 6,309 occurrences, and entry 931 quotes that figure"
+fi
+
+# The two families this cut measured, held to the figures entry 933 quotes. The load/store class is 764,428 occurrences over
+# 83,017 distinct values and the pair class 156,922 over 19,007, and each of them tiles its own encodings: the sum equals
+# the union, which is the check that says the figure is a count of words rather than of encodings times words.
+if ! grep -qE '^load_store_unsigned: mask ffc00000, 32 encoding\(s\), 764428 occurrence' "$work/partition.txt"; then
+  fail "the load/store unsigned-offset family no longer reads 764,428 occurrences, and entry 933 quotes that figure"
+fi
+if ! grep -qE '^pair: mask ffc00000, 64 encoding\(s\), 156922 occurrence' "$work/partition.txt"; then
+  fail "the pair family no longer reads 156,922 occurrences, and entry 933 quotes that figure"
+fi
+# Every row that claims a word in either family has the family's own mask. This is the check entry 933's third mask defect
+# asked for: the row's mask and the family's mask are the same question asked twice, and the cut that left bit 24 out of
+# the pair mask counted 10,450 words where the family holds 28,035 of them in the encodings it repairs.
+if ! python3 - "$work/row-masks.txt" <<'ROWMASK'
+import re, sys
+mask_family = 0xFFC0_0000
+values = set()
+for size in (0, 1, 2, 3):
+    for v in (0, 1):
+        for opc in (0, 1, 2, 3):
+            values.add(0x3900_0000 | (size << 30) | (v << 26) | (opc << 22))
+for opc in (0, 1, 2, 3):
+    for v in (0, 1):
+        for mode in (0, 1, 2, 3):
+            for l in (0, 1):
+                values.add(0x2800_0000 | (opc << 30) | (v << 26) | (mode << 23) | (l << 22))
+source = open("crates/arm64/src/block.rs", encoding="utf-8").read()
+i = source.index("pub const COVERED")
+j = source.index("];", i)
+bad = []
+for name, mask, value in re.findall(r'\(\s*"([a-z_0-9]+)",\s*(0x[0-9a-f_]+),\s*(0x[0-9a-f_]+),', source[i:j]):
+    m, w = int(mask.replace("_", ""), 16), int(value.replace("_", ""), 16)
+    if (w & mask_family) in values and m != mask_family:
+        bad.append("%s mask %08x" % (name, m))
+open(sys.argv[1], "w", encoding="utf-8").write("\n".join(bad))
+raise SystemExit(1 if bad else 0)
+ROWMASK
+then
+  fail "these rows claim a word in the load/store or pair family and do not carry the family's mask: $(tr '\n' ' ' < "$work/row-masks.txt")"
+else
+  echo "family partition: every row in the load/store and pair families carries the family mask ffc00000"
 fi
 
 # Two mutations, because the checker has two ways to fail and each has happened: a sum compared against a set of values

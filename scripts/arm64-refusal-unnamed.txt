@@ -18,15 +18,12 @@ b1a	case_dpreg_longmul	0x71c	0x9ba20023
 b1a	case_dpreg_muldiv	0x708	0x9ac20806
 b1a	case_fp32_round_scvtf_fbits	0x2140	0x1e02f120
 b1a	case_fp_movi	0x734	0x2f01e441
-b1a	case_fp_pair_d	0x2798	0x6d000520
 b1a	case_fp_regoffset	0x770	0x3ca25920
 b1a	case_fp_round_fcvt_int_fbits	0x219c	0x9e58f028
 b1a	case_fp_round_frint	0x2268	0x1e664020
 b1a	case_fp_round_scvtf_fbits	0x200c	0x9e42e120
 b1a	case_fp_round_ucvtf	0x1d70	0x9e630120
-b1a	case_fp_single_d	0x27ec	0xbd001125
 b1a	case_ldstimm_index	0x2730	0xf8008d20
-b1a	case_ldstpair	0x2774	0x29021524
 b1a	case_simd_ext	0x2414	0x4e183c81
 b1a	case_simd_permute	0xed4	0x4e023823
 b1a	case_simd_permute2	0xf74	0x4ec23823
@@ -63,8 +60,6 @@ b5c	case_fmov_imm_s	0x190	0x4f03f600
 b5c	case_fmov_imm_s_half	0x1a8	0x4f03f400
 b5c	case_fmov_imm_s_neg	0x1c0	0x4f07f600
 b5c	case_fmov_imm_s_two	0x1d8	0x4f00f400
-b5c	case_ldp_post	0xb8	0xacc10520
-b5c	case_stp_pre	0xe0	0xad810520
 b5d	case_cmeq_b	0x34	0x6e218c02
 b5d	case_shl_s	0xc0	0x4f235402
 b5d	case_smax_h	0x58	0x4e616402
@@ -104,4 +99,4 @@ b5j	case_mul_8b	0x8c	0x0e219c02
 b5j	case_mul_b	0x14	0x4e219c02
 b5j	case_mul_h	0x3c	0x4e619c02
 b5j	case_mul_s	0x64	0x4ea19c02
-sp-sweep	case_189	0x86f4	0x710003e0
+sp-sweep	case_189	0x88c0	0x710003e0

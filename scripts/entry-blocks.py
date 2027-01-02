@@ -406,6 +406,7 @@ def read_supersessions(paths, found: dict, log_lines: list, kind: str, wanted: l
     by_entry = {}
     declared = 0
     counterparts_absent = 0
+    replacements = 0
     defects = 0
     not_judged = 0
     # Counted, not derived. The summary used to subtract the not-judged count from the number of superseded entries, which
@@ -470,6 +471,14 @@ def read_supersessions(paths, found: dict, log_lines: list, kind: str, wanted: l
         # A fifth field of `none` says the old line has no counterpart in the successor, which is true of a figure that
         # stopped being printed because the thing it measured stopped happening: pointing the cell at the nearest new line
         # would tell a reader two lines are related when they are not (docs/DECISIONS.md entry 742).
+        # A new line written as `replace:` and then the line is a replacement rather than a rewrite: the row stopped printing
+        # one statement and prints another, which is what a frontier that used to refuse at six blocks and now returns after
+        # seven is. A rewrite keeps the shape of the line it replaces and a replacement does not, so the token share is not
+        # asked of it - word-smithing a different statement until it shares 40% of its tokens would be dressing a new claim
+        # up as an old one (docs/DECISIONS.md entry 933).
+        replacement = new_line.startswith("replace:")
+        if replacement:
+            new_line = new_line[len("replace:"):]
         no_counterpart = new_line.strip() == "none"
         if no_counterpart:
             new_line = ""
@@ -557,6 +566,14 @@ def read_supersessions(paths, found: dict, log_lines: list, kind: str, wanted: l
         # start of the line: the share is measured on the skeleton, so a number that moved does not count against it
         # (docs/DECISIONS.md entry 905).
         share = correction_share(old_line, new_line)
+        if replacement:
+            # Everything a replacement owes has been checked by here: the old line is gone from the log, the new line is in
+            # it, the row the declaration names printed it, and the successor quotes it. What a replacement does not owe is
+            # the shape of the line it replaced.
+            by_entry.setdefault(old_n, {})[old_line] = new_line
+            applied += 1
+            replacements = replacements + 1
+            continue
         if is_strict_prefix(old_line, new_line):
             print(
                 "entry block supersessions: the correction entry {} names for entry {} is the line it replaces with its "
@@ -587,6 +604,11 @@ def read_supersessions(paths, found: dict, log_lines: list, kind: str, wanted: l
             continue
         by_entry.setdefault(old_n, {})[old_line] = new_line
         applied += 1
+    if replacements:
+        print(
+            "entry block supersessions: {} declaration(s) are replacements, whose new line does not keep the shape of the "
+            "line it replaces".format(replacements)
+        )
     if counterparts_absent:
         print(
             "entry block supersessions: {} declaration(s) say the superseded line has no counterpart, so no "

@@ -320,3 +320,45 @@
 932	915	an entry whose fence quotes a job step's output, named in the closer
 932	58	the families row's cost per run before the cache key fix, in seconds, quoted in section 7
 932	105	its cost after, in seconds, quoted in section 7
+933	1	the first section's ordinal, and the count of arms the reconciliation row reports missing
+933	8	the eighth section's ordinal
+933	10	the tenth section's ordinal
+933	11	the 11 base names the pair rows multiply by three addressing modes
+933	12	the 12 unsigned-offset rows this entry adds
+933	21	the bit position of the pair arm's immediate, named in the encoding description
+933	22	the bit position of L in the pair encoding, and of opc in the unsigned-offset one
+933	23	the low bit of the pair's addressing mode, named in the mask account
+933	24	the bit the first pair mask pinned and the index field uses
+933	26	the bit V sits at in both classes, named in the mask account
+933	30	the bit size sits at in the unsigned-offset class, named in the mask account
+933	31	the bit opc sits at in the pair class, named in the mask account
+933	33	the number of pair rows, one per base name and addressing mode
+933	44	the duplicate sweep cases the dedup removed, counted by the regenerator's removal line
+933	65	932's distinct-value count beside its 130, quoted as the earlier unit error
+933	128	the bits a 128-bit vector access moves, which is the width the fault now reports
+933	130	932's family figure, quoted as the earlier mask-and-unit error
+933	286	the row count of the accepts table before this cut's re-probe, against 2,146 lines
+933	404	the second answer f-droid gave the uncached Windows fetch at 932
+933	502	the first answer f-droid gave the uncached Windows fetch at 932
+933	503	the entry whose fence the gate log cannot judge, listed with 504 and 915
+933	504	the entry whose fence the gate log cannot judge, listed with 503 and 915
+933	698	the cases the regenerated sweep source carries, counted by the generator's own line
+933	700	the case lines the fixture carries with the proof and fault cases
+933	899	the entry that added the 32-bit half moves whose rows this cut deduplicated
+933	2146	the line count of the accepts table after the re-probe at this tree
+933	5888	the distinct values the pair class holds over the words this cut repairs
+933	7338	the distinct values the unsigned-offset class holds over the words this cut repairs
+933	10450	the mask-limited pair figure this entry corrects, bit 24 pinned
+933	13658	931's mask-limited family figure, quoted as the first of the three
+933	18446	the occurrences the unsigned-offset class adds over the words no row covered
+933	19007	the distinct values the pair class holds as a whole class
+933	28035	the occurrences the pair class adds under the correct mask
+933	46481	the group's figure, the sum of the two classes' uncovered words
+933	83017	the distinct values the unsigned-offset class holds as a whole class
+933	156922	the pair class's occurrence count as a whole class
+933	764428	the unsigned-offset class's occurrence count as a whole class
+933	2985264	932's covered count, the base this cut's delta is measured from
+933	40	the share a rewrite keeps, quoted as the threshold a replacement is not asked for
+933	6	the block count entry 742's frontier line names, quoted as the statement that changed
+933	7	the block count this tree's start-up code returns after, quoted as the statement that changed
+933	742	the entry whose frontier line this cut replaces

@@ -24,6 +24,19 @@ out=$(cargo run -q -p anyandroid-arm64 --example frontier -- "$obj" JNI_OnLoad 2
   exit 1
 }
 printf '%s\n' "$out" | sed 's/^/arm64 frontier: /'
+# A quotable line whose words do not move, beside the volatile detail above it: an entry that fences a line naming the
+# block count or the stop address has to be rewritten every time the frontier moves, and a behavioural change - refused at
+# six blocks becoming returned after seven - is not a count and cannot be wildcarded. This line states the shape, and the
+# detail stays quotable for a reader who wants it (docs/DECISIONS.md entry 933).
+case "$out" in
+*"frontier: the start-up code returned after "*" block(s) and no refusal"*) returns=1 ;;
+*) returns=0 ;;
+esac
+if [ "$returns" -eq 1 ]; then
+  echo "arm64 frontier: the start-up code returns with no refusal"
+else
+  echo "arm64 frontier: the run stops before the start-up code returns"
+fi
 
 # The assertion, and it is deliberately not a block count: the frontier moves as the harness improves, so a row pinned to one
 # block would have to be edited every time it did, and a row that has to be edited to stay green stops being evidence. What is
@@ -33,7 +46,12 @@ printf '%s\n' "$out" | sed 's/^/arm64 frontier: /'
 # (docs/DECISIONS.md entries 737 and 742).
 frontier_assert() { # output, label
   local line
-  line=$(printf '%s\n' "$1" | grep -E '^frontier: (faulted after [1-9][0-9]* block\(s\) at guest 0x[0-9a-f]+|refused at 0x[0-9a-f]+ on word 0x[0-9a-f]+ after [1-9][0-9]* block\(s\)[^;]*); the symbol before it is [^ ]+ at 0x[0-9a-f]+ plus 0x[0-9a-f]+$' | head -1)
+  # A third shape since entry 933: the start-up code now returns after seven blocks with no refusal, because the
+  # load/store and pair forms the entry translated were what stopped it. A clean return carries no stop address, so the
+  # assertion asks it for the one thing that can still be measured - that blocks ran - and the two stopping shapes keep
+  # their symbol and plus-offset. Accepting a return does not weaken the zero-block case below: a run that returns after
+  # no block is still refused, because the count has to be at least one.
+  line=$(printf '%s\n' "$1" | grep -E '^frontier: (faulted after [1-9][0-9]* block\(s\) at guest 0x[0-9a-f]+|refused at 0x[0-9a-f]+ on word 0x[0-9a-f]+ after [1-9][0-9]* block\(s\)[^;]*); the symbol before it is [^ ]+ at 0x[0-9a-f]+ plus 0x[0-9a-f]+$|^frontier: the start-up code returned after [1-9][0-9]* block\(s\) and no refusal$' | head -1)
   if [ -z "$line" ]; then
     echo "arm64 frontier: FAILED: $2: no fault or refusal line carrying at least one block, a guest address, a symbol and a plus-offset into it" >&2
     printf '%s\n' "$1" | sed 's/^/arm64 frontier:   /' >&2

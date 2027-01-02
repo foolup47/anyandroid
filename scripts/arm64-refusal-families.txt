@@ -31,7 +31,6 @@ b1a	case_fp32_round_underflow_boundary	FP move
 b1a	case_fp_fpsr_div	FP arithmetic
 b1a	case_fp_fpsr_invalid	FP arithmetic
 b1a	case_fp_movi	move/immediate
-b1a	case_fp_pair_d	load/store pair
 b1a	case_fp_regoffset	load/store single
 b1a	case_fp_round	FP arithmetic
 b1a	case_fp_round_denorm	FP arithmetic
@@ -59,12 +58,10 @@ b1a	case_fp_round_sub	FP arithmetic
 b1a	case_fp_round_ucvtf	FP convert
 b1a	case_fp_round_underflow_boundary	FP arithmetic
 b1a	case_fp_round_zero	FP arithmetic
-b1a	case_fp_single_d	FP move
 b1a	case_fp_uf	FP arithmetic
 b1a	case_ldstimm_index	load/store single
 b1a	case_ldstimm_widths	load/store single
 b1a	case_ldstlit	load/store single
-b1a	case_ldstpair	load/store pair
 b1a	case_simd_ext	SIMD permute
 b1a	case_simd_permute	SIMD permute
 b1a	case_simd_permute2	SIMD permute
@@ -138,8 +135,6 @@ b5c	case_fmov_imm_s	FP move
 b5c	case_fmov_imm_s_half	FP move
 b5c	case_fmov_imm_s_neg	FP move
 b5c	case_fmov_imm_s_two	FP move
-b5c	case_ldp_post	load/store pair
-b5c	case_stp_pre	load/store pair
 b5d	case_cmeq_b	SIMD compare
 b5d	case_cmgt_s	SIMD compare
 b5d	case_shl_s	SIMD shift

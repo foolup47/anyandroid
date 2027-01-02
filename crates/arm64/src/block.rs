@@ -371,10 +371,47 @@ pub const ARMS: &[&str] = &[
     "fmul_fp",
     "fdiv_fp",
     "ldr_literal",
-    "ldp_x",
-    "stp_x",
-    "ldp_q",
-    "stp_q",
+    "ldp_x_post",
+    "ldp_v_d_off",
+    "ldp_v_d_post",
+    "ldp_v_d_pre",
+    "ldp_v_s_off",
+    "ldp_v_s_post",
+    "ldp_v_s_pre",
+    "ldp_w_off",
+    "ldp_w_post",
+    "ldp_w_pre",
+    "ldpsw_off",
+    "prfm_uimm",
+    "ldpsw_post",
+    "ldpsw_pre",
+    "ldr_v_b_uimm",
+    "ldr_v_h_uimm",
+    "ldr_v_s_uimm",
+    "ldrsw_uimm",
+    "stp_v_d_off",
+    "stp_v_d_post",
+    "stp_v_d_pre",
+    "stp_v_s_off",
+    "stp_v_s_post",
+    "stp_v_s_pre",
+    "stp_w_off",
+    "stp_w_post",
+    "stp_w_pre",
+    "str_v_b_uimm",
+    "str_v_h_uimm",
+    "str_v_s_uimm",
+    "ldp_x_off",
+    "ldp_x_pre",
+    "stp_x_post",
+    "stp_x_off",
+    "stp_x_pre",
+    "ldp_v_q_post",
+    "ldp_v_q_off",
+    "ldp_v_q_pre",
+    "stp_v_q_post",
+    "stp_v_q_off",
+    "stp_v_q_pre",
     "mrs_nzcv",
     "mrs_fpcr",
     "mrs_fpsr",
@@ -720,6 +757,53 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // wrong and the fields are declared here (docs/DECISIONS.md entry 669).
     ("ldr_q", 0xffc0_0000, 0x3dc0_0000, RD | RN | ZR_OK),
     ("ldr_d", 0xffc0_0000, 0xfd40_0000, RD | RN | ZR_OK),
+    // ldp/stp: opc 101 V 0 index L imm7 Rt2 Rn Rt, one row per opc, V, L and index form, so the rows tile the family
+    // and the no-allocate forms have none. The family is 28,035 occurrences over 5,888 distinct values; this cut takes the
+    // 24,328 of them that carry a writeback or an offset (docs/DECISIONS.md entry 933).
+    ("stp_w_post", 0xffc0_0000, 0x28800000, RD | RN | ZR_OK),
+    ("stp_w_off", 0xffc0_0000, 0x29000000, RD | RN | ZR_OK),
+    ("stp_w_pre", 0xffc0_0000, 0x29800000, RD | RN | ZR_OK),
+    ("ldp_w_post", 0xffc0_0000, 0x28c00000, RD | RN | ZR_OK),
+    ("ldp_w_off", 0xffc0_0000, 0x29400000, RD | RN | ZR_OK),
+    ("ldp_w_pre", 0xffc0_0000, 0x29c00000, RD | RN | ZR_OK),
+    ("ldpsw_post", 0xffc0_0000, 0x68c00000, RD | RN | ZR_OK),
+    ("ldpsw_off", 0xffc0_0000, 0x69400000, RD | RN | ZR_OK),
+    ("ldpsw_pre", 0xffc0_0000, 0x69c00000, RD | RN | ZR_OK),
+    ("stp_x_post", 0xffc0_0000, 0xa8800000, RD | RN | ZR_OK),
+    ("stp_x_off", 0xffc0_0000, 0xa9000000, RD | RN | ZR_OK),
+    ("stp_x_pre", 0xffc0_0000, 0xa9800000, RD | RN | ZR_OK),
+    ("ldp_x_post", 0xffc0_0000, 0xa8c00000, RD | RN | ZR_OK),
+    ("ldp_x_off", 0xffc0_0000, 0xa9400000, RD | RN | ZR_OK),
+    ("ldp_x_pre", 0xffc0_0000, 0xa9c00000, RD | RN | ZR_OK),
+    ("stp_v_s_post", 0xffc0_0000, 0x2c800000, RD | RN | ZR_OK),
+    ("stp_v_s_off", 0xffc0_0000, 0x2d000000, RD | RN | ZR_OK),
+    ("stp_v_s_pre", 0xffc0_0000, 0x2d800000, RD | RN | ZR_OK),
+    ("ldp_v_s_post", 0xffc0_0000, 0x2cc00000, RD | RN | ZR_OK),
+    ("ldp_v_s_off", 0xffc0_0000, 0x2d400000, RD | RN | ZR_OK),
+    ("ldp_v_s_pre", 0xffc0_0000, 0x2dc00000, RD | RN | ZR_OK),
+    ("stp_v_d_post", 0xffc0_0000, 0x6c800000, RD | RN | ZR_OK),
+    ("stp_v_d_off", 0xffc0_0000, 0x6d000000, RD | RN | ZR_OK),
+    ("stp_v_d_pre", 0xffc0_0000, 0x6d800000, RD | RN | ZR_OK),
+    ("ldp_v_d_post", 0xffc0_0000, 0x6cc00000, RD | RN | ZR_OK),
+    ("ldp_v_d_off", 0xffc0_0000, 0x6d400000, RD | RN | ZR_OK),
+    ("ldp_v_d_pre", 0xffc0_0000, 0x6dc00000, RD | RN | ZR_OK),
+    ("stp_v_q_post", 0xffc0_0000, 0xac800000, RD | RN | ZR_OK),
+    ("stp_v_q_off", 0xffc0_0000, 0xad000000, RD | RN | ZR_OK),
+    ("stp_v_q_pre", 0xffc0_0000, 0xad800000, RD | RN | ZR_OK),
+    ("ldp_v_q_post", 0xffc0_0000, 0xacc00000, RD | RN | ZR_OK),
+    ("ldp_v_q_off", 0xffc0_0000, 0xad400000, RD | RN | ZR_OK),
+    ("ldp_v_q_pre", 0xffc0_0000, 0xadc00000, RD | RN | ZR_OK),
+    // ldr/str (immediate, unsigned offset): size V 111 0 01 opc imm12 Rn Rt, one row per encoding, with size, V and opc
+    // pinned so the rows tile the family. The family's figure is a partition measured by scripts/arm64-family-partition.py -
+    // 18,446 occurrences over 7,338 distinct values in the Luanti object (docs/DECISIONS.md entry 933).
+    ("ldrsw_uimm", 0xffc0_0000, 0xb9800000, RD | RN | ZR_OK),
+    ("prfm_uimm", 0xffc0_0000, 0xf9800000, RD | RN | ZR_OK),
+    ("ldr_v_b_uimm", 0xffc0_0000, 0x3d400000, RD | RN | ZR_OK),
+    ("str_v_b_uimm", 0xffc0_0000, 0x3d000000, RD | RN | ZR_OK),
+    ("ldr_v_h_uimm", 0xffc0_0000, 0x7d400000, RD | RN | ZR_OK),
+    ("str_v_h_uimm", 0xffc0_0000, 0x7d000000, RD | RN | ZR_OK),
+    ("ldr_v_s_uimm", 0xffc0_0000, 0xbd400000, RD | RN | ZR_OK),
+    ("str_v_s_uimm", 0xffc0_0000, 0xbd000000, RD | RN | ZR_OK),
     ("str_q", 0xffc0_0000, 0x3d80_0000, RD | RN | ZR_OK),
     ("str_d", 0xffc0_0000, 0xfd00_0000, RD | RN | ZR_OK),
     ("fmov_d_from_x", 0xffff_fc00, 0x9e67_0000, RD | RN | ZR_OK),
@@ -740,10 +824,6 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("ldr_literal", 0x3b00_0000, 0x1800_0000, RD | ZR_OK),
     // The pair forms (docs/DECISIONS.md entry 672): `ldp`/`stp` unsigned offset, 64-bit integer and SIMD `q`. Rt2 is a
     // second register field at 14:10, and 31 is legal in both destination positions, so each declares RD | RN | ZR_OK.
-    ("ldp_x", 0xffc0_0000, 0xa940_0000, RD | RN | ZR_OK),
-    ("stp_x", 0xffc0_0000, 0xa900_0000, RD | RN | ZR_OK),
-    ("ldp_q", 0xffc0_0000, 0xad40_0000, RD | RN | ZR_OK),
-    ("stp_q", 0xffc0_0000, 0xad00_0000, RD | RN | ZR_OK),
     // The system-register family (docs/DECISIONS.md entry 673): `mrs` and `msr` for NZCV, FPCR, FPSR, TPIDR_EL0 and
     // TPIDRRO_EL0. Rt is a general register in every one, and 31 is legal there, so each declares RD | ZR_OK.
     ("mrs_nzcv", 0xffff_ffe0, 0xd53b_4200, RD | ZR_OK),
@@ -919,6 +999,47 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
         RD | RN | ZR_OK,
     ),
 ];
+/// The word a pair row's cases are built from, kept apart from the value the row's mask compares (docs/DECISIONS.md
+/// entry 933). A pair row's mask pins its index field (bits 24:23), because the three index forms are three forms and
+/// a row that left the field free covered nothing; the register fields the case needs (Rt, Rt2, Rn) are then outside
+/// the mask, and a sample word carrying them is what makes a case exercise a pair whose two destinations differ.
+/// The sample always equals the row's value once the mask is applied: `every_pair_sample_matches_its_row` holds the
+/// two tables against each other.
+pub const PAIR_SAMPLES: &[(&str, u32)] = &[
+    ("stp_w_post", 0x28800440),
+    ("stp_w_off", 0x29000440),
+    ("stp_w_pre", 0x29800440),
+    ("ldp_w_post", 0x28c00440),
+    ("ldp_w_off", 0x29400440),
+    ("ldp_w_pre", 0x29c00440),
+    ("ldpsw_post", 0x68c00440),
+    ("ldpsw_off", 0x69400440),
+    ("ldpsw_pre", 0x69c00440),
+    ("stp_x_post", 0xa8800440),
+    ("stp_x_off", 0xa9000440),
+    ("stp_x_pre", 0xa9800440),
+    ("ldp_x_post", 0xa8c00440),
+    ("ldp_x_off", 0xa9400440),
+    ("ldp_x_pre", 0xa9c00440),
+    ("stp_v_s_post", 0x2c800440),
+    ("stp_v_s_off", 0x2d000440),
+    ("stp_v_s_pre", 0x2d800440),
+    ("ldp_v_s_post", 0x2cc00440),
+    ("ldp_v_s_off", 0x2d400440),
+    ("ldp_v_s_pre", 0x2dc00440),
+    ("stp_v_d_post", 0x6c800440),
+    ("stp_v_d_off", 0x6d000440),
+    ("stp_v_d_pre", 0x6d800440),
+    ("ldp_v_d_post", 0x6cc00440),
+    ("ldp_v_d_off", 0x6d400440),
+    ("ldp_v_d_pre", 0x6dc00440),
+    ("stp_v_q_post", 0xac800440),
+    ("stp_v_q_off", 0xad000440),
+    ("stp_v_q_pre", 0xad800440),
+    ("ldp_v_q_post", 0xacc00440),
+    ("ldp_v_q_off", 0xad400440),
+    ("ldp_v_q_pre", 0xadc00440),
+];
 
 /// The forms the builder classified while it ran, as the builder named them.
 ///
@@ -989,6 +1110,17 @@ fn covered_form(word: u32) -> Option<(&'static str, u8)> {
         .iter()
         .find(|(_, mask, value, _)| word & mask == *value)
         .map(|(name, _, _, sp)| (*name, *sp))
+}
+
+/// The word a row's cases are built from: the row's own value, or the pair sample that carries the register fields the
+/// row's mask leaves free (docs/DECISIONS.md entry 933). A pair row pins its index field in the mask so that it admits a
+/// word at all, which leaves Rt, Rt2 and Rn outside the mask; the sample is the word that puts them back.
+pub fn sample_word(name: &str, value: u32) -> u32 {
+    PAIR_SAMPLES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, w)| *w)
+        .unwrap_or(value)
 }
 
 /// The one place the stack pointer is refused. Every arm reaches its decoder through `translate`, and `translate` calls this
@@ -3230,6 +3362,310 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
+    // ldp/stp: opc 101 V 0 index L imm7 Rt2 Rn Rt. One arm for the four index forms - no-allocate, post-index, signed
+    // offset and pre-index - because they differ only in whether Rn is written back and in which address is used, and one
+    // row per opc, V and L. The offset is the signed imm7 scaled by the access width (docs/DECISIONS.md entry 933).
+    let pair_form = word & 0xfe40_0000;
+    if [
+        0x2800_0000u32,
+        0x2840_0000,
+        0x2c00_0000,
+        0x2c40_0000,
+        0x6800_0000,
+        0x6840_0000,
+        0x6c00_0000,
+        0x6c40_0000,
+        0xa800_0000,
+        0xa840_0000,
+        0xac00_0000,
+        0xac40_0000,
+    ]
+    .contains(&pair_form)
+    {
+        let vector = word & 0x0400_0000 != 0;
+        let opc = word >> 30 & 3;
+        let index = word >> 23 & 3;
+        // The no-allocate forms (index 00, LDNP and STNP) have no row here and are refused here: the object holds none of
+        // them - its pair words are 10,450 at index 01, 139,144 at index 10 and 7,328 at index 11 - and the sweep's oracle
+        // dies with an unhandled CPU exception on the one such case a row that left the index free let the generator write,
+        // so a form this cut can neither measure nor prove is a form it does not take (docs/DECISIONS.md entry 933).
+        if index == 0 {
+            return Err(unsupported);
+        }
+        let load = word >> 22 & 1 == 1;
+        let rt = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let rt2 = (word >> 10) & 0x1f;
+        let (bytes, name): (u64, &'static str) = if vector {
+            match (opc, load) {
+                (0, false) => (4, "stp_v_s"),
+                (0, true) => (4, "ldp_v_s"),
+                (1, false) => (8, "stp_v_d"),
+                (1, true) => (8, "ldp_v_d"),
+                (2, false) => (16, "stp_v_q"),
+                (2, true) => (16, "ldp_v_q"),
+                _ => return Err(unsupported),
+            }
+        } else {
+            match (opc, load) {
+                (0, false) => (4, "stp_w"),
+                (0, true) => (4, "ldp_w"),
+                (1, true) => (4, "ldpsw"),
+                (2, false) => (8, "stp_x"),
+                (2, true) => (8, "ldp_x"),
+                _ => return Err(unsupported),
+            }
+        };
+        let scale = if vector {
+            opc + 2
+        } else if opc == 2 {
+            3
+        } else {
+            2
+        };
+        let full = match (name, index) {
+            ("stp_w", 1) => "stp_w_post",
+            ("stp_w", 2) => "stp_w_off",
+            ("stp_w", _) => "stp_w_pre",
+            ("ldp_w", 1) => "ldp_w_post",
+            ("ldp_w", 2) => "ldp_w_off",
+            ("ldp_w", _) => "ldp_w_pre",
+            ("ldpsw", 1) => "ldpsw_post",
+            ("ldpsw", 2) => "ldpsw_off",
+            ("ldpsw", _) => "ldpsw_pre",
+            ("stp_x", 1) => "stp_x_post",
+            ("stp_x", 2) => "stp_x_off",
+            ("stp_x", _) => "stp_x_pre",
+            ("ldp_x", 1) => "ldp_x_post",
+            ("ldp_x", 2) => "ldp_x_off",
+            ("ldp_x", _) => "ldp_x_pre",
+            ("stp_v_s", 1) => "stp_v_s_post",
+            ("stp_v_s", 2) => "stp_v_s_off",
+            ("stp_v_s", _) => "stp_v_s_pre",
+            ("ldp_v_s", 1) => "ldp_v_s_post",
+            ("ldp_v_s", 2) => "ldp_v_s_off",
+            ("ldp_v_s", _) => "ldp_v_s_pre",
+            ("stp_v_d", 1) => "stp_v_d_post",
+            ("stp_v_d", 2) => "stp_v_d_off",
+            ("stp_v_d", _) => "stp_v_d_pre",
+            ("ldp_v_d", 1) => "ldp_v_d_post",
+            ("ldp_v_d", 2) => "ldp_v_d_off",
+            ("ldp_v_d", _) => "ldp_v_d_pre",
+            ("stp_v_q", 1) => "stp_v_q_post",
+            ("stp_v_q", 2) => "stp_v_q_off",
+            ("stp_v_q", _) => "stp_v_q_pre",
+            ("ldp_v_q", 1) => "ldp_v_q_post",
+            ("ldp_v_q", 2) => "ldp_v_q_off",
+            _ => "ldp_v_q_pre",
+        };
+        a.name(full);
+        // The imm7 is signed and scaled: it is sign-extended before the shift, so a negative offset moves backwards.
+        let imm7 = ((word >> 15) & 0x7f) as i64;
+        let signed = (imm7 << 57) >> 57;
+        let offset = signed * (1i64 << scale);
+        load_base(a, rn);
+        // Post-index is the one form whose access address is the base itself: the offset is the writeback's, not the
+        // access's. Applying it to both read the pair 32 bytes past where the interpreter read it, which is what
+        // case_ldp_post showed (docs/DECISIONS.md entry 933).
+        if offset != 0 && index != 1 {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, offset as u64);
+            emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        if index == 3 {
+            // pre-index: the address carries the offset and Rn takes it before the access.
+            store_base(a, rn, Reg::RAX);
+        }
+        guest_address(a, pc, bytes * 2);
+        if vector {
+            for (slot, reg) in [(0i32, rt), (1, rt2)] {
+                let at = CTX_V + (reg as i32) * 16;
+                if load {
+                    match bytes {
+                        4 => emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, slot * 4),
+                        8 => emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, slot * 8),
+                        _ => emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, slot * 16),
+                    }
+                    emit::store(&mut a.bytes, Reg::RSI, at, Reg::RCX);
+                    if bytes == 16 {
+                        emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, slot * 16 + 8);
+                    } else {
+                        emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+                    }
+                    emit::store(&mut a.bytes, Reg::RSI, at + 8, Reg::RCX);
+                } else {
+                    emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, at);
+                    match bytes {
+                        4 => emit::store32(&mut a.bytes, Reg::RAX, slot * 4, Reg::RCX),
+                        8 => emit::store(&mut a.bytes, Reg::RAX, slot * 8, Reg::RCX),
+                        _ => {
+                            emit::store(&mut a.bytes, Reg::RAX, slot * 16, Reg::RCX);
+                            emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, at + 8);
+                            emit::store(&mut a.bytes, Reg::RAX, slot * 16 + 8, Reg::RCX);
+                        }
+                    }
+                }
+            }
+        } else if load {
+            for (slot, reg) in [(0i32, rt), (1, rt2)] {
+                match bytes {
+                    4 => emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, slot * 4),
+                    _ => emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, slot * 8),
+                }
+                if name == "ldpsw" {
+                    emit::movsxd(&mut a.bytes, Reg::RCX, Reg::RCX);
+                }
+                st_x(a, reg, Reg::RCX);
+            }
+        } else {
+            for (slot, reg) in [(0i32, rt), (1, rt2)] {
+                ld_x(a, Reg::RCX, reg);
+                match bytes {
+                    4 => emit::store32(&mut a.bytes, Reg::RAX, slot * 4, Reg::RCX),
+                    _ => emit::store(&mut a.bytes, Reg::RAX, slot * 8, Reg::RCX),
+                }
+            }
+            log_store(a, Reg::RAX, (bytes * 2) as usize);
+        }
+        if index == 1 {
+            // post-index: Rn takes the offset after the access. The base is read again rather than kept in a register,
+            // because `guest_address` uses rdx and rcx and the saved copy was being destroyed by the bounds check before
+            // the writeback read it - which is what made every post-index pair write back zero (docs/DECISIONS.md entry 933).
+            load_base(a, rn);
+            if offset != 0 {
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, offset as u64);
+                emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            }
+            store_base(a, rn, Reg::RAX);
+        }
+        return Ok(Flow::Next);
+    }
+
+    // ldr/str (immediate, unsigned offset): size V 111 0 01 opc imm12 Rn Rt, the integer form and the SIMD&FP one. The
+    // offset is the imm12 scaled by the access width, so the address is Rn + imm12 << log2(bytes) and no register is read for
+    // it - which is why this is its own family rather than a variant of the register-offset one next door (docs/DECISIONS.md
+    // entry 933).
+    if matches!(word & 0x3f00_0000, 0x3900_0000 | 0x3d00_0000) {
+        let vector = word & 0x0400_0000 != 0;
+        let size = word >> 30 & 3;
+        let opc = word >> 22 & 3;
+        let imm = ((word >> 10) & 0xfff) as u64;
+        let rt = word & 0x1f;
+        let (bytes, load, name): (u64, bool, &'static str) = if vector {
+            match (size, opc) {
+                (0, 0) => (1, false, "str_v_b_uimm"),
+                (1, 0) => (2, false, "str_v_h_uimm"),
+                (2, 0) => (4, false, "str_v_s_uimm"),
+                (3, 0) => (8, false, "str_d"),
+                // Q is size 00 with opc 11 for a load and opc 10 for a store, which is the reverse of the four widths
+                // above and the reason the first version of this arm translated every `ldr q` as a 16-byte store: the
+                // pair row redded on case_fp_unaligned_q and case_simd_sat with the loaded data reading as zero
+                // (docs/DECISIONS.md entry 933).
+                (0, 3) => (16, true, "ldr_q"),
+                (0, 1) => (1, true, "ldr_v_b_uimm"),
+                (1, 1) => (2, true, "ldr_v_h_uimm"),
+                (2, 1) => (4, true, "ldr_v_s_uimm"),
+                (3, 1) => (8, true, "ldr_d"),
+                (0, 2) => (16, false, "str_q"),
+                _ => return Err(unsupported),
+            }
+        } else {
+            match (opc, size) {
+                (0, 0) => (1, false, "strb_uimm"),
+                (0, 1) => (2, false, "strh_uimm"),
+                (0, 2) => (4, false, "str_w_uimm"),
+                (0, 3) => (8, false, "str_x_uimm"),
+                (1, 0) => (1, true, "ldrb_uimm"),
+                (1, 1) => (2, true, "ldrh_uimm"),
+                (1, 2) => (4, true, "ldr_w_uimm"),
+                (1, 3) => (8, true, "ldr_x_uimm"),
+                (2, 2) => (4, true, "ldrsw_uimm"),
+                // PRFM: opc 10 with size 11, a hint with no architectural result, which the literal-load arm already
+                // translates as nothing at all (docs/DECISIONS.md entry 933).
+                (2, 3) => (0, false, "prfm_uimm"),
+                _ => return Err(unsupported),
+            }
+        };
+        // The name is recorded before the zero-width form returns: PRFM moves no bytes, so there is nothing to translate,
+        // but an arm that returns without naming itself is an arm the reconciliation row reports as never observed and the
+        // probe never exercises (docs/DECISIONS.md entry 933).
+        a.name(name);
+        if bytes == 0 {
+            return Ok(Flow::Next);
+        }
+        // Rn = 31 is the stack pointer in this form, and Rt = 31 is XZR for the integer form and the zero register for the
+        // vector one, which `load_base` and `st_x` already read the way the architecture says.
+        load_base(a, rn);
+        if imm != 0 {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, imm * bytes);
+            emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        guest_address(a, pc, bytes);
+        if vector {
+            if load {
+                match bytes {
+                    1 => emit::load8(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    2 => emit::load16(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    4 => emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    _ => emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                }
+                emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RCX);
+                if bytes > 8 {
+                    emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 8);
+                } else {
+                    emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+                }
+                emit::store(
+                    &mut a.bytes,
+                    Reg::RSI,
+                    CTX_V + (rt as i32) * 16 + 8,
+                    Reg::RCX,
+                );
+            } else {
+                emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rt as i32) * 16);
+                match bytes {
+                    1 => emit::store8(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                    2 => emit::store16(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                    4 => emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                    8 => emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                    _ => {
+                        emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+                        emit::load(
+                            &mut a.bytes,
+                            Reg::RCX,
+                            Reg::RSI,
+                            CTX_V + (rt as i32) * 16 + 8,
+                        );
+                        emit::store(&mut a.bytes, Reg::RAX, 8, Reg::RCX);
+                    }
+                }
+                log_store(a, Reg::RAX, bytes as usize);
+            }
+            return Ok(Flow::Next);
+        }
+        if load {
+            match bytes {
+                1 => emit::load8(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                2 => emit::load16(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                4 => emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                _ => emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+            }
+            if name == "ldrsw_uimm" {
+                emit::movsxd(&mut a.bytes, Reg::RCX, Reg::RCX);
+            }
+            st_x(a, rt, Reg::RCX);
+        } else {
+            ld_x(a, Reg::RCX, rt);
+            match bytes {
+                1 => emit::store8(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                2 => emit::store16(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                4 => emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                _ => emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+            }
+            log_store(a, Reg::RAX, bytes as usize);
+        }
+        return Ok(Flow::Next);
+    }
+
     // The vector loads and stores, LDR/STR (immediate, SIMD&FP) with an unsigned offset, and `fmov` between a GPR and the
     // low half of a vector (docs/DECISIONS.md entry 668). There is no x86 vector register in this path: a 16-byte access
     // is two 8-byte moves through rax, rcx and rdx, because the context's vector file is plain memory and two moves are
@@ -3934,86 +4370,6 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let rn = (word >> 5) & 0x1f;
         emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rn as i32) * 16);
         st_x(a, rd, Reg::RCX);
-        return Ok(Flow::Next);
-    }
-
-    // Load and store pair, unsigned offset (docs/DECISIONS.md entry 672): `ldp`/`stp` in the 64-bit integer form and the
-    // SIMD `q` form. The immediate is 7 bits scaled by 8 or 16, and the pair is two accesses at +0 and +8 (or +16). The
-    // integer form writes through st_x/ld_x so a destination of 31 discards, and the SIMD form writes CTX_V + 16*i.
-    if word & 0xffc0_0000 == 0xa940_0000
-        || word & 0xffc0_0000 == 0xa900_0000
-        || word & 0xffc0_0000 == 0xad40_0000
-        || word & 0xffc0_0000 == 0xad00_0000
-    {
-        let load = word & 0xffc0_0000 == 0xa940_0000 || word & 0xffc0_0000 == 0xad40_0000;
-        let simd = word & 0xffc0_0000 == 0xad40_0000 || word & 0xffc0_0000 == 0xad00_0000;
-        a.name(match (load, simd) {
-            (true, false) => "ldp_x",
-            (false, false) => "stp_x",
-            (true, true) => "ldp_q",
-            _ => "stp_q",
-        });
-        let rt = word & 0x1f;
-        let rt2 = (word >> 10) & 0x1f;
-        let rn = (word >> 5) & 0x1f;
-        let imm = ((word >> 15) & 0x7f) as i64 * if simd { 16 } else { 8 };
-        load_base(a, rn);
-        if imm != 0 {
-            emit::mov_imm64(&mut a.bytes, Reg::RCX, imm as u64);
-            emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
-        }
-        guest_address(a, pc, if simd { 16 } else { 8 });
-        if load {
-            emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
-            emit::load(&mut a.bytes, Reg::RDX, Reg::RAX, 8);
-            if simd {
-                emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RCX);
-                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 16);
-                emit::store(
-                    &mut a.bytes,
-                    Reg::RSI,
-                    CTX_V + (rt as i32) * 16 + 8,
-                    Reg::RDX,
-                );
-                emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt2 as i32) * 16, Reg::RCX);
-                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 24);
-                emit::store(
-                    &mut a.bytes,
-                    Reg::RSI,
-                    CTX_V + (rt2 as i32) * 16 + 8,
-                    Reg::RCX,
-                );
-            } else {
-                st_x(a, rt, Reg::RCX);
-                st_x(a, rt2, Reg::RDX);
-            }
-        } else if simd {
-            emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rt as i32) * 16);
-            emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
-            emit::load(
-                &mut a.bytes,
-                Reg::RCX,
-                Reg::RSI,
-                CTX_V + (rt as i32) * 16 + 8,
-            );
-            emit::store(&mut a.bytes, Reg::RAX, 8, Reg::RCX);
-            emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rt2 as i32) * 16);
-            emit::store(&mut a.bytes, Reg::RAX, 16, Reg::RCX);
-            emit::load(
-                &mut a.bytes,
-                Reg::RCX,
-                Reg::RSI,
-                CTX_V + (rt2 as i32) * 16 + 8,
-            );
-            emit::store(&mut a.bytes, Reg::RAX, 24, Reg::RCX);
-            log_store(a, Reg::RAX, 32);
-        } else {
-            ld_x(a, Reg::RCX, rt);
-            ld_x(a, Reg::RDX, rt2);
-            emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
-            emit::store(&mut a.bytes, Reg::RAX, 8, Reg::RDX);
-            log_store(a, Reg::RAX, 16);
-        }
         return Ok(Flow::Next);
     }
 
@@ -7499,7 +7855,7 @@ mod tests {
     #[test]
     fn every_row_sample_maps_to_its_own_row() {
         for (name, mask, value, _) in COVERED {
-            let word = *value;
+            let word = sample_word(name, *value);
             let _ = mask;
             match covered_form(word) {
                 Some((got, _)) => assert_eq!(
@@ -7508,6 +7864,33 @@ mod tests {
                 ),
                 None => panic!("0x{word:08x} is `{name}`'s own sample and no row matches it"),
             }
+        }
+    }
+
+    /// Every pair sample is a word its own row admits, and its two destinations differ: a sample whose Rt and Rt2 are
+    /// both zero builds a pair that writes the same register twice, so the case would pass whether or not the arm wrote
+    /// the second one (docs/DECISIONS.md entry 933).
+    #[test]
+    fn every_pair_sample_matches_its_row() {
+        assert!(
+            !PAIR_SAMPLES.is_empty(),
+            "the pair samples parsed to nothing"
+        );
+        for (name, sample) in PAIR_SAMPLES {
+            let (_, mask, value, _) =
+                *COVERED.iter().find(|(n, ..)| n == name).unwrap_or_else(|| {
+                    panic!("PAIR_SAMPLES names `{name}` and COVERED has no such row")
+                });
+            assert_eq!(
+                sample & mask, value,
+                "`{name}`'s sample 0x{sample:08x} is not the row's own value 0x{value:08x} under its mask"
+            );
+            let rt = sample & 0x1f;
+            let rt2 = (sample >> 10) & 0x1f;
+            assert_ne!(
+                rt, rt2,
+                "`{name}`'s sample 0x{sample:08x} writes the same register twice"
+            );
         }
     }
 
@@ -7521,6 +7904,9 @@ mod tests {
     /// the invariant, so a new row cannot join it unnoticed and a repaired row cannot stay in it.
     #[test]
     fn no_row_carries_a_bit_its_mask_leaves_free() {
+        // Entry 933 repaired all 33 pair rows by pinning the index field in each row's mask, so a row's value
+        // carries no bit its mask leaves free and the list is empty. The register fields those rows pin their
+        // samples with live in PAIR_SAMPLES instead, which is where a case word comes from now.
         const VALUE_OUTSIDE_MASK: &[&str] = &[];
         let mut violating: Vec<&str> = Vec::new();
         for (name, mask, value, _) in COVERED {

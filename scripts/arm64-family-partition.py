@@ -27,6 +27,23 @@ FAMILIES = {
         0xFFE0_0000,
         [0x1A00_0000 | (sf << 31) | (op << 30) | (s << 29) for sf in (0, 1) for op in (0, 1) for s in (0, 1)],
     ),
+    # The load/store unsigned-offset class (entry 933): size in bits 31:30, V in bit 26, opc in bits 23:22. Every one of
+    # the four fields is in the mask, because each of them picks a different encoding and a mask that left one free would
+    # count a word once per value of that field - which is how 931's 13,658 and this family's own first figure at
+    # 0x3F00_0000, which pins bit 24 and so counted only the words whose bit 24 was 1, were both wrong.
+    "load_store_unsigned": (
+        0xFFC0_0000,
+        [0x3900_0000 | (size << 30) | (v << 26) | (opc << 22)
+         for size in (0, 1, 2, 3) for v in (0, 1) for opc in (0, 1, 2, 3)],
+    ),
+    # The load/store pair class (entry 933): opc in bits 31:30, V in bit 26, the addressing mode in bits 24:23 and L in
+    # bit 22. The index field is the mode, so a row that left it free would claim all four modes and count a word once
+    # per mode - the defect this cut repaired in the table and the reason the family's mask carries it.
+    "pair": (
+        0xFFC0_0000,
+        [0x2800_0000 | (opc << 30) | (v << 26) | (mode << 23) | (l << 22)
+         for opc in (0, 1, 2, 3) for v in (0, 1) for mode in (0, 1, 2, 3) for l in (0, 1)],
+    ),
 }
 
 
