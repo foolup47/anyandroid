@@ -125,9 +125,9 @@ trace_rc=0
 # run would have printed the same 4-of-6 with no relocation line anywhere (docs/DECISIONS.md entry 762).
 trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_TRACE_RELOC=1 ANYANDROID_FAULT_LOG="$work/fault.log" ANYANDROID_TRACE_CALLS=1 ANYANDROID_TRACE_CALL_ARGS=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
 # DIAGNOSTIC, never merged (branch diag/calltrace-pe): print what the export-call trace said, including when it said nothing.
-call_trace_lines=$(printf '%s\n' "$trace" | grep '^call trace: ' || true)
+call_trace_lines=$(printf '%s\n' "$trace" | grep -e '^call trace: ' -e '^call args: ' || true)
 if [ -n "$call_trace_lines" ]; then
-  echo "p0 control stops: the export-call trace printed $(printf '%s\n' "$call_trace_lines" | grep -c .) line(s), and they are:"
+  echo "p0 control stops: the export-call and argument trace printed $(printf '%s\n' "$call_trace_lines" | grep -c .) line(s), and they are:"
   printf '%s\n' "$call_trace_lines" | sed 's/^/p0 control stops:   /'
 else
   echo "p0 control stops: the export-call trace printed no line at all on this run"
