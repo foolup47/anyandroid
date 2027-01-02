@@ -282,7 +282,14 @@ def main():
         return 1
     committed = re.search(re.escape(BEGIN) + r'.*?' + re.escape(END), entry, re.S)
     if not committed:
+        # A bootstrap run is not a pass and this row still fails. What it does not have to be is a run that teaches only
+        # that the block is missing: the numbers it would accept are in this log already, so it prints them, and the amend
+        # that pastes them is a change to docs alone - the executable tree stays where the log measured it. Without that, a
+        # cut whose first run is this row's failure needs a second run to learn the same figures, and in CI a failing step
+        # here also hides every step behind it (docs/DECISIONS.md entry 940).
         print('entry-figures: FAILED: entry %s carries no figures block' % number)
+        print('entry-figures: the block this log would accept, pasted into entry %s before its Executable tree line:' % number)
+        print(block(fresh))
         return 1
     stated = {}
     for line in committed.group(0).split('\n')[1:-1]:
