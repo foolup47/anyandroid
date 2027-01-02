@@ -334,6 +334,10 @@ pub const ARMS: &[&str] = &[
     "bit_8b",
     "bif_v",
     "bif_8b",
+    "prfm_reg",
+    "ldst_reg_int_lsl",
+    "ldst_reg_int_uxtw",
+    "ldst_reg_int_sxtw",
     "ldr_reg_lsl",
     "ldr_reg_lsl_s",
     "ldr_reg_uxtw",
@@ -758,6 +762,31 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("str_reg_x_lsl", 0xffe0_fc00, 0xf820_6800, RD | RN | ZR_OK),
     ("str_reg_x_lsl_s", 0xffe0_fc00, 0xf820_7800, RD | RN | ZR_OK),
     ("str_reg_x_uxtw", 0xffe0_fc00, 0xf820_4800, RD | RN | ZR_OK),
+    (
+        "str_reg_x_uxtw_s",
+        0xffe0_fc00,
+        0xf820_5800,
+        RD | RN | ZR_OK,
+    ),
+    ("prfm_reg", 0xffe0_0c00, 0xf8a0_0800, 0),
+    (
+        "ldst_reg_int_lsl",
+        0x3f20_ec00,
+        0x3820_6800,
+        RD | RN | ZR_OK,
+    ),
+    (
+        "ldst_reg_int_uxtw",
+        0x3f20_ec00,
+        0x3820_4800,
+        RD | RN | ZR_OK,
+    ),
+    (
+        "ldst_reg_int_sxtw",
+        0x3f20_ec00,
+        0x3820_c800,
+        RD | RN | ZR_OK,
+    ),
     (
         "str_reg_x_uxtw_s",
         0xffe0_fc00,
@@ -3041,39 +3070,140 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         // destination - so there is nothing to refuse. What was wrong was the base being read with `ld_x`, which is the
         // data-processing convention for a value (docs/DECISIONS.md entry 676, the P0).
         let option = (word >> 13) & 0x7;
-        if option != 0b011 && option != 0b010 {
+        // SXTW at these two sizes is not this arm's: it falls through to the arm below, which carries the extending
+        // options for the whole class, and refusing it here is what made the class's own count overstate by 609
+        // (docs/DECISIONS.md entry 935).
+        if option == 0b011 || option == 0b010 {
+            let scaled = (word >> 12) & 0x1 == 1;
+            a.name(reg_offset_arm_name(load, scale, option, scaled));
+            // The base is a base: Rn = 31 is the stack pointer here, not XZR, and reading it with `ld_x` made a guest store
+            // through SP write to guest address zero (docs/DECISIONS.md entry 676, the P0). The offset register keeps `ld_x`,
+            // because Rm = 31 in an offset position is XZR.
+            load_base(a, rn);
+            ld_x(a, Reg::RCX, rm);
+            if option == 0b010 {
+                emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX); // uxtw: read the offset as 32 bits
+            }
+            if scaled {
+                emit::shl_imm(&mut a.bytes, Reg::RCX, scale);
+            }
+            emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            guest_address(a, pc, if scaled { scale as u64 } else { 1 });
+            if load {
+                if scale == 2 {
+                    emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+                } else {
+                    emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+                }
+                st_x(a, rt, Reg::RCX);
+            } else {
+                ld_x(a, Reg::RCX, rt);
+                if scale == 2 {
+                    emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+                    log_store(a, Reg::RAX, 4);
+                } else {
+                    emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+                    log_store(a, Reg::RAX, 8);
+                }
+            }
+            return Ok(Flow::Next);
+        }
+    }
+
+    // PRFM (register): size 11 with opc 10, which sits inside the register-offset class and is not a load. It has no
+    // architectural result and does not fault, so it translates to nothing at all, which is what the interpreter does with
+    // it and what the ARM ARM says of a prefetch (docs/DECISIONS.md entries 933 and 935). It comes before the arm below so
+    // that arm's mask never sees it, and opc 11 at this size, which is unallocated, is refused there.
+    if word & 0xffe0_0c00 == 0xf8a0_0800 {
+        a.name("prfm_reg");
+        return Ok(Flow::Next);
+    }
+
+    // The rest of the integer register-offset class (docs/DECISIONS.md entry 935). 934's arm above carries the 32- and
+    // 64-bit LSL and UXTW forms; what is left is every byte and halfword form, the two signed-load opc values at the wider
+    // sizes, and SXTW at all four. The offset register is extended before the shift, because the option decides what the
+    // register holds before the S bit decides how far it moves: UXTW reads the low half, SXTW sign-extends it, and LSL
+    // takes the register as it stands. SXTX (option 111) does not occur in this object at all and the four unallocated
+    // option values do not either, so both are refused here rather than translated on a guess.
+    if word & 0x3f20_0c00 == 0x3820_0800 {
+        let size = ((word >> 30) & 3) as u8;
+        let opc = (word >> 22) & 3;
+        let option = (word >> 13) & 0x7;
+        let scaled = (word >> 12) & 1 == 1;
+        let rm = (word >> 16) & 0x1f;
+        let rt = word & 0x1f;
+        if size == 3 && opc == 3 {
             return Err(unsupported);
         }
-        let scaled = (word >> 12) & 0x1 == 1;
-        a.name(reg_offset_arm_name(load, scale, option, scaled));
-        // The base is a base: Rn = 31 is the stack pointer here, not XZR, and reading it with `ld_x` made a guest store
-        // through SP write to guest address zero (docs/DECISIONS.md entry 676, the P0). The offset register keeps `ld_x`,
-        // because Rm = 31 in an offset position is XZR.
+        let extend = match option {
+            0b011 => 0u8,
+            0b010 => 1u8,
+            0b110 => 2u8,
+            _ => return Err(unsupported),
+        };
+        let width: u64 = 1u64 << size;
+        a.name(match option {
+            0b011 => "ldst_reg_int_lsl",
+            0b010 => "ldst_reg_int_uxtw",
+            _ => "ldst_reg_int_sxtw",
+        });
+        // The base is a base: Rn = 31 is the stack pointer here, and Rm = 31 in an offset position is XZR
+        // (docs/DECISIONS.md entry 676).
         load_base(a, rn);
         ld_x(a, Reg::RCX, rm);
-        if option == 0b010 {
-            emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX); // uxtw: read the offset as 32 bits
+        match extend {
+            1 => emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX),
+            2 => emit::movsxd(&mut a.bytes, Reg::RCX, Reg::RCX),
+            _ => {}
         }
         if scaled {
-            emit::shl_imm(&mut a.bytes, Reg::RCX, scale);
+            emit::shl_imm(&mut a.bytes, Reg::RCX, size);
         }
         emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
-        guest_address(a, pc, if scaled { scale as u64 } else { 1 });
-        if load {
-            if scale == 2 {
-                emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
-            } else {
-                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+        guest_address(a, pc, width);
+        match opc {
+            // opc 00 stores the low `width` bytes of Rt.
+            0 => {
+                ld_x(a, Reg::RCX, rt);
+                match size {
+                    0 => emit::store8(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                    1 => emit::store16(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                    2 => emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                    _ => emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                }
+                log_store(a, Reg::RAX, width as usize);
             }
-            st_x(a, rt, Reg::RCX);
-        } else {
-            ld_x(a, Reg::RCX, rt);
-            if scale == 2 {
-                emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
-                log_store(a, Reg::RAX, 4);
-            } else {
-                emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
-                log_store(a, Reg::RAX, 8);
+            // opc 01 loads zero-extended to the 64-bit destination.
+            1 => {
+                match size {
+                    0 => emit::load8(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    1 => emit::load16(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    2 => emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    _ => emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                }
+                st_x(a, rt, Reg::RCX);
+            }
+            // opc 10 is LDRSB/LDRSH/LDRSW to a 32-bit destination: the sign-extended value's low half, with the upper half
+            // zeroed by the W write, which is what the guest sees.
+            2 => {
+                match size {
+                    0 => emit::load8s32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    1 => emit::load16s32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    _ => emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                }
+                st_x(a, rt, Reg::RCX);
+            }
+            // opc 11 is the same loads to a 64-bit destination, sign-extended all the way up.
+            _ => {
+                match size {
+                    0 => emit::load8s(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    1 => emit::load16s(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                    _ => {
+                        emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+                        emit::movsxd(&mut a.bytes, Reg::RCX, Reg::RCX);
+                    }
+                }
+                st_x(a, rt, Reg::RCX);
             }
         }
         return Ok(Flow::Next);

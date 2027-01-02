@@ -42,6 +42,10 @@ SKIP = {"b", "b_cond", "ret", "bl", "br_reg", "blr_reg", "cbz_w", "cbnz_w", "cbz
 # rows also declare no fields, because the interpreter refuses register 31 in both positions for them (docs/DECISIONS.md
 # entry 668), so a sweep of them would have nothing to check until that cut lands.
 SKIP |= {"fmov_d_from_x", "fmov_x_from_d"}
+# PRFM is a no-op in both engines, and the oracle raises an unhandled CPU exception on it, measured on this fixture: a
+# case cannot be compared against an oracle that refuses to emulate the instruction, so the form is skipped here and the
+# no-op is declared in the entry instead (docs/DECISIONS.md entry 935).
+SKIP |= {"prfm_reg"}
 # The four vector loads and stores are skipped for the same reason the six rows declare no fields: the interpreter refuses
 # register 31 in both the vector and the base position for them, so a sweep case that sets those bits to 31 is a case the
 # interpreter cannot run. The sweep turns back on for these rows in the cut that widens the interpreter (docs/DECISIONS.md

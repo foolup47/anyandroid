@@ -401,3 +401,29 @@
 934	503	an entry number in the sentence naming entries 502, 503, 504 and 915, whose fences quote a job step's output
 934	504	an entry number in the sentence naming entries 502, 503, 504 and 915, whose fences quote a job step's output
 934	1	the sh field's value in the add_imm encoding (sh = 1), a field value and not a count
+935	00	a field value, size 00 in bits 25:24 of the class mask, not a count
+935	01	a field value, bits 25-24 = 01, not a count
+935	1	the first cut number in a sentence naming the cuts, not a count
+935	10	a bit-field value, bits 11-10 = 10, not a count
+935	11	a bit position, size 11, not a count
+935	111	a mask value, bits 29-27 = 111, not a count
+935	21	a bit position, bit 21, not a count
+935	24	a bit position, bits 25-24, not a count
+935	25	a bit position, bits 25-24, not a count
+935	27	a bit position, bits 29-27, not a count
+935	29	a bit position, bits 29-27, not a count
+935	31	a register number, Rm = 31 which is XZR in an offset position, not a count
+935	32	a bit width in the sign-extension, 32 bits, not a count
+935	64	a bit width, the 64-bit destination, not a count
+935	676	an entry number this cut cites, not a count
+935	12127	the LSL words of the class, one option of the partition
+935	12566	the integer half of the class, the words this cut takes
+935	1437	the SXTW words of the class, one option of the partition
+935	14535	the register-offset class 934 left, of which this cut takes the integer half
+935	1969	the SIMD half of the class, which 936 takes
+935	26553	the class words already claimed by a row before this cut
+935	3053451	934's coverage words, the base this cut's delta is measured against
+935	321	the case count the pair row reached before the interpreter panicked
+935	41088	the class by the encoding's own fields, before any row claims it
+935	609	the words the drift row named as an over-claim by row, the SXTW store and load at 32 and 64 bits
+935	971	the UXTW words of the class, one option of the partition

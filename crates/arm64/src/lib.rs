@@ -2150,6 +2150,39 @@ impl Machine {
                 }
             }
 
+            // Load/store, register offset: size 111 V=0 00 opc 1 option S 10 Rn Rt (docs/DECISIONS.md entry 935).
+            // 934 carried the 32- and 64-bit LSL and UXTW pair; this arm takes the integer class, so every size, both
+            // signed-load opc values and the two extending options, with S deciding whether the offset is scaled by the
+            // element size. The offset register is extended before the shift, because the option decides what the register
+            // holds before S decides how far it moves. SXTX (option 111) and the four unallocated option values do not
+            // occur in this object at all, so they trap here rather than being interpreted on a guess.
+            _ if insn & 0x3f20_0c00 == 0x3820_0800 => {
+                let size = insn >> 30 & 3;
+                let opc = insn >> 22 & 3;
+                let option = insn >> 13 & 7;
+                let scaled = insn >> 12 & 1 == 1;
+                let rm = (insn >> 16) & 0x1f;
+                let rn = (insn >> 5) & 0x1f;
+                let rt = insn & 0x1f;
+                // PRFM has no register destination and opc 11 at this size is unallocated: the first is a prefetch, which
+                // load_store already treats as no result and no fault, and the second has no meaning to give it.
+                if size == 3 && opc == 3 {
+                    return Err(Trap::Unimplemented { pc, word: insn });
+                }
+                // Rm = 31 in an offset position is XZR, and the register file holds x0 to x30, so the zero is the
+                // refusal-safe reading rather than an index (docs/DECISIONS.md entry 935).
+                let raw = if rm == 31 { 0 } else { self.x[rm as usize] };
+                let offset = match option {
+                    0b011 => raw,                                    // LSL: the register as it stands
+                    0b010 => raw & 0xffff_ffff,                      // UXTW
+                    0b110 => Self::sx(raw & 0xffff_ffff, 32) as u64, // SXTW
+                    _ => return Err(Trap::Unimplemented { pc, word: insn }),
+                };
+                let offset = if scaled { offset << size } else { offset };
+                let addr = self.base(rn).wrapping_add(offset);
+                self.load_store(size, opc, addr, rt, pc, insn)?;
+            }
+
             // Load/store, unscaled, pre-index and post-index: size 111 V=0 00 opc 0 imm9 kind Rn Rt
             _ if insn & 0x3f20_0000 == 0x3800_0000 => {
                 let size = insn >> 30 & 3;
