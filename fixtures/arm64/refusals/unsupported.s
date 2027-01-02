@@ -67,7 +67,6 @@
     .inst 0x6e051401   // mov
     .inst 0x6e051c02   // mov
     .inst 0x6e0a34b0   // mov
-    .inst 0x6e090401   // mov
     .inst 0x6e090c02   // mov
     .inst 0x6e0d3401   // mov
     .inst 0x6e0d3c02   // mov

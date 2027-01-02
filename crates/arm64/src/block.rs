@@ -341,6 +341,21 @@ pub const ARMS: &[&str] = &[
     "ldst_reg_v_lsl",
     "ldst_reg_v_uxtw",
     "ldst_reg_v_sxtw",
+    "simd_umov_b",
+    "simd_umov_h",
+    "simd_umov_s",
+    "simd_umov_d",
+    "simd_smov_b",
+    "simd_smov_h",
+    "simd_smov_s",
+    "simd_ins_gen_b",
+    "simd_ins_gen_h",
+    "simd_ins_gen_s",
+    "simd_ins_gen_d",
+    "simd_ins_ele_b",
+    "simd_ins_ele_h",
+    "simd_ins_ele_s",
+    "simd_ins_ele_d",
     "ldr_reg_lsl",
     "ldr_reg_lsl_s",
     "ldr_reg_uxtw",
@@ -793,6 +808,21 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("ldst_reg_v_lsl", 0x3f20_ec00, 0x3c20_6800, RD | RN | ZR_OK),
     ("ldst_reg_v_uxtw", 0x3f20_ec00, 0x3c20_4800, RD | RN | ZR_OK),
     ("ldst_reg_v_sxtw", 0x3f20_ec00, 0x3c20_c800, RD | RN | ZR_OK),
+    ("simd_umov_b", 0xbf21_fc00, 0x0e01_3c00, RD | RN | ZR_OK),
+    ("simd_umov_h", 0xbf23_fc00, 0x0e02_3c00, RD | RN | ZR_OK),
+    ("simd_umov_s", 0xbf27_fc00, 0x0e04_3c00, RD | RN | ZR_OK),
+    ("simd_umov_d", 0xbf2f_fc00, 0x0e08_3c00, RD | RN | ZR_OK),
+    ("simd_smov_b", 0xbf21_fc00, 0x0e01_2c00, RD | RN | ZR_OK),
+    ("simd_smov_h", 0xbf23_fc00, 0x0e02_2c00, RD | RN | ZR_OK),
+    ("simd_smov_s", 0xbf27_fc00, 0x0e04_2c00, RD | RN | ZR_OK),
+    ("simd_ins_gen_b", 0xbf21_fc00, 0x0e01_1c00, RD | RN | ZR_OK),
+    ("simd_ins_gen_h", 0xbf23_fc00, 0x0e02_1c00, RD | RN | ZR_OK),
+    ("simd_ins_gen_s", 0xbf27_fc00, 0x0e04_1c00, RD | RN | ZR_OK),
+    ("simd_ins_gen_d", 0xbf2f_fc00, 0x0e08_1c00, RD | RN | ZR_OK),
+    ("simd_ins_ele_b", 0xbf21_fc00, 0x2e01_0400, RD | RN | ZR_OK),
+    ("simd_ins_ele_h", 0xbf23_fc00, 0x2e02_0400, RD | RN | ZR_OK),
+    ("simd_ins_ele_s", 0xbf27_fc00, 0x2e04_0400, RD | RN | ZR_OK),
+    ("simd_ins_ele_d", 0xbf2f_fc00, 0x2e08_0400, RD | RN | ZR_OK),
     (
         "str_reg_x_uxtw_s",
         0xffe0_fc00,
@@ -914,13 +944,13 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("ushll_s", 0xbff8_fc00, 0x2f08_a400, RD | RN | ZR_OK),
     ("ushll_s_2", 0xbff8_fc00, 0x2f10_a400, RD | RN | ZR_OK),
     ("ushll_s_3", 0xbff8_fc00, 0x2f18_a400, RD | RN | ZR_OK),
-    ("movi", 0x9ff8_0c00, 0x0f00_0400, RD | ZR_OK),
+    ("movi", 0x9ff8_1c00, 0x0f00_0400, RD | ZR_OK),
     // `dup`'s imm5 selects the lane width, so it is one row per width the arm accepts rather than one row whose value
     // carries imm5 while its mask frees it: `dup v.4s` and `dup v.8b` are different forms (docs/DECISIONS.md entry 677).
-    ("dup_b", 0x3fff_0c00, 0x0e01_0c00, RD | RN | ZR_OK),
-    ("dup_h", 0x3fff_0c00, 0x0e02_0c00, RD | RN | ZR_OK),
-    ("dup_s", 0x3fff_0c00, 0x0e04_0c00, RD | RN | ZR_OK),
-    ("dup_d", 0x3fff_0c00, 0x0e08_0c00, RD | RN | ZR_OK),
+    ("dup_b", 0xbfff_fc00, 0x0e01_0c00, RD | RN | ZR_OK),
+    ("dup_h", 0xbfff_fc00, 0x0e02_0c00, RD | RN | ZR_OK),
+    ("dup_s", 0xbfff_fc00, 0x0e04_0c00, RD | RN | ZR_OK),
+    ("dup_d", 0xbfff_fc00, 0x0e08_0c00, RD | RN | ZR_OK),
     // The branch family, built to the object's own list (docs/DECISIONS.md entry 657): each is its own form with its own
     // mask, value and case, and the HINT space is deliberately not folded into one arm, because 225 of its 230 words in the
     // object are BTI and pointer authentication.
@@ -1614,6 +1644,48 @@ fn sext(value: u64, bits: u32) -> i64 {
 
 /// Load guest register `n` into `dst`. Register 31 reads as zero, which is what a data-processing instruction does
 /// with it.
+/// Reads one lane out of a 128-bit vector register into RCX: the eight bytes that hold it, shifted down, then narrowed
+/// or sign-extended to the element width. The vector file is sixteen bytes a register at CTX_V, so a lane's byte offset
+/// picks both the half and the shift inside it (docs/DECISIONS.md entry 940).
+fn simd_lane_read(a: &mut Asm, slot: i32, off: i32, esize: u32, sign: bool) {
+    emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, slot + (off & !7));
+    let shift = ((off & 7) * 8) as u8;
+    if shift != 0 {
+        emit::shr_imm(&mut a.bytes, Reg::RCX, shift);
+    }
+    if esize < 8 {
+        if sign {
+            let bits = (esize * 8) as u8;
+            emit::shl_imm(&mut a.bytes, Reg::RCX, 64 - bits);
+            emit::sar_imm(&mut a.bytes, Reg::RCX, 64 - bits);
+        } else {
+            emit::mov_imm64(&mut a.bytes, Reg::RDX, (1u64 << (esize * 8)) - 1);
+            emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+        }
+    }
+}
+
+/// Writes the low `esize` bytes of RCX into one lane, leaving every other lane alone: the eight bytes that hold it, the
+/// lane's bits cleared, and the value shifted into place (docs/DECISIONS.md entry 940).
+fn simd_lane_write(a: &mut Asm, slot: i32, off: i32, esize: u32) {
+    let shift = ((off & 7) * 8) as u8;
+    let mask: u64 = if esize == 8 {
+        u64::MAX
+    } else {
+        (1u64 << (esize * 8)) - 1
+    };
+    emit::mov_imm64(&mut a.bytes, Reg::RDX, mask);
+    emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+    if shift != 0 {
+        emit::shl_imm(&mut a.bytes, Reg::RCX, shift);
+    }
+    emit::load(&mut a.bytes, Reg::RDX, Reg::RSI, slot + (off & !7));
+    emit::mov_imm64(&mut a.bytes, Reg::RAX, !(mask << shift));
+    emit::and_reg(&mut a.bytes, Reg::RDX, Reg::RAX);
+    emit::or_reg(&mut a.bytes, Reg::RDX, Reg::RCX);
+    emit::store(&mut a.bytes, Reg::RSI, slot + (off & !7), Reg::RDX);
+}
+
 fn ld_x(a: &mut Asm, dst: Reg, n: u32) {
     if n == 31 {
         emit::mov_imm64(&mut a.bytes, dst, 0);
@@ -3289,6 +3361,71 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             if bytes > 8 {
                 emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, slot + 8);
                 emit::store(&mut a.bytes, Reg::RAX, 8, Reg::RCX);
+            }
+        }
+        return Ok(Flow::Next);
+    }
+
+    // The lane moves inside the Advanced SIMD data-processing group (docs/DECISIONS.md entry 940). They are the words the
+    // five masks repaired in this cut were catching and refusing: UMOV and its MOV alias read a lane into a general
+    // register, SMOV reads it sign-extended, INS writes a general register into a lane, and INS with two vector registers
+    // copies a lane. imm5 at bits 20-16 carries the width and the index together - its lowest set bit names the element
+    // width and the bits above it are the index - so the rows are one per width, with the width's bit pinned and the index
+    // left free. A single row per form cannot be probed and would claim words it refuses: imm5 = 0 is unallocated, and a
+    // row that leaves the field open admits it.
+    let lane_key = word & 0xbf20_fc00;
+    if lane_key == 0x0e00_3c00
+        || lane_key == 0x0e00_2c00
+        || lane_key == 0x0e00_1c00
+        || lane_key == 0x2e00_0400
+    {
+        let imm5 = (word >> 16) & 0x1f;
+        if imm5 == 0 {
+            return Err(unsupported);
+        }
+        let low = imm5.trailing_zeros();
+        let esize = 1u32 << low;
+        let index = imm5 >> (low + 1);
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        a.name(match (lane_key, low) {
+            (0x0e00_3c00, 0) => "simd_umov_b",
+            (0x0e00_3c00, 1) => "simd_umov_h",
+            (0x0e00_3c00, 2) => "simd_umov_s",
+            (0x0e00_3c00, 3) => "simd_umov_d",
+            (0x0e00_2c00, 0) => "simd_smov_b",
+            (0x0e00_2c00, 1) => "simd_smov_h",
+            (0x0e00_2c00, 2) => "simd_smov_s",
+            // SMOV with a D lane does not occur in this object at all, so no row claims it and the arm refuses it
+            // rather than naming a form nothing measures (docs/DECISIONS.md entry 940).
+            (0x0e00_2c00, 3) => return Err(unsupported),
+            (0x0e00_1c00, 0) => "simd_ins_gen_b",
+            (0x0e00_1c00, 1) => "simd_ins_gen_h",
+            (0x0e00_1c00, 2) => "simd_ins_gen_s",
+            (0x0e00_1c00, 3) => "simd_ins_gen_d",
+            (0x2e00_0400, 0) => "simd_ins_ele_b",
+            (0x2e00_0400, 1) => "simd_ins_ele_h",
+            (0x2e00_0400, 2) => "simd_ins_ele_s",
+            (0x2e00_0400, 3) => "simd_ins_ele_d",
+            _ => return Err(unsupported),
+        });
+        let off = (index * esize) as i32;
+        match lane_key {
+            0x0e00_3c00 => {
+                simd_lane_read(a, CTX_V + (rn as i32) * 16, off, esize, false);
+                st_x(a, rd, Reg::RCX);
+            }
+            0x0e00_2c00 => {
+                simd_lane_read(a, CTX_V + (rn as i32) * 16, off, esize, true);
+                st_x(a, rd, Reg::RCX);
+            }
+            0x0e00_1c00 => {
+                ld_x(a, Reg::RCX, rn);
+                simd_lane_write(a, CTX_V + (rd as i32) * 16, off, esize);
+            }
+            _ => {
+                simd_lane_read(a, CTX_V + (rn as i32) * 16, off, esize, false);
+                simd_lane_write(a, CTX_V + (rd as i32) * 16, off, esize);
             }
         }
         return Ok(Flow::Next);
@@ -5313,7 +5450,11 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         });
         let rn = (word >> 5) & 0x1f;
         let rd = word & 0x1f;
-        let src = CTX_V + (rn as i32) * 16;
+        // The `2` forms widen the upper half of the source register and the others the lower half, and Q is the bit that
+        // says which: this arm read the lower half for both, so `ushll2 v3.8h, v1.16b, #1` answered with the value
+        // `ushll v2.8h, v1.8b, #1` had already produced, which the pair row reported as one lane holding another lane's
+        // answer and the oracle settled (docs/DECISIONS.md entry 940).
+        let src = CTX_V + (rn as i32) * 16 + if q { 8 } else { 0 };
         let dst = CTX_V + (rd as i32) * 16;
         emit::movq_load(&mut a.bytes, 0, Reg::RSI, src);
         match (wide16, u) {
@@ -5333,7 +5474,6 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         // leaves the interpreter and the oracle holding eight widened lanes, and a translation that wrote eight bytes
         // and zeroed the rest agreed with neither (docs/DECISIONS.md entry 888). The lane count here follows the word's
         // immh, not Q, and the case that proves it is `case_ushll_s` in b5e.
-        let _ = q;
         emit::movdqu_store(&mut a.bytes, Reg::RSI, dst, 0);
         return Ok(Flow::Next);
     }
@@ -5341,7 +5481,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // The vector immediates and the lane broadcast (docs/DECISIONS.md entry 675): `movi`/`mvni` with an integer `cmode`,
     // and `dup` from a general register. The immediate pattern is a compile-time constant, so the emitted code is two
     // 8-byte stores of constants; `dup` reads the register at run time and tiles its low element across the vector.
-    if word & 0x9ff8_0c00 == 0x0f00_0400 {
+    if word & 0x9ff8_1c00 == 0x0f00_0400 {
         a.name("movi");
         let Some(pattern) = vector_immediate(word) else {
             return Err(unsupported);

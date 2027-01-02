@@ -51,6 +51,25 @@ SKIP |= {"prfm_reg"}
 # interpreter cannot run. The sweep turns back on for these rows in the cut that widens the interpreter (docs/DECISIONS.md
 # entry 668).
 SKIP |= {"ldr_q", "ldr_d", "str_q", "str_d"}
+# The 64-bit lane moves are skipped for the PRFM reason, measured the same way: unicorn 2.0.1 raises an unhandled CPU
+# exception on every one of them, measured alone on this fixture: umov and smov with a D lane, and every INS - from a
+# general register and from an element, at every width, and smov with an S lane. A case for one cannot be compared
+# against the oracle at all. The four arms
+# translate them and their rows claim the words; what is missing is the measurement, and the entry says so rather than
+# letting a claimed word look measured (docs/DECISIONS.md entry 940).
+SKIP |= {
+    "simd_umov_d",
+    "simd_smov_s",
+    "simd_smov_d",
+    "simd_ins_gen_b",
+    "simd_ins_gen_h",
+    "simd_ins_gen_s",
+    "simd_ins_gen_d",
+    "simd_ins_ele_b",
+    "simd_ins_ele_h",
+    "simd_ins_ele_s",
+    "simd_ins_ele_d",
+}
 # The vector `s` and `d` unscaled widths and the `dup` rows joined the table in 677. Their sweep cases trap the oracle at
 # `dup_d with Rd = 31` (unicorn raises UC_ERR_EXCEPTION) and the cause is not yet known, so they are skipped here rather
 # than left to red the row: a sweep that cannot run is a gap to name, not a failure to hide (docs/DECISIONS.md entry 677).

@@ -221,19 +221,19 @@ if form_sum != len(refused_forms):
 # that matches `movi`'s mask and is the FP immediate the arm refuses must be refused, and a real `movi` must be accepted.
 # The `lsr_imm` pair this used to use no longer discriminates, because its row now pins N and imms and the mask alone
 # refuses the lsl word - a control that cannot fail for the reason it names (docs/DECISIONS.md entry 677).
-loose = 0x4f03_f600          # the cmode-1111 FP immediate: matches movi's mask, refused by its cmode test
+loose = 0x0f00_c400          # cmode 12: matches movi's mask after 940 narrowed it, refused by its cmode table
 real = 0x4f00_0400           # movi v0.4s, #0
 row = [r for r in rows if r[0] == 'movi'][0]
 def matched(w, r): return w & r[1] == r[2] & r[1]
 bad = 0
 if not (matched(loose, row) and not accepts('movi', loose)):
-    print("object coverage: FAILED: the movi predicate does not discriminate: it %s the lsl word"
-          % ("accepted" if accepts('lsr_imm', loose) else "did not match"))
+    print("object coverage: FAILED: the movi predicate does not discriminate: it %s the cmode-12 word"
+          % ("accepted" if accepts('movi', loose) else "did not match"))
     bad += 1
 if not (matched(real, row) and accepts('movi', real)):
     print("object coverage: FAILED: the lsr_imm predicate refuses a real lsr word")
     bad += 1
 if bad or bad_sum:
     sys.exit(1)
-print("object coverage: the predicate discriminates: it refuses 0x%08x (the cmode-1111 immediate) and accepts 0x%08x (a movi)" % (loose, real))
+print("object coverage: the predicate discriminates: it refuses 0x%08x (cmode 12) and accepts 0x%08x (a movi)" % (loose, real))
 PY
