@@ -2936,29 +2936,52 @@ impl Machine {
                 let scaled = insn >> 12 & 1 == 1;
                 let rn = (insn >> 5) & 0x1f;
                 let rt = (insn & 0x1f) as usize;
-                if size != 0 || (opc != 0b10 && opc != 0b11) {
-                    return Err(Trap::Unimplemented { pc, word: insn });
-                }
+                // The width comes from the encoding rather than from a fixed sixteen bytes (docs/DECISIONS.md entry
+                // 939): opc 00 and 01 are the byte, halfword, single and double forms and take their width from size,
+                // opc 10 and 11 are the Q forms at sixteen bytes with size 00. Every other value in this class is
+                // refused rather than guessed.
+                let (bytes, load) = match opc {
+                    0b00 => (1usize << size, false),
+                    0b01 => (1usize << size, true),
+                    0b10 if size == 0 => (16usize, false),
+                    0b11 if size == 0 => (16usize, true),
+                    _ => return Err(Trap::Unimplemented { pc, word: insn }),
+                };
                 let index = match option {
                     0b010 => self.r(rm),                      // UXTW
-                    0b011 => self.r(rm) & 0xffff_ffff,        // LSL (32-bit)
+                    0b011 => self.r(rm),                      // LSL
                     0b110 => self.r(rm) as i32 as i64 as u64, // SXTW
                     0b111 => self.r(rm),                      // SXTX
                     _ => return Err(Trap::Unimplemented { pc, word: insn }),
                 };
-                let offset = if scaled { index.wrapping_shl(4) } else { index };
+                let shift = if bytes == 16 { 4 } else { size };
+                let offset = if scaled {
+                    index.wrapping_shl(shift)
+                } else {
+                    index
+                };
                 let addr = self.base(rn).wrapping_add(offset);
-                if opc == 0b11 {
+                if load {
+                    // A load narrower than sixteen bytes zeroes the rest of the register, which is what the guest sees
+                    // after LDR B, H, S or D.
                     let mut lane = 0u128;
-                    for i in 0..2 {
-                        let word = self.load(addr.wrapping_add(i * 8), 8, pc)?;
-                        lane |= (word as u128) << (i * 64);
+                    let mut done = 0usize;
+                    while done < bytes {
+                        let chunk = (bytes - done).min(8);
+                        let word = self.load(addr.wrapping_add(done as u64), chunk, pc)?;
+                        lane |= (word as u128) << (done * 8);
+                        done += chunk;
                     }
                     self.v[rt] = lane;
                 } else {
                     let lane = self.v[rt];
-                    self.store(addr, 8, lane as u64, pc)?;
-                    self.store(addr.wrapping_add(8), 8, (lane >> 64) as u64, pc)?;
+                    let mut done = 0usize;
+                    while done < bytes {
+                        let chunk = (bytes - done).min(8);
+                        let word = (lane >> (done * 8)) as u64;
+                        self.store(addr.wrapping_add(done as u64), chunk, word, pc)?;
+                        done += chunk;
+                    }
                 }
             }
 
