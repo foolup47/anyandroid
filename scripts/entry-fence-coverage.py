@@ -372,8 +372,10 @@ def block_supersessions(entries: dict, log_path: str):
         return {}, 0
     found = {number: quoted_lines(text) for number, text in entries.items()}
     union_path = _union_path()
+    # A list, because read_supersessions reads every path it is given: the path on its own iterates its characters, which
+    # loads no declaration at all and reports a correction as missing rather than as unread (docs/DECISIONS.md entry 929).
     by_entry, _declared, defects, _not_judged, _applied = module.read_supersessions(
-        union_path, found, log_lines, "log"
+        [union_path], found, log_lines, "log"
     )
     # The successor's number, for the message only: read_supersessions keys its answer by the old entry and the lines, and a
     # reader who follows a correction should be told which entry carries it.

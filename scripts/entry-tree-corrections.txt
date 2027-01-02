@@ -5,3 +5,7 @@ TREEHASH->db6dbd5a501ee341@7c875ee28
 6e933c74d34c49ee->235861a067978516@0dc7337
 704e02cfe9d7996a->cbd07d2fa35e6d3a@2dbf9b484
 0b0d83a7122a3bd7->3df3524407f42d56@04cd000c
+# Entry 927 carried no tree line at all - 928 restored it, stating 927's own tree - so the value it replaces is absent
+# rather than an earlier hash, and 37769e6e is 927's landing on main, where that tree is the recipe's answer
+# (docs/DECISIONS.md entry 929).
+none->6b31fca6a6558332@37769e6e

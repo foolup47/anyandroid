@@ -218,6 +218,8 @@ pub const ARMS: &[&str] = &[
     "add_imm",
     "sub_imm",
     "add_reg",
+    "adds_reg",
+    "subs_reg_rd",
     "add_reg_w",
     "sub_reg_w",
     "adds_reg_w",
@@ -460,6 +462,9 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("madd", 0xffe0_8000, 0x9b00_0000, 0),
     ("msub", 0xffe0_8000, 0x9b00_8000, 0),
     ("sub_reg", 0xff20_0000, 0xcb00_0000, RD | RN | RM | ZR_OK),
+    // The flag-setting half of the same family, 64 bits: `adds` has no row at all, and `subs` had only the compare form with
+    // Rd pinned to 31, so both were refused for a reason that is not a shift (docs/DECISIONS.md entry 929).
+    ("adds_reg", 0xff20_0000, 0xab00_0000, RD | RN | RM | ZR_OK),
     ("and_reg", 0xff20_0000, 0x8a00_0000, RD | RN | RM | ZR_OK),
     ("orr_reg", 0xff20_0000, 0xaa00_0000, RD | RN | RM | ZR_OK),
     ("eor_reg", 0xff20_0000, 0xca00_0000, RD | RN | RM | ZR_OK),
@@ -515,6 +520,14 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // The compare: Rd is XZR, which is 31, and so is Rn - the shifted-register form has no SP field at all, which is why the
     // row carries ZR_OK for Rn as well as the Rd it always meant (docs/DECISIONS.md entry 883).
     ("subs_reg", 0xff20_001f, 0xeb00_001f, RN | ZR_OK),
+    // The same encoding with a real Rd, which the compare form's mask pins away; it comes after the compare row so the
+    // pinned row keeps its own sample and this one takes the rest (docs/DECISIONS.md entry 929).
+    (
+        "subs_reg_rd",
+        0xff20_0000,
+        0xeb00_0000,
+        RD | RN | RM | ZR_OK,
+    ),
     ("subs_imm", 0x7f80_0000, 0x7100_0000, RN), // the compare against a constant, and the subtracting form that stores; Rd is XZR at 31, so it is not a declared refusal
     // The move-wide immediate group, enumerated: three opcodes (MOVN, MOVZ, MOVK) times the widths and the 16-bit shifts
     // each width allows - four shifts for 64-bit, two for 32-bit, because hw 2 and 3 are unallocated there and the arm
@@ -2013,31 +2026,61 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
-    // add/sub shifted register, 64-bit, LSL only, S = 0. The table refuses register 31 in every field these forms name, so
-    // this arm decodes only general registers.
-    if word & 0xff20_0000 == 0x8b00_0000 || word & 0xff20_0000 == 0xcb00_0000 {
-        a.name(if word & 0xff20_0000 == 0x8b00_0000 {
-            "add_reg"
-        } else {
-            "sub_reg"
-        });
-        let sub = (word >> 30) & 0x1 == 1;
-        let shift = (word >> 22) & 0x3;
+    // add/sub shifted register, 64-bit: the four encodings, with the shift type and amount the encoding carries
+    // (docs/DECISIONS.md entry 929). The 32-bit half of this family was LSL-only and refused every other shift; this arm
+    // implements LSL, LSR and ASR, which are the three the object uses, and refuses ROR rather than pretending. The rows pin
+    // bit 21 and leave op, S, the shift field and imm6 to this arm, which is where those four encodings differ - so a row is
+    // one encoding and the arm is what makes the encoding mean something.
+    if word & 0x9f20_0000 == 0x8b00_0000 {
+        let sub = (word >> 30) & 1 == 1;
+        let sets = (word >> 29) & 1 == 1;
+        let shift = (word >> 22) & 3;
         let amount = ((word >> 10) & 0x3f) as u8;
-        if shift != 0 {
-            return Err(unsupported);
-        }
+        a.name(match (sub, sets) {
+            (false, false) => "add_reg",
+            (true, false) => "sub_reg",
+            (false, true) => "adds_reg",
+            (true, true) => {
+                if rd == 31 {
+                    "subs_reg"
+                } else {
+                    "subs_reg_rd"
+                }
+            }
+        });
         ld_x(a, Reg::RAX, rn);
         ld_x(a, Reg::RCX, rm);
-        if amount != 0 {
-            emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+        match shift {
+            0 => {
+                if amount != 0 {
+                    emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            1 => {
+                if amount != 0 {
+                    emit::shr_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            2 => {
+                if amount != 0 {
+                    emit::sar_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            _ => return Err(unsupported),
         }
         if sub {
             emit::sub_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         } else {
             emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         }
-        st_x(a, rd, Reg::RAX);
+        if sets {
+            if rd != 31 {
+                st_x(a, rd, Reg::RAX);
+            }
+            pack_flags(a, sub);
+        } else {
+            st_x(a, rd, Reg::RAX);
+        }
         return Ok(Flow::Next);
     }
 
@@ -2056,13 +2099,28 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let opc = (word >> 29) & 0x3;
         let shift = (word >> 22) & 0x3;
         let amount = ((word >> 10) & 0x3f) as u8;
-        if shift != 0 {
-            return Err(unsupported);
-        }
         ld_x(a, Reg::RAX, rn);
         ld_x(a, Reg::RCX, rm);
-        if amount != 0 {
-            emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+        // The shift the encoding carries, the same three types the add and subtract arms implement: these rows admit the
+        // words, so the arm translates them rather than refusing them, and the coverage row's narrowing list loses its
+        // largest entry (docs/DECISIONS.md entry 929).
+        match shift {
+            0 => {
+                if amount != 0 {
+                    emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            1 => {
+                if amount != 0 {
+                    emit::shr_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            2 => {
+                if amount != 0 {
+                    emit::sar_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            _ => return Err(unsupported),
         }
         match opc {
             0x0 => emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
@@ -2601,9 +2659,6 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let sets = (word >> 29) & 1 == 1;
         let shift = (word >> 22) & 3;
         let amount = ((word >> 10) & 0x3f) as u8;
-        if shift != 0 {
-            return Err(unsupported);
-        }
         a.name(match (sub, sets) {
             (false, false) => "add_reg_w",
             (true, false) => "sub_reg_w",
@@ -2612,8 +2667,30 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         });
         ld_x(a, Reg::RAX, rn);
         ld_x(a, Reg::RCX, rm);
-        if amount != 0 {
-            emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+        // The operand is narrowed to 32 bits before the shift, because a w-form shift is a 32-bit shift: shifting the 64-bit
+        // register and reading its low half afterwards moves different bits in from above, which is how `lsr #4` on
+        // 0xffffff00 produced 0xfffffff0 instead of 0x0ffffff0 (docs/DECISIONS.md entry 929).
+        emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX);
+        // The shift the encoding carries, the same three types the 64-bit arm implements: the rows admit these words, so the
+        // arm has to translate them rather than refuse them, which is what made the coverage figure overstate by their count
+        // (docs/DECISIONS.md entry 929).
+        match shift {
+            0 => {
+                if amount != 0 {
+                    emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            1 => {
+                if amount != 0 {
+                    emit::shr_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            2 => {
+                if amount != 0 {
+                    emit::sar_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            _ => return Err(unsupported),
         }
         // No narrowing before the operation: a 32-bit x86 add reads the low half of its operands and writes a result whose
         // upper half is zero, so `add_reg32` and `sub_reg32` carry the operand size on their own. Narrowing first was
@@ -5898,6 +5975,71 @@ mod tests {
                 "0x{word:08x} with x1 = {x1:b}: the translator took the wrong path"
             );
         }
+    }
+
+    /// The shift types the add, subtract and logical arms now implement (docs/DECISIONS.md entry 929): the same operands and
+    /// the same amount under LSL, LSR and ASR, with a negative value so LSR and ASR cannot agree, and an amount of 4 so the
+    /// zero-shift case cannot pass. ROR is refused rather than translated, and that is asserted too.
+    #[test]
+    fn the_shift_types_give_three_different_answers_and_ror_is_refused() {
+        let x2 = 0xffff_ffff_ffff_ff00u64;
+        // (word, expected x0, what it is)
+        let cases: [(u32, u64, &str); 6] = [
+            (
+                0x8b02_1020,
+                0xffff_ffff_ffff_f000,
+                "add  x0, x1, x2, lsl #4",
+            ),
+            (
+                0x8b42_1020,
+                0x0fff_ffff_ffff_fff0,
+                "add  x0, x1, x2, lsr #4",
+            ),
+            (
+                0x8b82_1020,
+                0xffff_ffff_ffff_fff0,
+                "add  x0, x1, x2, asr #4",
+            ),
+            (0x0b42_1020, 0x0fff_fff0, "add  w0, w1, w2, lsr #4"),
+            (
+                0xaa42_1020,
+                0x0fff_ffff_ffff_fff0,
+                "orr  x0, x1, x2, lsr #4",
+            ),
+            (
+                0x8b42_1020,
+                0x0fff_ffff_ffff_fff0,
+                "add  x0, x1, x2, lsr #4 again",
+            ),
+        ];
+        for (word, want_x0, what) in cases {
+            let mut mem = vec![0u8; 0x4000];
+            mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+            mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
+            let mut ctx = Ctx {
+                x: {
+                    let mut x = [0u64; 32];
+                    x[30] = TEST_STOP;
+                    x[2] = x2;
+                    x
+                },
+                mem: std::ptr::null_mut(),
+                ..Ctx::default()
+            };
+            ctx.mem = mem.as_mut_ptr();
+            ctx.mem_len = mem.len() as u64;
+            let block = build(&mem, CODE, 16).expect("the word is a covered form");
+            block.run(&mut ctx);
+            assert_eq!(ctx.x[0], want_x0, "{what} must leave x0 = 0x{want_x0:x}");
+        }
+        // ROR is the one shift type the arms refuse, and a row whose mask admits it must not be read as covering it.
+        let mut mem = vec![0u8; 0x4000];
+        mem[CODE as usize..CODE as usize + 4].copy_from_slice(&0x8bc2_1020u32.to_le_bytes());
+        mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
+        assert!(
+            build(&mem, CODE, 16).is_err(),
+            "add x0, x1, x2, ror #4 must be refused, because the arm does not implement ROR"
+        );
     }
 
     /// The conditional-select family, run both ways with three distinct registers: `csel x0, x1, x2, eq` (0x9a820020) takes

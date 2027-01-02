@@ -189,3 +189,36 @@
 928	8	the length of the unconditional branch over the taken path, named in section 4
 928	19	the bit b40 starts at, named in section 2
 928	5	the number of cuts in the five-way disagreement, named in section 1
+#
+# 929
+929	9389	exact-mask count: `add x`, the shifted-register add at 64 bits, in the refused dump for this cut
+929	8690	exact-mask count: `subs x`, the flag-setting shifted-register subtract at 64 bits
+929	933	exact-mask count: `sub x`, the shifted-register subtract at 64 bits
+929	304	exact-mask count: `adds x`, the flag-setting shifted-register add at 64 bits
+929	19316	arithmetic: 9,389 + 8,690 + 933 + 304, the family's words
+929	2773	arithmetic: 2,268 + 298 + 2 + 205, the words the mask counted and the arms refused
+929	2268	the word count for `add_reg_w` in this cut's refusal dump, the largest of the overstatement's four rows
+929	298	the word count for `sub_reg_w` in the same dump
+929	2	the word count for `adds_reg_w` in the same dump, and the section number the entry points a reader at
+929	205	the word count for `subs_reg_w` in the same dump
+929	3	the shift field's value for ROR, which is the one the arms refuse, and the section number the entry points at
+929	1648	arithmetic: 1,705 words of the 64-bit logical trio with a shift or an amount, less 57 the rule excludes for ROR
+929	20964	arithmetic: 19,316 + 1,648, the coverage delta this cut moved
+929	2959788	928's coverage figure, printed by the coverage row at that tree and quoted for comparison
+929	93.530	arithmetic: 2,959,788 / 3,164,528, the coverage share at 928
+929	94.141	the prediction stated before the arm was written, rounded from 2,979,104 by mask
+929	183776	arithmetic: 3,164,528 - 2,980,752, the gap on the arm measure
+929	59	the CI step the 928 landing gate failed at, named in section 6
+929	104	the unnamed-refusal count entry 923's block quotes and this tree no longer measures
+929	11	the `integer data-processing` family count entry 923's block quotes and this tree no longer measures
+929	8	the `integer data-processing` family count this tree measures, quoted in section 6 and in the block below it
+929	14	the line count entry 704's block quotes from the blocks guard's passing run
+929	15	the line count the blocks guard prints now, from the block that gained a line
+929	1	the number of stops the stops row reported as new after the fixture grew
+929	236	the form count the sweep generator derived at 23fcf988, before this cut's two rows
+929	529	the case count the sweep generator derived at 23fcf988
+929	535	the case count the sweep generator derives at this tree, six more than 529
+929	31	the register number the sweep sets each declared field to, and the one the compare form pins Rd to
+929	32	the width of the w forms, named throughout the entry
+929	64	the width of the x forms, named throughout the entry
+929	929	the entry number section 6 names as the successor of 923's two superseded lines, written before a comma so the record's own numbering rule does not catch it

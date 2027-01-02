@@ -100,7 +100,7 @@ LOGIC
 grep -P '^147\t' scripts/entry-block-supersessions.txt > "$work/one147.txt"
 declared=$(grep -cv '^#\|^$' "$work/one147.txt")
 out=$(run "$work/one147.txt" "$logic" 147) || true
-if grep -q "$declared declared, $declared applied in this pass, 0 not judged" <<<"$out" && grep -q "0 refused" <<<"$out"; then
+if grep -q "$declared declared, $declared applied in this pass, 0 not judged" <<<"$out" && grep -q ", 0 refused, ceiling " <<<"$out"; then
   echo "entry block supersessions: the superseded line is excused and the correction is applied, counted as applied"
 else
   fail "the real supersession file was not applied against a log that holds the correction: $out"
@@ -111,7 +111,7 @@ fi
 # proving nothing about a missing reproduction (docs/DECISIONS.md entry 713).
 grep -v "which is now 32" "$logic" > "$work/logic-thin.log"
 out=$(run scripts/entry-block-supersessions.txt "$work/logic-thin.log" 147) || true
-if grep -q "is not in the log" <<<"$out" && ! grep -q "0 refused" <<<"$out"; then
+if grep -q "is not in the log" <<<"$out" && ! grep -q ", 0 refused, ceiling " <<<"$out"; then
   echo "entry block supersessions: with a declaration's correction removed from the log, the pass refuses it"
 else
   fail "a declaration whose correction is absent from the log was not refused, so the synthetic half cannot fail: $out"
@@ -146,7 +146,7 @@ grep -q "is not in the log" <<<"$out" \
 near_line="  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 5 weak left at zero"
 printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "$old_line" "$near_line" > "$work/near.txt"
 out=$(run "$work/near.txt" "$logic" 147) || true
-if grep -q "is not in the log" <<<"$out" && ! grep -q "0 refused" <<<"$out"; then
+if grep -q "is not in the log" <<<"$out" && ! grep -q ", 0 refused, ceiling " <<<"$out"; then
   echo "entry block supersessions: a successor that clears the quote bar but is not the correction is refused"
 else
   fail "a near-miss successor - same line, one figure moved, absent from the log - was accepted: $out"
@@ -155,7 +155,7 @@ fi
 # declaration to count: the same declaration with the line the log does print is accepted.
 printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "$old_line" "$new_line" > "$work/near-ok.txt"
 out=$(run "$work/near-ok.txt" "$logic" 147) || true
-if grep -q "0 refused" <<<"$out"; then
+if grep -q ", 0 refused, ceiling " <<<"$out"; then
   echo "entry block supersessions: the same declaration with the line the log prints is accepted, so the bar passes"
 else
   fail "the declaration whose successor the log prints was refused, so the near-miss case proves nothing: $out"
@@ -207,7 +207,7 @@ else
 fi
 cat scripts/entry-block-supersessions.txt scripts/entry-block-supersessions-record.txt > "$work/both.txt"
 out=$(run "$work/both.txt" "$log" 147) || true
-if grep -q "0 refused" <<<"$out"; then
+if grep -q ", 0 refused, ceiling " <<<"$out"; then
   echo "entry block supersessions: with the supersession on file the same exception above the ceiling is allowed"
 else
   fail "the exception above the ceiling was refused even with its supersession: $out"
@@ -223,7 +223,7 @@ rc=0
 out=$(python3 scripts/entry-blocks.py docs/DECISIONS.md "$log" --kind probe-guard --entry 282 --entry 283 --entry 285 2>&1) || rc=$?
 echo "entry block supersessions: the probe-guard pass on the gate's log exited $rc; the status is not this row's to judge, the words are"
 if grep -q "not judged because this pass's log is not the one the correction is reproduced in" <<<"$out" \
-  && grep -q "0 refused" <<<"$out"; then
+  && grep -q ", 0 refused, ceiling " <<<"$out"; then
   echo "entry block supersessions: a pass whose log cannot hold the correction reports that it did not judge it, and refuses nothing"
 else
   fail "the probe-guard pass judged a supersession its log cannot reproduce: $out"
@@ -265,7 +265,7 @@ if grep -q "^$row_name: skipped," "$winlog" 2>/dev/null; then
   awk '!/^#/ && !/^$/ { print; exit }' scripts/entry-block-supersessions.txt > "$work/one.txt"
   out=$(run "$work/one.txt" "$winlog" 147) || true
   if grep -q "not judged because the row that reproduces the correction ($row_name) skipped in this log" <<<"$out" \
-    && grep -q "0 refused" <<<"$out"; then
+    && grep -q ", 0 refused, ceiling " <<<"$out"; then
     echo "entry block supersessions: a log whose producing row skipped does not judge the supersession, and refuses nothing"
   else
     fail "a supersession was judged against a log in which its producing row skipped: $out"
@@ -301,7 +301,7 @@ if grep -q '^695	716	' scripts/entry-block-supersessions.txt; then
       awk -F'\t' '!/^#/ && NF == 5 { print "==== " $3; print $5 }' scripts/entry-block-supersessions.txt
     } > "$work/all.log"
     out=$(run scripts/entry-block-supersessions.txt "$work/all.log" 695) || true
-    if grep -q '0 refused' <<<"$out" && grep -q "$declared_all applied in this pass, 0 not judged" <<<"$out"; then
+    if grep -q ', 0 refused, ceiling ' <<<"$out" && grep -q "$declared_all applied in this pass, 0 not judged" <<<"$out"; then
       echo "entry block supersessions: with every correction present, all $declared_all declarations apply and nothing is refused"
     else
       fail "a log holding every correction did not apply every declaration: $out"
@@ -316,7 +316,7 @@ if grep -q '^695	716	' scripts/entry-block-supersessions.txt; then
       awk -F'\t' '!/^#/ && NF == 5 && $1 != "147" { print "==== " $3; print $5 }' scripts/entry-block-supersessions.txt
     } > "$work/skip.log"
     out=$(run scripts/entry-block-supersessions.txt "$work/skip.log" 695) || true
-    if grep -q '0 refused' <<<"$out" && grep -q '1 not judged' <<<"$out"; then
+    if grep -q ', 0 refused, ceiling ' <<<"$out" && grep -q '1 not judged' <<<"$out"; then
       echo "entry block supersessions: with the Linux-only row skipping, its declaration is not judged and nothing is refused"
     else
       fail "a log whose producing row skipped refused a supersession: $out"

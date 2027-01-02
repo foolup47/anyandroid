@@ -1,4 +1,4 @@
-case_135 sp-sweep 25044 1895826400 StackPointer
+case_141 sp-sweep 26100 1895826400 StackPointer
 case_add_b b5b 52 1310819330 Unsupported
 case_add_s b5b 16 1319207938 Unsupported
 case_addp_2d b5h 332 1323416578 Unsupported
@@ -14,7 +14,7 @@ case_cmhi_s b5b 268 1856058370 Unsupported
 case_dp1src_rev b1a 12396 3670019106 Unsupported
 case_dpimm_addsub b1a 1424 2441084004 Unsupported
 case_dpimm_ccmp b1a 10376 4198629376 Unsupported
-case_dpreg_arith b1a 1688 3410233379 Unsupported
+case_dpreg_arith b1a 1700 2317484231 Unsupported
 case_dpreg_extend b1a 10352 2334261249 Unsupported
 case_dpreg_longmul b1a 1820 2611085347 Unsupported
 case_dpreg_muldiv b1a 1800 2596407302 Unsupported

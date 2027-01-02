@@ -157,6 +157,12 @@ EXCEPTION_KINDS = ("log", "probe-log", "probe-guard")
 
 
 SUPERSESSIONS = "scripts/entry-block-supersessions.txt"
+# The declarations whose evidence is a record-pass row live in a second file (docs/DECISIONS.md entry 927), and a pass that
+# reads one file excuses half the record: the log pass never saw entry 704's declaration, so a line the record pass corrects
+# read as missing in the code gate, and the record pass never saw the log's, so an exception above the ceiling was refused.
+# Both passes read the union now. A path given with --supersessions replaces the union rather than joining it, because the
+# rows that plant a declaration in a scratch file are proving what one file does (docs/DECISIONS.md entry 929).
+RECORD_SUPERSESSIONS = "scripts/entry-block-supersessions-record.txt"
 
 
 def skeleton(line: str) -> str:
@@ -382,7 +388,7 @@ def row_ran_and_dropped(log_lines: list, row_name: str, old_line: str) -> tuple:
     return True, True, ""
 
 
-def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wanted: list = None) -> tuple:
+def read_supersessions(paths, found: dict, log_lines: list, kind: str, wanted: list = None) -> tuple:
     """(by_entry, declared, defects, not_judged, applied) read from scripts/entry-block-supersessions.txt.
 
     A supersession says a quoted line a later entry records as superseded can no longer be in the log, and names the line it
@@ -411,21 +417,33 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
         # and record passes read different files, and asking them to reproduce a gate line fails a job for a mechanism it
         # never ran - which is what happened to 499 on the probe-guard job (docs/DECISIONS.md entry 501). The count is
         # returned so the pass can say it did not judge rather than leaving the reader to assume it passed.
-        try:
-            declared = sum(
-                1 for line in open(path, encoding="utf-8").read().splitlines()
-                if line.strip() and not line.lstrip().startswith("#") and len(line.split("\t")) == 5
-            )
-        except (OSError, ValueError):
-            declared = 0
+        # The declarations are still read here, from every file the pass reads, because the ceiling rule needs them: an
+        # exception above the ceiling is allowed only when a newer entry records the line as superseded, and a pass that
+        # read one file refused the exceptions whose declaration lives in the other (docs/DECISIONS.md entry 929).
+        for one_path in paths:
+            try:
+                text = open(one_path, encoding="utf-8").read()
+            except (OSError, ValueError):
+                continue
+            for line in text.splitlines():
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                fields = line.split("\t")
+                if len(fields) != 5:
+                    continue
+                declared += 1
+                if fields[0].isdigit():
+                    by_entry.setdefault(int(fields[0]), {})[fields[3].replace("\\t", "\t")] = fields[4].replace("\\t", "\t")
         return by_entry, declared, 0, declared, 0
-    try:
-        text = open(path, encoding="utf-8").read()
-    except (OSError, ValueError):
-        print("entry block supersessions: {} cannot be read, so no line is superseded".format(path))
-        return by_entry, declared, 1, 0, 0
     present = {one.strip() for one in log_lines}
-    for line in text.splitlines():
+    lines_of = []
+    for one_path in paths:
+        try:
+            lines_of.extend((one_path, one) for one in open(one_path, encoding="utf-8").read().splitlines())
+        except (OSError, ValueError):
+            print("entry block supersessions: {} cannot be read, so no line is superseded".format(one_path))
+            defects += 1
+    for path, line in lines_of:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         fields = line.split("\t")
@@ -967,7 +985,7 @@ def main() -> int:
     # superseded, so the ceiling rule needs to know about supersessions before it judges an exception
     # (docs/DECISIONS.md entry 498).
     superseded, superseded_here, supersession_defects, supersession_unjudged, supersession_applied = read_supersessions(
-        supersessions_path or SUPERSESSIONS, found, log_lines, kind, wanted
+        [supersessions_path] if supersessions_path else [SUPERSESSIONS, RECORD_SUPERSESSIONS], found, log_lines, kind, wanted
     )
     defects = supersession_defects
     if superseded_here:

@@ -45479,3 +45479,118 @@ pair_unnamed_departed 0
 pair_unnamed_joined 0
 translator_accepted 2962242
 <!-- /entry-figures -->
+
+## 929. The 64-bit add and subtract with a shifted register, a coverage figure that counted masks as arms, and a 32-bit shift done at 64.
+
+**1. What the family is, and what it turned out not to be.** By exact masks the largest thing left was the shifted-register
+add and subtract at 64 bits: `add x` 9,389, `subs x` 8,690, `sub x` 933, `adds x` 304, 19,316 words in all, against the
+worklist's group for that region. It looked like four new rows. It was not: the table already carried `add_reg` and `sub_reg`
+at exactly those masks, and `subs_reg` for the compare form with Rd pinned to 31, and the words were refused because the arms
+returned an error on any shift and because `adds` had no row at all. That is the first cut whose family was already claimed
+and whose work was in the arms.
+
+**2. The arms take the shift the encoding carries.** The 64-bit add and subtract arm now implements LSL, LSR and ASR from the
+shift field and imm6, and refuses ROR rather than pretending: the rows' masks leave the shift field free, so the arm is what
+makes the field mean something. `adds_reg` and `subs_reg_rd` are new rows, the latter placed after the compare row so the
+pinned row keeps its own sample. The same shift handling went into the 32-bit add and subtract arm and into the 64-bit logical
+trio, for the reason in section 3.
+
+**3. The finding: the coverage figure counted masks as arms, by 2,773 words.** The coverage row counts a word covered when a
+row's mask matches and the row's `accepts` rule agrees. That rule was a hand-kept list naming only some rows, and the 32-bit
+add and subtract rows were not on it while their arms refused every shift and every non-zero amount. So 2,773 words
+(`add_reg_w` 2,268, `sub_reg_w` 298, `adds_reg_w` 2, `subs_reg_w` 205) were counted as translated and were refused at run time.
+Every coverage figure the record has quoted since the 32-bit add and subtract family landed carries that overstatement, and the
+worklist's refused population carries it in the other direction. It is the fourth hand-kept list to cost a cut and the first
+one to have corrupted a headline number. The repair is not a better list: the arms now translate what their rows admit, and the
+`accepts` rule narrows only the one thing the arms still refuse - a shift field of 3, which is ROR - so it names a field rather
+than a set of words. What remains owed is the instrument: an arm probe that walks every free field of every row, records what
+each arm accepts, and writes a table the coverage row reads, with a check that a row with an unprobed free field is an error.
+That is 930's first item.
+
+**4. The bug the test caught, which is the reason the test exists.** The 32-bit arm shifted the 64-bit register and read its low
+half afterwards, so a w-form shift moved different bits in from above: `add w0, w1, w2, lsr #4` on 0xffffff00 gave
+`0xfffffff0` where `0x0ffffff0` is right. The case that caught it is six encodings with the same operand and the same amount of
+4 under LSL, LSR and ASR - a negative value so LSR and ASR cannot agree, and an amount so the zero-shift case cannot pass -
+plus the 32-bit form, the logical arm, and a case asserting ROR is refused. The w-form operand is narrowed before the shift now.
+Two of the three expectations in that test were mine and wrong on the way, and the engine was right both times: the shifted
+value's low nibble is zero, so LSR and ASR both end in `f0` and not in `ff`.
+
+**5. What it moved, and what the number now means.** Measured at this tree: object coverage 2,980,752 of 3,164,528, 94.193%,
+against 2,959,788 and 93.530% at 928. The delta is 20,964, and it is two things: 19,316, the family this cut was about, and
+1,648 words of the 64-bit logical trio that the `accepts` rule had been excluding and the arm now translates. The prediction was
+94.141% and the difference is exactly that 1,648, which the correction explains. The gap on the arm measure is 183,776. The
+2,773 words of section 3 do not move the figure, because they were already in it: the honesty moved, not the number.
+
+**6. Three red steps the 928 landing gate named, and a list that was behind the tree.** The landing gate on 928 reached step
+59, and what it named there is this cut's work as much as 928's. `scripts/entry-blocks.py` read one supersession file, the one
+the code gate's declarations live in, so the declarations whose evidence is a record-pass row were invisible to it: entry 704's
+block quotes `14 line(s)` where that row prints 15, its correction is declared in `scripts/entry-block-supersessions-record.txt`,
+and the log pass reported the line as missing because it never opened that file. Both passes read the union now, and a path
+given with `--supersessions` still replaces the union rather than joining it, because the rows that plant a declaration in a
+scratch file are proving what one file does. Entry 923's two blocks quote the pair row's unnamed-refusals total and one family
+line, and this cut's arms moved both: the row prints 97 measured and 97 declared where the block quotes 104, and `integer
+data-processing` is 8 where the block quotes 11. Both lines are declared superseded from 923 to 929, with the lines this entry
+quotes below, because a correction is declared in the entry that made it and checked against the log that carries it. Entry
+927's restored tree line names `6b31fca6a6558332`, which is 927's own tree at 37769e6e, and `scripts/entry-tree-corrections.txt`
+did not record it: it does now, as a pair whose old value is absent rather than an earlier hash, because 927 carried no tree line
+at all and 928 added the one that states it. Last, the pair row red on the set rather than on the count, which is the row
+working: this cut's arms translated `0xcb440823` and refuse `0x8a2200c7`, so `scripts/arm64-refusal-unnamed.txt` names the
+measured set - one line swapped, the count still 97 - rather than the cut carrying a list that no longer describes the decoder.
+
+```
+arm64 pair: unnamed refusals: 97 measured, 97 declared, 0 joined the count with no line, 0 declared and not measured
+arm64 pair: unnamed refusals: family "integer data-processing": 8
+```
+
+**7. The fixture grew because the table did, and three tables that name a case by its label.** The sweep generates a case for
+every form in the builder's table, with each register field that form declares set to 31, so two new rows are two new forms and
+six new cases: 236 forms and 529 cases at 23fcf988, 238 and 535 here, which is the generator reproducing the table rather than a
+fixture edited by hand. `scripts/arm64-fixture-regen.sh sp-sweep --write --accept-source-change` rewrote the source, the
+prebuilt bytes and symbols, the oracle's golden and the pins, the row then passed over the regenerated fixture with nothing
+written, and a second generation produced the same bytes and the same pins. What that moved is worth stating because it is
+where the fixture and the record disagree: the refused sweep case is a stack-pointer stop, its label went from case_135 to
+case_141, and three tables key it by that label - `scripts/arm64-refusal-unnamed.txt`, `scripts/arm64-refusal-families.txt`
+and `scripts/arm64-stops-baseline.txt`. All three were updated to what the rows measure, the stops baseline only after the row
+printed 0 regressed with 1 new, which is the order the baseline's own rule asks for.
+
+**8. The diff, as files and line counts.** The diff is taken against 23fcf9886ed0d3422873536abe4c3ada1dbb5009, which is 928 on main and the commit this cut sits on: `crates/arm64/src/block.rs` 168 added, 26 deleted; `docs/DECISIONS.md` 115 added, 0 deleted; `fixtures/arm64/sp-sweep/cases.s` 1292 added, 998 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.syms` 545 added, 539 deleted; `fixtures/arm64/sp-sweep/prebuilt/cases.text` binary; `fixtures/arm64/sp-sweep/prebuilt/oracle.txt` 194 added, 188 deleted; `fixtures/arm64/sp-sweep/prebuilt/pins.txt` 4 added, 4 deleted; `scripts/arm64-refusal-families.txt` 1 added, 1 deleted; `scripts/arm64-refusal-unnamed.txt` 2 added, 2 deleted; `scripts/arm64-stops-baseline.txt` 2 added, 2 deleted; `scripts/entry-block-supersessions.txt` 2 added, 0 deleted; `scripts/entry-blocks.py` 33 added, 15 deleted; `scripts/entry-fence-coverage.py` 3 added, 1 deleted; `scripts/entry-prose-number-exceptions.txt` 33 added, 0 deleted; `scripts/entry-tree-corrections.txt` 4 added, 0 deleted; `scripts/row-entry-block-supersessions.sh` 9 added, 9 deleted; `scripts/row-arm64-object-coverage.sh` 9 added, 1 deleted. That is all 17 file(s).
+
+Executable tree: `ff1e285e5a86c893` over 1253 files, by the recipe at this commit.
+
+**What this entry does not establish.** That the arm-measured coverage figure is right for every row: the `accepts` rule still
+narrows one field by hand, and the 2,773 was found by reading the arms rather than by an instrument, so another row whose arm
+refuses what its mask admits would still be counted. That the shift handling is complete: ROR is refused, which is 57 words in
+this object, and the extended-register form at 64 bits is still refused. That the 20,964 is the whole story of the move: it is
+19,316 and 1,648 reconciled exactly against the object's own words, and the reconciliation was done by counting the object
+rather than by the coverage row.
+
+Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report; locally the code gate ran its whole row list
+with one failure, `scripts/row-thunk-throw.sh`, whose C++ throw probe dies on a segmentation fault on this host and does the
+same at 23fcf988, so that row is this host's and not this cut's; it is named here rather than chased.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 238
+b5c_cases 66
+crate_tests_linux 69
+drift_covered 2968782
+drift_net -5432
+drift_over 6573
+drift_under 12005
+form_covered 238
+form_forms 33
+object_covered 2980752
+object_percent 94.193
+object_rows 238
+object_words 3164528
+pair_agreed 729
+pair_differed 0
+pair_enumerated 832
+pair_faulted 6
+pair_floor 4
+pair_refused 97
+pair_unnamed 97
+pair_unnamed_declared 97
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2974214
+<!-- /entry-figures -->

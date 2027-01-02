@@ -81,7 +81,15 @@ rows = [(n, int(m.replace('_', ''), 16), int(v.replace('_', ''), 16))
 
 def accepts(name, w):
     """The checks the arm makes after its mask matches, copied from block.rs. A row not listed here has none."""
-    if name in ('add_reg', 'sub_reg', 'and_reg', 'orr_reg', 'eor_reg'):
+    # The add, subtract and logical arms all implement the shift their encoding carries now, so no row is narrowed for it:
+    # a row's coverage is the words its arm accepts, and the accepts rule is where the two differ (docs/DECISIONS.md entry
+    # 929). What is left here is the two refusals that are still a mask admitting what an arm refuses.
+    if name in ('add_reg', 'sub_reg', 'adds_reg', 'subs_reg_rd', 'add_reg_w', 'sub_reg_w', 'adds_reg_w',
+                'subs_reg_w', 'and_reg', 'orr_reg', 'eor_reg'):
+        # These arms implement LSL, LSR and ASR and refuse ROR, so a word whose shift field is 3 is admitted by the row's
+        # mask and refused by the arm - which is the one place this rule still has to narrow, and it names the field the
+        # arm itself reads rather than a set of words (docs/DECISIONS.md entry 929).
+        return ((w >> 22) & 3) != 3
         return ((w >> 22) & 3) == 0 and ((w >> 10) & 0x3f) == 0
     if name.startswith(('ldr_reg', 'str_reg')):
         # The sixteen register-offset rows pin their option and S, so the mask already decides this; the arm's own check
