@@ -415,6 +415,9 @@ step bash scripts/row-arm64-accept-probe.sh
 step bash scripts/row-arm64-object-coverage.sh
 # The families behind the object's refused words, counted in that same pass and reconciled against its own coverage figure:
 # 574,271 refused words in 23 families, and a word forced into a neighbouring family is caught (docs/DECISIONS.md entry 718).
+# The families ranked by exact sum, named by what their words disassemble to, with the mask and predicate counts beside each
+# (docs/DECISIONS.md entry 941): the worklist's own ranking carried a label no one had checked against a word.
+step bash scripts/row-arm64-family-rank.sh
 step bash scripts/row-arm64-object-families.sh
 # A family figure is a sum over its encodings, and a sum is a count of words only when the encodings tile the family: this
 # row asserts sum against union in one named unit and refuses a mask that lets two encodings take the same word, which is the

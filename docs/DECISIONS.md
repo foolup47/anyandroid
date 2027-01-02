@@ -46572,3 +46572,36 @@ Executable tree: `c0224219e9abdf95` over 1263 files, by the recipe at this commi
 **What this entry does not establish.** That the group is covered: 25,826 of its words are still unclaimed, the lane moves are its smallest part, and the arithmetic families - add, mul, fmul, fmla, the widening and narrowing forms - are untouched. It does not establish the forms the oracle will not emulate: those are claimed, and no case compares them. And it does not establish the scalar FP family, which this entry measures at 19,524 unclaimed and leaves alone.
 
 Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report.
+
+## 941. The families ranked by exact sum, each named by what its words disassemble to, with the mask and predicate counts beside it.
+
+**1. What this row is for.** The worklist ranked families by a figure nothing re-derived, and two defects came out of that in one day. It called the family at bits 28-25 = 0111 the scalar FP data-processing group when every word in it is Advanced SIMD, and the same family carried a 963-word over-claim by five masks that only a hand measurement found (docs/DECISIONS.md entries 940 and 939). Both were things a row should have printed, so this one prints them: for each family, the words the object holds in it, how many no row claims at mask level, how many no row claims once the accepts table is applied, and a name taken from disassembling the words themselves.
+
+**2. What it prints at this tree.** The ten largest families by exact sum, and the two counts beside each:
+  op1=0 op0=0111  44,936 words  25,826 unclaimed at both levels  uaddw2/uaddw/add
+  op1=0 op0=1111  41,185  19,524  fmov/scvtf/fcmp
+  op1=1 op0=1101  51,139  14,481  umaddl/ccmn/umull
+  op1=0 op0=1101  30,648  14,264  ccmp/mul/madd
+  op1=1 op0=1000  312,044  3,494  cmn/adds
+  op1=1 op0=0101  329,978  2,919  tst
+  op1=0 op0=1000  75,975  2,485  cmn/adds
+  op1=1 op0=1100  797,935  2,249  ldursw/ldrsw
+  op1=0 op0=0110  7,844  2,187  ld1
+  op1=0 op0=0101  114,061  1,999  bic
+The object holds 3,164,528 words, 92,636 of them unclaimed at both levels, and the ten families account for 89,428 of that - so the tail below the tenth is 3,208 words, which is what "the largest family left" was always meant to mean.
+
+**3. The name comes from the words, not from a label.** Each family is named here by the three mnemonics its sampled words most often disassemble to, produced by one llvm-mc call over up to twelve words of each family. That is the check the old label would have failed: the family called scalar FP disassembles to uaddw2, uaddw and add, and its words carry vector lane operands, while the family whose words really are scalar - fmov, scvtf, fcmp, fmadd, fcsel - sits at bits 28-25 = 1111. A label is a claim about a population, and this prints the population.
+
+**4. What it asserts.** The arithmetic: the ranking's own totals are printed beside it and the parts are checked against them, so a family dropped or double-counted is a failure rather than a tidier table. The ordering: the predicate column is non-increasing down the page. Each row's own arithmetic: predicate no larger than mask, mask no larger than the family's words. And the derivation: every row carries a name, and the name is a mnemonic llvm-mc produced for a word of that family rather than a string somebody typed.
+
+**5. The mutation, and why it is a mask rather than a table entry.** A copy of block.rs with movi's mask widened back to its pre-940 value must lower the mask column, and it does: 25,826 falls to 25,054 for that family. The predicate column is computed from the rows and the accepts table together, and today the two columns agree word for word on this object - which is itself the assertion worth having, because the day they disagree is the day a mask has been widened past what its body takes, the shape that cost 940 its 963 words. The first mutation I wrote removed an accepts-table restriction instead and moved nothing, because the repair in 940 pinned the field in the mask, so the restriction was no longer free to be recorded; that is recorded here rather than quietly replaced, because a mutation that cannot fail is the defect the row is meant to catch.
+
+**6. The diff, as files and line counts.** The diff is taken against 349779828f58545b52e31e78374ea973f8c16787, the commit this cut sits on: `.github/workflows/native-loader.yml` 4 added, 0 deleted; `docs/DECISIONS.md` 33 added, 0 deleted; `scripts/arm64-arm-verdicts.py` 54 added, 0 deleted; `scripts/arm64-family-rank.py` 183 added, 0 deleted; `scripts/gate.sh` 3 added, 0 deleted; `scripts/row-arm64-family-rank.sh` 83 added, 0 deleted. That is all 6 file(s).
+
+Executable tree: `4d7c0fcd87e247c1` over 1266 files, by the recipe at this commit.
+
+**The gap the ranking row could not explain, and the arm that explains it.** The row prints a mask count and a predicate count beside each family, and it refused the tree where the predicate exceeded the mask - correctly, because a word the table refuses is either a mask that over-claims or a table that cannot express a constraint between two fields. `scripts/arm64-arm-verdicts.py` settles the disputed words by asking `accept_probe` in one batch, and the ranking row now carries a mask-over-claims column that must equal the gap between the two counts, so a gap that is not accounted for fails instead of reading as an outlier (docs/DECISIONS.md entry 942 carries the measurement: 763 disputed words, 565 accepted and 198 refused).
+
+**What this entry does not establish.** That the ranking is complete: it prints ten families, and the tail below them is a sum rather than a list. It does not establish that a name is the right name for a family, only that it is what the words disassemble to. And it does not measure anything about the families themselves: a family with 2,249 unclaimed words is a figure, not a plan.
+
+Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report.

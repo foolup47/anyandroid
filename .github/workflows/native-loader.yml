@@ -201,6 +201,10 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-arm64-accept-probe.sh
       - name: The object census, counted the way the arms decide
         run: bash scripts/ci-log.sh bash scripts/row-arm64-object-coverage.sh
+      # The families ranked by exact sum, each named by what its words disassemble to, with the mask and predicate counts
+      # beside it and a mutation that widens a mask (docs/DECISIONS.md entry 941).
+      - name: The ARM64 encoding families, ranked by what their words disassemble to
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-family-rank.sh
       - name: The families behind the object's refused words, reconciled against that census
         run: bash scripts/ci-log.sh bash scripts/row-arm64-object-families.sh
       - name: A family's encodings tile its words, asserted rather than summed
