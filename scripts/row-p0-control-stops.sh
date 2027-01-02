@@ -124,13 +124,21 @@ trace_rc=0
 # nothing sets ships dead, and 761's did exactly that - the variable was read in the loader and set nowhere, so the Windows
 # run would have printed the same 4-of-6 with no relocation line anywhere (docs/DECISIONS.md entry 762).
 trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_TRACE_RELOC=1 ANYANDROID_FAULT_LOG="$work/fault.log" ANYANDROID_TRACE_CALLS=1 ANYANDROID_TRACE_CALL_ARGS=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
-# DIAGNOSTIC, never merged (branch diag/calltrace-pe): print what the export-call trace said, including when it said nothing.
-call_trace_lines=$(printf '%s\n' "$trace" | grep -e '^call trace: ' -e '^call args: ' || true)
+# DIAGNOSTIC, never merged (branch diag/calltrace-pe): print what each instrument said, including when it said nothing, so
+# silence is a statement about the instrument rather than an absence a reader has to interpret.
+call_trace_lines=$(printf '%s\n' "$trace" | grep '^call trace: ' || true)
 if [ -n "$call_trace_lines" ]; then
-  echo "p0 control stops: the export-call and argument trace printed $(printf '%s\n' "$call_trace_lines" | grep -c .) line(s), and they are:"
+  echo "p0 control stops: the export-call trace printed $(printf '%s\n' "$call_trace_lines" | grep -c .) line(s), and they are:"
   printf '%s\n' "$call_trace_lines" | sed 's/^/p0 control stops:   /'
 else
   echo "p0 control stops: the export-call trace printed no line at all on this run"
+fi
+call_args_lines=$(printf '%s\n' "$trace" | grep '^call args: ' || true)
+if [ -n "$call_args_lines" ]; then
+  echo "p0 control stops: the argument trace printed $(printf '%s\n' "$call_args_lines" | grep -c .) line(s), and they are:"
+  printf '%s\n' "$call_args_lines" | sed 's/^/p0 control stops:   /'
+else
+  echo "p0 control stops: the argument trace printed no line at all on this run, so either its switch did not reach the shim or the guest made no call before it died"
 fi
 echo "p0 control stops: the load ran with trace_rc=$trace_rc and printed $(printf '%s\n' "$trace" | grep -c . || true) line(s); the last 30 of them are:"
 printf '%s\n' "$trace" | tail -30 | sed 's/^/p0 control stops:   /'
