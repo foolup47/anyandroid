@@ -32,7 +32,14 @@ pub mod threads;
 pub mod unwind;
 
 use std::fmt;
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
+
+/// The initialiser in progress, so a fault handler can name it: one-based index, and the total the object declared. Zero
+/// means no initialiser is running, which is every moment outside the load (docs/DECISIONS.md entry 937).
+pub static INIT_IN_PROGRESS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+pub static INIT_TOTAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 use syms::{ElfModule, ElfTables, Hash, Module, STB_WEAK, STT_FUNC, STT_TLS};
 
 const PT_LOAD: u32 = 1;
@@ -1991,32 +1998,77 @@ impl Image {
                 if self.init.is_some() { "present" } else { "absent" }
             );
         }
-        if let Some(v) = self.init {
-            let at = self.base + v as usize;
-            if trace {
-                eprintln!(
-                    "loader init: {module} about to call DT_INIT at {at:#x}, the first of {count}"
-                );
-            }
-            unsafe { call_startup(at) };
-            if trace {
-                eprintln!("loader init: {module} DT_INIT at {at:#x} returned");
+        let base = self.base;
+        let init = self.init;
+        let array = self.init_array.clone();
+        // The initialisers run on a stack the loader creates and sizes, not on the caller's (docs/DECISIONS.md entry 937).
+        // A Windows run died with 0xc00000fd at a stack pointer that was the host thread's, which says the guest's
+        // constructors had been running on whatever stack did the load: one megabyte on a Windows main thread, two on a Rust
+        // one, and nothing in this tree chose it. The size is 8 MiB, which is twice the largest default a host here gives a
+        // thread, so a constructor that recurses has the room a guest on a 64-bit host would expect, and it is committed
+        // lazily, so the cost is address space rather than memory. What it buys beyond the room is attribution: the index is
+        // recorded before each call, so a death inside one names which initialiser it was instead of leaving a stack pointer
+        // at the guard page.
+        const INIT_STACK: usize = 8 * 1024 * 1024;
+        let spawned = std::thread::Builder::new()
+            .name("guest-init".into())
+            .stack_size(INIT_STACK)
+            .spawn(move || {
+                let mut index = 0usize;
+                if let Some(v) = init {
+                    let at = base + v as usize;
+                    index += 1;
+                    INIT_IN_PROGRESS.store(index, Ordering::Relaxed);
+                    INIT_TOTAL.store(count, Ordering::Relaxed);
+                    if trace {
+                        eprintln!(
+                            "loader init: {module} about to call DT_INIT at {at:#x}, the first of {count}"
+                        );
+                    }
+                    unsafe { call_startup(at) };
+                    if trace {
+                        eprintln!("loader init: {module} DT_INIT at {at:#x} returned");
+                    }
+                }
+                let total = array.len();
+                for (at_index, at) in array.into_iter().enumerate() {
+                    // `init_array` comes from `array_after_relocation`, so its entries are already absolute: adding the base
+                    // again sent the first call to 0xffa0744af070, an address outside the module, and the process died with
+                    // 139. The trace line names the address, which is how the double add was found.
+
+                    index += 1;
+                    INIT_IN_PROGRESS.store(index, Ordering::Relaxed);
+                    if trace {
+                        eprintln!(
+                            "loader init: {module} about to call DT_INIT_ARRAY entry {at_index} of {total} at {at:#x}, initialiser {index} of {count}"
+                        );
+                    }
+                    unsafe { call_startup(at) };
+                    if trace {
+                        eprintln!("loader init: {module} DT_INIT_ARRAY entry {at_index} of {total} at {at:#x} returned");
+                    }
+                }
+                INIT_IN_PROGRESS.store(0, Ordering::Relaxed);
+            });
+        match spawned {
+            Ok(handle) => match handle.join() {
+                Ok(()) => self.started = true,
+                // A thread that panicked did not finish the list, so the object is not started: the count it printed and the
+                // index it recorded say where it stopped, and marking it started would hide both (docs/DECISIONS.md entry 937).
+                Err(_) => {
+                    let name = self.path.clone();
+                    eprintln!(
+                        "loader init: {name} died inside one of its {count} initialiser(s), so it is not marked started"
+                    );
+                }
+            },
+            // An object whose initialisers did not run is not started, and saying so is the difference between a module
+            // that works and one that looks loaded and has no constructors behind it (docs/DECISIONS.md entry 719).
+            Err(error) => {
+                let name = self.path.clone();
+                eprintln!("loader init: {name} could not start its initialiser thread ({error}), so its {count} initialiser(s) did not run and the module is not started");
             }
         }
-        let total = self.init_array.len();
-        for (index, at) in self.init_array.clone().into_iter().enumerate() {
-            if trace {
-                eprintln!(
-                    "loader init: {module} about to call DT_INIT_ARRAY entry {index} of {total} at {at:#x}, initialiser {} of {count}",
-                    index + 1 + usize::from(self.init.is_some())
-                );
-            }
-            unsafe { call_startup(at) };
-            if trace {
-                eprintln!("loader init: {module} DT_INIT_ARRAY entry {index} of {total} at {at:#x} returned");
-            }
-        }
-        self.started = true;
     }
 
     /// Run the object's shutdown code: `DT_FINI_ARRAY` in descending order, then `DT_FINI`, which is the

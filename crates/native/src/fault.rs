@@ -2112,6 +2112,22 @@ pub mod win {
         // from Rsp and names the code it finds, which is the fact that says whether the descent was guest or host
         // (docs/DECISIONS.md entry 874).
         if code == super::STACK_OVERFLOW {
+            // The initialiser the death was inside, when it was inside one: the constructors run on a stack the loader
+            // creates (docs/DECISIONS.md entry 937), so the index recorded before each call is what turns "the stack
+            // overflowed" into "the third initialiser of that object died".
+            use std::fmt::Write as _;
+            let index = crate::INIT_IN_PROGRESS.load(std::sync::atomic::Ordering::Relaxed);
+            if index != 0 {
+                let total = crate::INIT_TOTAL.load(std::sync::atomic::Ordering::Relaxed);
+                if let Some(out) = line_buffer() {
+                    let _ = write!(
+                        out,
+                        "loader fault: the stack overflowed inside initialiser {index} of {total} of an object this process loaded, so that constructor is the one that died"
+                    );
+                    write_line_to_log(out);
+                    line_buffer_release();
+                }
+            }
             let (
                 overflow_registers,
                 overflow,
