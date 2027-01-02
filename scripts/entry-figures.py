@@ -276,13 +276,30 @@ def main():
     # a malformed block and this row printed a green line about it (docs/DECISIONS.md entry 747). A block this row cannot
     # parse is a defect in the entry, not a figure it is excused from comparing.
     openings, closings = entry.count(BEGIN), entry.count(END)
+    # Zero markers is the bootstrap case, and it is not the malformed one: an entry that carries no block at all is an entry
+    # whose block has not been written yet, and the run that says so is the run that has the numbers. The branch below that
+    # prints the block was unreachable for it, because the marker check returned first - a fix that named the right case and
+    # could never take it (docs/DECISIONS.md entry 940). A block that is present and unparseable keeps the malformed message,
+    # because that is a different defect and the message is right for it.
+    if openings == 0 and closings == 0:
+        print('entry-figures: FAILED: entry %s carries no figures block' % number)
+        print('entry-figures: the block this log would accept, pasted into entry %s before its Executable tree line:' % number)
+        print(block(fresh))
+        return 1
     if openings != 1 or closings != 1:
         print('entry-figures: FAILED: entry %s carries %d opening marker(s) and %d closing marker(s), so its figures block '
               'is malformed and this row cannot read it' % (number, openings, closings))
         return 1
     committed = re.search(re.escape(BEGIN) + r'.*?' + re.escape(END), entry, re.S)
     if not committed:
+        # A bootstrap run is not a pass and this row still fails. What it does not have to be is a run that teaches only
+        # that the block is missing: the numbers it would accept are in this log already, so it prints them, and the amend
+        # that pastes them is a change to docs alone - the executable tree stays where the log measured it. Without that, a
+        # cut whose first run is this row's failure needs a second run to learn the same figures, and in CI a failing step
+        # here also hides every step behind it (docs/DECISIONS.md entry 940).
         print('entry-figures: FAILED: entry %s carries no figures block' % number)
+        print('entry-figures: the block this log would accept, pasted into entry %s before its Executable tree line:' % number)
+        print(block(fresh))
         return 1
     stated = {}
     for line in committed.group(0).split('\n')[1:-1]:

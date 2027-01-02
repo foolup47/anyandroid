@@ -781,6 +781,13 @@ jobs:
           path: .apk-cache
           key: pinned-apks-6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698-6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac-343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9
       - name: The gate, in chunks, merged
+        id: gate
+        # The gate's own exit status is not allowed to end this job, because everything below it is a row this job names and
+        # a job that stops at the first red leaves those rows unjudged: on 940's run the gate failed at one row and fifty-one
+        # steps behind it never ran, so the log could not tell a bootstrap from a broken tree (docs/DECISIONS.md entry 940).
+        # What runs changes; what counts does not - the verdict step at the end of this job reads this step's outcome and
+        # fails the job for it, so a red gate is still a red job.
+        continue-on-error: true
         # Where the shim's fault handler writes its record, on the step that runs rows. `runner` exists at step level and not in a
         # workflow-level or job-level `env:` block: a workflow that used it there was refused before it made a job, which is the
         # fourth check tonight whose subject moved and the first that reached main (docs/DECISIONS.md entry 796).
@@ -954,3 +961,15 @@ jobs:
           name: fault-log-gate-linux
           path: ${{ runner.temp }}/fault.log
           if-no-files-found: ignore
+      # The one place this job can come back green, and it is last on purpose: every step above has run by now, including
+      # the ones a red gate step used to hide, and this step is what turns a red gate back into a red job
+      # (docs/DECISIONS.md entry 940).
+      - name: The verdict
+        if: always()
+        run: |
+          outcome="${{ steps.gate.outcome }}"
+          if [ "$outcome" != "success" ]; then
+            echo "gate-linux: the gate step ended $outcome, so this job is red whatever the steps behind it said"
+            exit 1
+          fi
+          echo "gate-linux: the gate step ended $outcome"
