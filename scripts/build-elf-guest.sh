@@ -13,27 +13,14 @@ src=$1
 obj=$2
 dest=$3
 
-# A compiler that answers --version is not a compiler that can build a guest: it has to reach the headers the guest includes,
-# and on this host clang has none while cc has them. So each candidate is asked to compile a file that includes the guests'
-# headers, with the flags it will actually be given, and the first one that can is chosen (docs/DECISIONS.md entry 933).
-probe_compiler() { # compiler
-  local cc=$1 flags pic
-  flags=$(target_flags "$cc")
-  pic=$(pic_flags "$(effective_triple "$cc" "$flags")")
-  # shellcheck disable=SC2086
-  printf '#include <stdio.h>\n#include <stdarg.h>\nint main(void){return 0;}\n' |
-    "$cc" $flags $pic -x c -fsyntax-only - >/dev/null 2>&1
-}
-
-pick_compiler() {
-  if [ -n "${ELF_GUEST_CC:-}" ]; then printf '%s' "$ELF_GUEST_CC"; return 0; fi
-  local candidate
-  for candidate in clang cc gcc; do
-    if command -v "$candidate" >/dev/null 2>&1 && probe_compiler "$candidate"; then printf '%s' "$candidate"; return 0; fi
-  done
-  if command -v cc >/dev/null 2>&1; then printf 'cc'; return 0; fi
-  return 1
-}
+# A compiler that answers --version is not a compiler that can build a guest, and a probe that compiles its own synthetic
+# file is not asking the build's question either (docs/DECISIONS.md entries 933 and 936). 932's probe preprocessed an empty
+# file, which on a Windows host returned --target=x86_64-unknown-linux-gnu and produced an ELF object rust-lld could link;
+# 933's probe compiled a file including stdio.h, which that host cannot compile for a Linux target, so the target flags came
+# back empty, the compile fell to the native target, the object was COFF, and rust-lld refused it. The question the build
+# actually asks is whether this compiler can produce an ELF object from THIS source with THESE flags, so that is what is
+# asked, and the answer is checked against the object's own magic rather than against the compiler's opinion.
+is_elf() { [ "$(od -An -tx1 -N4 "$1" 2>/dev/null | tr -d ' \n')" = "7f454c46" ]; }
 
 find_rust_lld() {
   local sysroot candidate
@@ -44,42 +31,53 @@ find_rust_lld() {
   command -v rust-lld 2>/dev/null
 }
 
-target_flags() {
-  # The probe compiles a file that includes a header rather than preprocessing an empty one: a toolchain that accepts the
-  # flag without that target's libc headers passed the old probe and then could not compile anything that includes one,
-  # which is what made three thunk rows red on a host whose cross g++ has no headers. The headers it asks for are the ones
-  # the guests include, stdarg.h first among them (docs/DECISIONS.md entry 933).
-  if printf '#include <stdio.h>\n#include <stdarg.h>\nint main(void){return 0;}\n' |
-       "$1" --target=x86_64-unknown-linux-gnu -x c -fsyntax-only - >/dev/null 2>&1; then
-    printf '%s' "--target=x86_64-unknown-linux-gnu"
-  fi
+try_build() { # compiler, flags -> 0 when it produced an ELF object from $src
+  local cc=$1
+  shift
+  # shellcheck disable=SC2086
+  "$cc" "$@" -nostdlib -c -o "$work/probe.o" "$src" >"$work/probe.log" 2>&1 && is_elf "$work/probe.o"
 }
 
-# The flags a compile gets are the target's, not the compiler's name (docs/DECISIONS.md entry 934). clang is chosen by the
-# probe above on Windows too, and then asked for -fPIC, which the MSVC target rejects outright: "unsupported option '-fPIC'
-# for target 'x86_64-pc-windows-msvc'". The probe was right and the flag beside it was only ever exercised on Linux, so the
-# position-independent flag is decided by the triple the compile will actually use: a triple that names Windows, MSVC or
-# Apple does not take it, because the object there is not ELF and the flag is not a thing.
-effective_triple() { # compiler, target flags
-  local cc=$1 tflags=$2 t
-  t=$(printf '%s' "$tflags" | sed -n 's/^--target=//p')
-  if [ -n "$t" ]; then printf '%s' "$t"; return 0; fi
-  "$cc" -dumpmachine 2>/dev/null || true
+# The flag sets, widest first: the ELF target with the position-independent flag, then each alone. A host whose native
+# target is not ELF can only take the first, and a host that needs neither takes the third.
+choose_build() { # -> "compiler|flags" on stdout
+  local candidate flags candidates
+  if [ -n "${ELF_GUEST_CC:-}" ]; then candidates=("$ELF_GUEST_CC"); else candidates=(clang cc gcc); fi
+  for candidate in "${candidates[@]}"; do
+    command -v "$candidate" >/dev/null 2>&1 || continue
+    for flags in "--target=x86_64-unknown-linux-gnu -fPIC" "--target=x86_64-unknown-linux-gnu" "-fPIC" ""; do
+      # shellcheck disable=SC2086
+      if try_build "$candidate" $flags; then
+        # The answer is printed, not just used: a Windows log that shows only the link failing says nothing about which
+        # candidate the probe chose or what it saw, and a diagnosis that rests on the script's code rather than on the run is
+        # the shape this record keeps finding (docs/DECISIONS.md entry 936).
+        echo "build-elf-guest: probe: $candidate ${flags:-(native target)} built $src and the object carries the ELF magic $(od -An -tx1 -N4 "$work/probe.o" | tr -d ' \n')" >&2
+        printf '%s|%s' "$candidate" "$flags"
+        return 0
+      fi
+    done
+  done
+  return 1
 }
 
-pic_flags() { # triple
-  case ${1:-} in
-    *windows*|*msvc*|*apple*|*darwin*) ;;
-    *) printf '%s' '-fPIC' ;;
-  esac
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+chosen=$(choose_build) || {
+  # The compiler's own words come first: a row that reads the frontier of this message is looking for the linker's or the
+  # compiler's statement, and a paragraph of mine in front of it pushed that out of the window the row reads
+  # (docs/DECISIONS.md entry 936).
+  sed 's/^/build-elf-guest:   /' "$work/probe.log" >&2
+  echo "build-elf-guest: no candidate produced an ELF object from $src; tried $(if [ -n "${ELF_GUEST_CC:-}" ]; then printf '%s' "$ELF_GUEST_CC"; else printf 'clang cc gcc'; fi) with --target=x86_64-unknown-linux-gnu -fPIC, --target alone, -fPIC alone, and no flags, and the last attempt's words are above" >&2
+  exit 1
 }
-
-cc=$(pick_compiler) || { echo "build-elf-guest: no compiler on this host: neither clang nor cc is on PATH" >&2; exit 1; }
-tflags=$(target_flags "$cc")
-pic=$(pic_flags "$(effective_triple "$cc" "$tflags")")
-if ! msg=$("$cc" $tflags $pic -nostdlib -c -o "$obj" "$src" 2>&1); then
-  echo "build-elf-guest: $cc ${tflags:-(native target)} ${pic:-} could not compile $src:" >&2
+cc=${chosen%%|*}
+tflags=${chosen#*|}
+if ! msg=$("$cc" $tflags -nostdlib -c -o "$obj" "$src" 2>&1); then
+  echo "build-elf-guest: $cc ${tflags:-(native target)} could not compile $src, though its probe did:" >&2
   printf '%s\n' "$msg" >&2
+  exit 1
+fi
+if ! is_elf "$obj"; then
+  echo "build-elf-guest: $cc ${tflags:-(native target)} produced $obj and it is not an ELF object, so rust-lld cannot link it" >&2
   exit 1
 fi
 if lld=$(find_rust_lld); then
