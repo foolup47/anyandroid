@@ -197,6 +197,8 @@ jobs:
       # 676 and 677 came from. The seven rows after them lived outside the gate until entry 677's audit found them.
       - name: Every arm that accepts has a row, and every declared arm is exercised
         run: bash scripts/ci-log.sh bash scripts/row-arm64-arm-row-reconciliation.sh
+      - name: The accepts table the census reads, probed from the arms
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-accept-probe.sh
       - name: The object census, counted the way the arms decide
         run: bash scripts/ci-log.sh bash scripts/row-arm64-object-coverage.sh
       - name: The families behind the object's refused words, reconciled against that census

@@ -45594,3 +45594,99 @@ pair_unnamed_departed 0
 pair_unnamed_joined 0
 translator_accepted 2974214
 <!-- /entry-figures -->
+
+## 930. The accepts table probed from the arms, the 1,927 words the hand copy counted, and the figures block the gate now certifies.
+
+**1. What this cut is.** Not a family. The coverage row counted a word as covered when a row's mask matched and a Python copy
+of the arms' inner checks agreed, and entry 929 repaired that copy by hand after it was found counting 2,773 words the arms
+refuse. A copy that agrees by hand is still a copy: the next arm that refuses something its mask admits is the same defect
+again, and nobody would see it. This cut replaces the copy with a measurement. Five hand-kept lists have cost this record
+cuts; this is the instrument meant to stop the sixth.
+
+**2. The probe asks the arm, not a predicate.** `crates/arm64/examples/accept_probe.rs` takes words and builds a
+one-instruction block from an image holding each one, so the verdict is the builder's own: `Ok` means the arm accepted the
+word and `Err` names why it did not. `scripts/arm64-accept-probe.py` decides what to ask. For every `COVERED` row it takes
+the bits the row's mask leaves free, cuts them at the encoding's own field boundaries so that no two pieces share a bit -
+`add_imm`'s free region is one run of twenty-three bits, and the cut makes the shift bit a piece of its own - and sets each
+piece to every pattern of its free bits in turn. A piece is at most six bits wide, which is what makes the set of patterns a
+set rather than a sample: nothing here is probed at a few values and called measured. The answer is written to
+`scripts/arm64-accepts-table.txt`, one line per row and free piece, with the tree it was probed at in the header: 238 rows,
+1,616 free fields and 13,678 probe words at this tree, of which 28 pieces decide acceptance and the rest are recorded as all.
+The coverage row reads that table now, and its own `accepts` copy is gone.
+
+**3. What the probe found, which is why the number moved down.** The arms refuse 1,927 words this object's rows had been
+counting as covered, in six rows. The largest is `add_imm`'s shift bit: 1,424 words carry sh = 1, the shifted form of an
+immediate add, and the arm refuses them. `movi`'s bit 12 accounts for 369, and the four `dup` rows for 134 between them
+(`dup_h` 74 and `dup_b` 51 and `dup_d` 39 and `dup_s` 23, plus two words each in `dup_h` and `dup_s` on the piece above bit
+12). The coverage figure is 2,978,825 of 3,164,528, 94.132%, against 2,980,752 and 94.193% at 929 - a fall of exactly
+1,927 - the instrument working, not a regression: no arm changed in this cut, and every word the figure lost is a word the arms
+always refused and the copy had been counting. The gap on the arm measure is 185,703.
+Seven more pieces decide acceptance and no word in this object reaches them, which is the table earning its keep rather than
+a list of findings: the flag-setting 32-bit logical rows refuse S = 1, the 32-bit logical immediates refuse sh = 1, `b_cond`
+refuses condition 15, `ldr_literal` admits only the four opcode values it has, and `ext_8b` refuses the two reserved
+arrangements. A later object's words in those fields are counted right without anyone reading an arm again.
+
+The line this tree prints for the histogram entry 923's block quotes, which moved when the form table grew:
+
+```
+arm64 p0 histogram: instructions 4130 translated 4130 refused 0 blocks_run 353 distinct_blocks 56 forms_executed 19 of 238 top10 3907 (94.600%)
+```
+
+**4. Two ways the table can be wrong, both shown red.** `scripts/row-arm64-accept-probe.sh` re-probes at the tree it runs on
+and reds on any difference between the arms and the committed table, naming the row and the piece. It also proves that
+failure: a copy of the table with one deciding field's accepted set flipped reds with `add_imm.b22_22 accepts 0 at this tree
+and the table says 1 2 3`, and a copy with one line dropped reds with `the arms at this tree leave adr.b4_0 free and the
+table has no line for it`. The second is the check the table exists for - a row with an unprobed free field is an error
+rather than a silence - and it is proven rather than asserted, which is the rule this record keeps having to relearn.
+
+**5. The figures block joins the gate.** `scripts/row-entry-figures.sh` was run by hand until this cut, which is the same
+shape as the lists: a check nobody runs certifies nothing. It is a step in `scripts/gate.sh` now, placed after every row
+whose line it reads, and `scripts/row-record-gate-split.py` carries one declared exception saying why a record-subject row
+belongs to the code gate's pass - it compares the entry's block with the log the code gate writes, so the code gate is the
+only pass that can certify it. `row-arm64-accept-probe.sh` is a step in the gate and a step in the `gate-linux` job, because
+the parity row refuses a row the gate runs and no workflow does.
+
+**6. What it moved, and what this entry does not establish.** Measured at this tree: coverage 2,978,825 of 3,164,528, 94.132%
+over 238 rows; the pair 832 enumerated, 729 agreed, 97 refused, 6 both faulted, 0 differed; the unnamed refusals 97 measured
+and 97 declared; the crate's tests 69; the form census 33 forms with 238 covered; the drift row 2,968,782 covered by the
+table against 2,974,214 accepted by the translator, 6,573 over-claimed and 12,005 under-claimed, net -5,432. What it does not
+establish: that the pieces are the fields the arms actually branch on - the cut is the encoding's boundaries, so an arm that
+refused on a combination of two pieces would be recorded as accepting both, and the probe cannot see that; that the table is
+complete for words no row matches, which is the worklist's question and not this row's; and that the 1,927 is every word the
+hand copy got wrong, because the copy was compared to the arms only through this object - a field the object never exercises
+was repaired silently, which is the point of the table and also the limit of what this cut can show.
+
+**7. The diff, as files and line counts.** The diff is taken against 23ae2cdf9ade973d4abb9762b762e0b2248160c9, which is 929 on this branch and the commit this cut sits on: `.github/workflows/native-loader.yml` 2 added, 0 deleted; `crates/arm64/examples/accept_probe.rs` 66 added, 0 deleted; `docs/DECISIONS.md` 96 added, 0 deleted; `scripts/arm64-accept-probe.py` 239 added, 0 deleted; `scripts/arm64-accepts-table.txt` 1619 added, 0 deleted; `scripts/entry-block-supersessions.txt` 1 added, 0 deleted; `scripts/gate.sh` 9 added, 0 deleted; `scripts/entry-prose-number-exceptions.txt` 24 added, 0 deleted; `scripts/record-gate.sh` 0 added, 1 deleted; `scripts/row-arm64-accept-probe.sh` 82 added, 0 deleted; `scripts/row-arm64-object-coverage.sh` 54 added, 17 deleted; `scripts/row-record-gate-split.py` 21 added, 0 deleted. That is all 12 file(s).
+
+Executable tree: `245f75397dcd9d91` over 1257 files, by the recipe at this commit.
+
+**What this entry does not establish.** Already stated in section 6: the pieces are the encoding's boundaries rather than the arm's own branches, so a refusal that depends on two pieces at once is invisible to it, and the table is silent about words no row matches.
+
+Cold gate: owed - the `gate-linux` run on the pushed sha is the CI run's to report; locally the code gate ran its whole row list with one failure, `scripts/row-thunk-throw.sh`, whose C++ throw probe dies on a segmentation fault on this host and does the same at 23fcf988, so that row is this host's and not this cut's.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 238
+b5c_cases 66
+crate_tests_linux 69
+drift_covered 2968782
+drift_net -5432
+drift_over 6573
+drift_under 12005
+form_covered 238
+form_forms 33
+object_covered 2978825
+object_percent 94.132
+object_rows 238
+object_words 3164528
+pair_agreed 729
+pair_differed 0
+pair_enumerated 832
+pair_faulted 6
+pair_floor 4
+pair_refused 97
+pair_unnamed 97
+pair_unnamed_declared 97
+pair_unnamed_departed 0
+pair_unnamed_joined 0
+translator_accepted 2974214
+<!-- /entry-figures -->

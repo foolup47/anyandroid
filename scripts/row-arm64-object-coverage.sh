@@ -79,25 +79,62 @@ i = src.index('pub const COVERED'); j = src.index('];', i)
 rows = [(n, int(m.replace('_', ''), 16), int(v.replace('_', ''), 16))
         for n, m, v, f in re.findall(r'\(\s*"([a-z_0-9]+)",\s*(0x[0-9a-f_]+),\s*(0x[0-9a-f_]+),\s*([^)]*)\)', src[i:j])]
 
+# What each row's arm accepts, from the table the probe wrote (docs/DECISIONS.md entry 930). This used to be a Python copy
+# of the arms' inner checks, and a copy is the thing that goes stale: it counted 2,773 words as covered that the arms refused
+# (entry 929). The table is measured from the arms themselves, one free field of each row at a time, and this row applies it
+# rather than restating it.
+TABLE = 'scripts/arm64-accepts-table.txt'
+def load_table():
+    """{row: [(shift, width, free bits, accepted set or None)]}, and the row count the table describes."""
+    accepted = {}
+    lines = 0
+    try:
+        text = open(TABLE, encoding='utf-8').read()
+    except OSError as error:
+        print('object coverage: FAILED: %s cannot be read (%s), so every row would be counted by a rule nothing measured'
+              % (TABLE, error))
+        raise SystemExit(1)
+    for line in text.splitlines():
+        if not line.strip() or line.startswith('#'):
+            continue
+        fields = line.split('\t')
+        if len(fields) != 6:
+            print('object coverage: FAILED: %s carries a line this reader cannot parse: %r' % (TABLE, line[:120]))
+            raise SystemExit(1)
+        name, _field, shift, width, free, kept = fields
+        lines += 1
+        accepted.setdefault(name, []).append(
+            (int(shift), int(width), int(free, 16), None if kept == 'all' else {int(v) for v in kept.split()}))
+    if not lines:
+        print('object coverage: FAILED: %s carries no line, so no row would be narrowed by anything' % TABLE)
+        raise SystemExit(1)
+    return accepted
+
+ACCEPTED = load_table()
+
 def accepts(name, w):
-    """The checks the arm makes after its mask matches, copied from block.rs. A row not listed here has none."""
-    # The add, subtract and logical arms all implement the shift their encoding carries now, so no row is narrowed for it:
-    # a row's coverage is the words its arm accepts, and the accepts rule is where the two differ (docs/DECISIONS.md entry
-    # 929). What is left here is the two refusals that are still a mask admitting what an arm refuses.
-    if name in ('add_reg', 'sub_reg', 'adds_reg', 'subs_reg_rd', 'add_reg_w', 'sub_reg_w', 'adds_reg_w',
-                'subs_reg_w', 'and_reg', 'orr_reg', 'eor_reg'):
-        # These arms implement LSL, LSR and ASR and refuse ROR, so a word whose shift field is 3 is admitted by the row's
-        # mask and refused by the arm - which is the one place this rule still has to narrow, and it names the field the
-        # arm itself reads rather than a set of words (docs/DECISIONS.md entry 929).
-        return ((w >> 22) & 3) != 3
-        return ((w >> 22) & 3) == 0 and ((w >> 10) & 0x3f) == 0
-    if name.startswith(('ldr_reg', 'str_reg')):
-        # The sixteen register-offset rows pin their option and S, so the mask already decides this; the arm's own check
-        # is the option set, which the rows enumerate (docs/DECISIONS.md entry 677).
-        return ((w >> 13) & 7) in (0b011, 0b010)
-    if name == 'movi':
-        return ((w >> 12) & 0xf) != 0xf        # cmode 1111 is the FP immediate, refused by vector_immediate
+    """Whether the arm for `name` accepts this word: every free field of the row must take a pattern it accepts."""
+    for shift, width, free, kept in ACCEPTED.get(name, ()):
+        if kept is None:
+            continue
+        if ((w >> shift) & ((1 << width) - 1) & free) not in kept:
+            return False
     return True
+
+# A row the table does not describe would be counted by its mask alone, which is the defect the table exists to remove. The
+# only row allowed to be absent is one whose mask pins every bit, because such a row has no free field to probe - so the
+# absence is checked rather than trusted, and a table naming a row this tree does not have is refused too.
+names = {n for (n, _, _) in rows}
+stray = sorted(set(ACCEPTED) - names)
+unpinned = sorted(n for (n, mask, _) in rows if n not in ACCEPTED and mask != 0xffff_ffff)
+if stray or unpinned:
+    if stray:
+        print('object coverage: FAILED: %s describes %d row(s) this table does not have: %s'
+              % (TABLE, len(stray), ', '.join(stray)))
+    if unpinned:
+        print('object coverage: FAILED: %d row(s) leave a field free and %s has no line for them, so they would be counted '
+              'by their mask alone: %s' % (len(unpinned), TABLE, ', '.join(unpinned)))
+    raise SystemExit(1)
 
 words = []
 sections = executable_sections(obj)

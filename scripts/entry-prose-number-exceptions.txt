@@ -222,3 +222,27 @@
 929	32	the width of the w forms, named throughout the entry
 929	64	the width of the x forms, named throughout the entry
 929	929	the entry number section 6 names as the successor of 923's two superseded lines, written before a comma so the record's own numbering rule does not catch it
+#
+# 930
+930	1	the number of record-subject rows the split row carries as the code gate's exception, named in section 5
+930	2	arithmetic: the two words `dup_h` and `dup_s` lose on the piece above bit 12, named in section 3
+930	3	the number of words the sentence counts twice over, from the per-row measurement in section 3
+930	12	the bit `movi` and the four `dup` rows refuse, named in section 3
+930	15	the condition value `b_cond` refuses, named in section 3
+930	23	the words `dup_s` loses on bit 12, named in section 3
+930	28	the pieces that decide acceptance at this tree, printed by the probe row
+930	32	the width of the w forms, named in section 3
+930	39	the words `dup_d` loses on bit 12, named in section 3
+930	51	the words `dup_b` loses on bit 12, named in section 3
+930	74	the words `dup_h` loses on bit 12, named in section 3
+930	134	arithmetic: 74 + 51 + 39 + 23, the words the four `dup` rows lose on bit 12
+930	369	the words `movi` loses on bit 12, measured by the probe against this object
+930	1424	the words `add_imm` loses on its shift bit, measured by the probe against this object
+930	1616	the free fields the table describes, printed by the probe row
+930	1927	arithmetic: 2,980,752 - 2,978,825, the words the hand copy counted and the arms refuse
+930	2773	the overstatement entry 929 repaired by hand, quoted as the copy this cut replaces
+930	2980752	929's coverage figure, printed by the coverage row at that tree and quoted for comparison
+930	94.193	arithmetic: 2,980,752 / 3,164,528, the coverage share at 929
+930	185703	arithmetic: 3,164,528 - 2,978,825, the gap on the arm measure
+930	13678	the probe words this table was measured with, printed by the probe row
+930	19	the forms executed count the p0 histogram line carries, quoted in the fence section 3 adds for entry 923's successor declaration

@@ -402,6 +402,10 @@ step bash scripts/row-arm64-block.sh
 # and the one that would have caught the P0's cause - an arm with no row, accepting words nothing claims - before the P0
 # (docs/DECISIONS.md entry 677).
 step bash scripts/row-arm64-arm-row-reconciliation.sh
+# The accepts table the census reads: every free field of every row, probed from the arms themselves, with both ways the
+# table can be wrong shown red. It runs before the census so a table that disagrees with the arms reds before a number is
+# counted from it (docs/DECISIONS.md entry 930).
+step bash scripts/row-arm64-accept-probe.sh
 # The object census, counted the way the arms decide rather than the way the masks admit: it skips with a printed line when
 # the object is not on the host, so it is safe in the gate, and it is the row that produced the coverage numbers in entries
 # 676 and 677 (docs/DECISIONS.md entry 676).
@@ -480,6 +484,11 @@ step bash scripts/row-arm64-b5b.sh
 # Rung B5's third slice (docs/DECISIONS.md entry 173): movi, mvni and dup, and the post- and pre-indexed pair
 # modes that the second slice decoded but never exercised.
 step bash scripts/row-arm64-b5c.sh
+# The figures the newest entry quotes, regenerated from the log this run writes and compared with the block it carries. It
+# sits after every row whose line it reads - the arm row, the census, the form census, the sweep, the pair, the crate tests,
+# the drift row and b5c - because a log a row has not written to yet is a figure it cannot compare (docs/DECISIONS.md entry
+# 930). Until this cut it was run by hand, which is the shape of the two hand-kept lists that have cost the record.
+step bash scripts/row-entry-figures.sh
 # Rung B5's fourth slice (docs/DECISIONS.md entry 175): the signed and unsigned compare and min/max families,
 # and the shifts by immediate, moved out of the refusals row's negative list as their fixtures landed.
 step bash scripts/row-arm64-b5d.sh

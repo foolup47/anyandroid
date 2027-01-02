@@ -28,6 +28,14 @@ from bash_interp import bash_interpreter  # noqa: E402
 # that predate it, and it is a list rather than a guess so a new row is either named here or matched by the pattern.
 RECORD_SUBJECT = re.compile(r"^(row-entry-|entry-cold-gate|entry-tree-hash|entry-fence-coverage|row-record-)")
 
+# The record-subject rows whose evidence is the code gate's log rather than the record: they are steps in scripts/gate.sh and
+# are not record rows, because the log they read is the one the code gate writes. Each entry says which pass runs it and why,
+# so the split stays a decision rather than a drift (docs/DECISIONS.md entry 930).
+CODE_GATE_RECORD_SUBJECT = {
+    "bash scripts/row-entry-figures.sh": "it compares the newest entry's figures block with the log the code gate writes, so the "
+                                         "code gate is the only pass that can certify it",
+}
+
 
 def record_rows():
     out = subprocess.run([bash_interpreter("record gate split"), "scripts/record-gate.sh", "--list"], capture_output=True, text=True)
@@ -68,12 +76,25 @@ def main():
         for part in parts:
             if part.startswith("scripts/"):
                 named.add(os.path.basename(part))
+    code_named = set()
+    for step in steps:
+        for part in step.split():
+            if part.startswith("scripts/"):
+                code_named.add(os.path.basename(part))
     for path in sorted(os.listdir("scripts")):
         if not RECORD_SUBJECT.match(path) or not path.endswith((".py", ".sh")):
             continue
         if path in ("row-record-gate-split.py",):
             continue
         if path not in named:
+            # A record-subject row that belongs to the other pass is allowed only by name, and only when the other pass really
+            # runs it: an exception that excuses a row nothing runs is the silence this check exists to prevent.
+            mine = [cmd for cmd in CODE_GATE_RECORD_SUBJECT if os.path.basename(cmd.split()[1]) == path]
+            if mine:
+                if path not in code_named:
+                    problems.append("scripts/%s is declared as the code gate's record-subject row and scripts/gate.sh does not "
+                                    "run it" % path)
+                continue
             problems.append("scripts/%s is a record row and the record gate does not run it" % path)
     # The marker has to name the record the tip holds, not a working file: three cuts certified a record with more headings
     # than their commit carried, so the digest they quoted named a file no commit holds (docs/DECISIONS.md entry 807).

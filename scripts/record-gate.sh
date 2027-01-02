@@ -64,7 +64,6 @@ ROWS=(
   "python3 scripts/row-entry-diff-total.py"
   "bash scripts/row-entry-diff-base.sh"
   "bash scripts/row-entry-claims.sh"
-  "bash scripts/row-entry-figures.sh"
   # The newest entry's prose numbers against the figures block that row certifies: a sentence that states a number the block
   # does not carry is the one class of stale figure the block itself cannot see (docs/DECISIONS.md entry 925).
   "python3 scripts/row-entry-prose-numbers.py"
